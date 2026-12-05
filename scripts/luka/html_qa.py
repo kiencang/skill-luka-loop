@@ -49,6 +49,12 @@ _FORBIDDEN_META_HTTP_EQUIV = frozenset({"refresh", "set-cookie"})
 # keeps reading until the next `-->`. Tags placed after these forms (e.g. <meta http-equiv="refresh">)
 # would be live in the browser yet hidden from this scanner, so the forms are rejected outright.
 _MALFORMED_COMMENT_RX = re.compile(r"<!---?>|--!>")
+# Intermediate translation markers from work/translated.md must never leak into final HTML
+# (including malformed variants missing `--` like `<!-- cont>` that swallow following HTML in browsers).
+_INTERMEDIATE_COMMENT_RX = re.compile(r"(?i)<!--\s*(?:cont|/?p:\s*\d+)\s*(?:--!?>|->|>)")
+_INTERMEDIATE_TAG_RX = re.compile(
+    r"\[(?:/?(?:HEADER|FOOTER|FIG-LABELS|DIAGRAM-A|CALLOUT|FN)|/FIG|(?:FIG|TBL-IMG)\s*:[^\]\r\n]{0,120})\]"
+)
 # Inside <svg>/<math> (foreign content) browsers parse <style>/<script>/<textarea>/... bodies as markup, while
 # Python's HTMLParser treats them as raw text. Hidden tags there (e.g. <img onerror>, <script href>) would
 # reach the browser unseen, so these elements are rejected outright inside foreign content.
@@ -322,6 +328,7 @@ class _QADOMScanner(HTMLParser):
         self.latex_macro_defs: list[str] = []
         self._seen_macro_defs: set[str] = set()
         self.latex_banned_cmds: list[str] = []
+        self.leaked_intermediate_tags: list[str] = []
         self._seen_banned_cmds: set[str] = set()
         self.disallowed_external_resources: list[str] = []
         self._seen_ext_res: set[str] = set()
@@ -346,6 +353,8 @@ class _QADOMScanner(HTMLParser):
             return
         chunk = "".join(self._prose_buf)
         self._prose_buf.clear()
+        for m in _INTERMEDIATE_TAG_RX.finditer(chunk):
+            self.leaked_intermediate_tags.append(m.group(0))
         self._all_prose.append(chunk)
         if not self.has_latex and (r"\(" in chunk or r"\[" in chunk):
             self.has_latex = True
@@ -830,6 +839,16 @@ def run_html_qa_check(
         issues.append(
             "Disallowed malformed HTML comment(s) (browsers end the comment early; "
             f"write comments as <!-- ... -->): {_format_sample_items(malformed_comments)}"
+        )
+    leaked_markers = sorted(
+        {m.group(0) for m in _INTERMEDIATE_COMMENT_RX.finditer(html_text)}
+        | set(scanner.leaked_intermediate_tags)
+    )
+    if leaked_markers:
+        issues.append(
+            "Leaked intermediate translation marker(s) from work/translated.md "
+            "(remove/convert all intermediate tags before packing HTML): "
+            f"{_format_sample_items(leaked_markers)}"
         )
     if scanner.disallowed_event_handlers:
         issues.append(
