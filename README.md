@@ -4,7 +4,12 @@ Và một việc mà bạn có thể làm với Task (Nhiệm vụ- nếu bạn 
 
 Task cung cấp một máy tính ảo để người dùng có thể thực thi các công việc phức tạp gần tương tự trên chính máy cá nhân, do vậy chúng ta được cung cấp sức mạnh lớn hơn và an toàn hơn.
 
-Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luka-Loop) dùng trên máy để bàn kết hợp với Antigravity khá tiện, nhưng nó vẫn khiến người dùng e ngại ít nhiều vì phải tải một phần mềm về máy, và vấn đề lớn hơn là Antigravity không phải là nguồn cung miễn phí dồi dào như Gemini bản web. Vậy là tôi viết cái SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
+Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luka-Loop) dùng trên máy để bàn kết hợp với Antigravity khá tiện, nhưng nó vẫn có một số hạn chế như:
+- Phụ thuộc vào nền tảng Windows, chưa có cho máy Mac;
+- Người dùng cần tải phần mềm 30MB về máy và phải có thêm Antigravity;
+- Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web;
+
+Vậy là tôi viết cái SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
 
 Các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
 
