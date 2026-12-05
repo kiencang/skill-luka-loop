@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
@@ -31,6 +32,28 @@ IMG_SRC_RX = re.compile(r'(?is)((?:^|\s)src\s*=\s*)(?:"([^"]*)"|\'([^\']*)\'|([^
 _EXT_IMG_RX = re.compile(r"(?i)^(?:data:|https?://)")
 _LOCAL_OPT_EXT_RX = re.compile(r"(?i)\.(?:png|jpe?g)$")
 
+
+
+_HTML_TITLE_RE = re.compile(r"(<title\b[^>]*>)(.*?)(</title>)", re.IGNORECASE | re.DOTALL)
+
+
+def _normalize_html_title_ascii(html_text: str, fallback_stem: str = "document", max_len: int = 55) -> str:
+    """Normalize <title> to clean, short ASCII (no diacritics) so browser/Canvas downloads get friendly filenames."""
+    def _clean_title(raw: str) -> str:
+        t = raw.replace("đ", "d").replace("Đ", "D")
+        t = unicodedata.normalize("NFKD", t)
+        t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+        t = re.sub(r"[^A-Za-z0-9 -]+", " ", t)
+        t = re.sub(r"\s+", " ", t).strip(" -")
+        if len(t) > max_len:
+            cut = t[:max_len]
+            sp = cut.rfind(" ")
+            if sp >= max(12, max_len // 2):
+                cut = cut[:sp]
+            t = cut.rstrip(" -")
+        return t or fallback_stem
+
+    return _HTML_TITLE_RE.sub(lambda m: f"{m.group(1)}{_clean_title(m.group(2))}{m.group(3)}", html_text, count=1)
 
 def _get_img_src_value(src_match: re.Match[str]) -> str:
     if src_match.group(2) is not None:
@@ -173,6 +196,7 @@ def embed_images_and_package(
     if has_clean_dir:
         validate_clean_dir(clean_dir, protected_paths=[dest] + ([pdf_protected] if pdf_protected else []))
 
+    updated = _normalize_html_title_ascii(updated, fallback_stem=dest.stem)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(updated, encoding="utf-8", newline="\n")
     sz = dest.stat().st_size
