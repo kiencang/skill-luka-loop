@@ -29,6 +29,8 @@ Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn s
 
 Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt, giữ định dạng.` là nó sẽ tạo trang HTML bản dịch cho bạn.
 
+Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy yêu cầu: `Chia cuốn sách này ra các chương`.
+
 ## Tuyên bố từ chối trách nhiệm
 Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
 
