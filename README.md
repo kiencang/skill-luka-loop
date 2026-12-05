@@ -1,0 +1,27 @@
+Các bước cần thao tác để nhập skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
+
+Trước hết hãy tải phiên bản mới nhất của skill: [https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip](https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip)
+
+## Bước 1: Truy cập trang chính thức [https://gemini.google.com/](https://gemini.google.com/)
+
+Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
+<p align="center">
+  <img src="images/01.png" alt="Bước 1">
+   <br><em>Bước 1.</em>
+</p>
+
+## Bước 2: Click Tải lên > Chọn tệp (ở bước này bạn chọn tệp skill-luka-loop.zip vừa tải xuống khi nãy).
+<p align="center">
+  <img src="images/02.png" alt="Bước 2">
+   <br><em>Bước 2.</em>
+</p>
+
+## Bước 3: Cuối cùng click Tạo để nhập skill vào Gemini
+<p align="center">
+  <img src="images/03.png" alt="Bước 3">
+   <br><em>Bước 3.</em>
+</p>
+
+Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn sẽ thấy skill đã được cài đặt.
+
+Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt, giữ định dạng.` là nó sẽ tạo trang HTML bản dịch cho bạn.
