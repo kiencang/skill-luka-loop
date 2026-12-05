@@ -39,7 +39,7 @@ Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một 
 
 Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy yêu cầu: `Chia cuốn sách này ra các chương`.
 
-Lưu ý: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
+**Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
 
 ## Về bộ tách hình
 Công cụ sẽ tìm cách sử dụng PyMuPDF trước vì nó vốn là thư viện gốc bên Luka-Loop (và đã được tối ưu tỷ lệ tách hình chính xác cao), tuy nhiên nó cần máy chủ ảo của Gemini kết nối ra bên ngoài mạng, và cái này hiện tại chỉ tài khoản trả phí mới có. Ứng dụng vẫn dự phòng cài các thư viện mặc định có sẵn để tách hình, mức độ tối ưu hiện tại chưa bằng PyMuPDF nhưng trên nhiều tài liệu nó vẫn cho kết quả tương đương. 
