@@ -11,13 +11,15 @@ Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
    <br><em>Bước 1.</em>
 </p>
 
-## Bước 2: Click Tải lên > Chọn tệp (ở bước này bạn chọn tệp skill-luka-loop.zip vừa tải xuống khi nãy).
+## Bước 2: Click Tải lên > Chọn tệp
+Ở bước này bạn chọn tệp `skill-luka-loop.zip` vừa tải xuống khi nãy.
+ 
 <p align="center">
   <img src="images/02.png" alt="Bước 2">
    <br><em>Bước 2.</em>
 </p>
 
-## Bước 3: Cuối cùng click Tạo để nhập skill vào Gemini
+## Bước 3: Cuối cùng click `Tạo` để nhập skill vào Gemini
 <p align="center">
   <img src="images/03.png" alt="Bước 3">
    <br><em>Bước 3.</em>
