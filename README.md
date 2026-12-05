@@ -1,4 +1,12 @@
-Các bước cần thao tác để nhập skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
+Ngày 4/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản, mà trước đây chỉ gói Gemini Pro (20$/tháng) mới có.
+
+Và một việc mà bạn có thể làm với Task (Nhiệm vụ- nếu bạn để giao diện tiếng Việt) đó là dịch.
+
+Task cung cấp một máy tính ảo để người dùng có thể thực thi các công việc phức tạp gần tương tự trên chính máy cá nhân, do vậy chúng ta được cung cấp sức mạnh lớn hơn và an toàn hơn.
+
+Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luka-Loop) dùng trên máy để bàn kết hợp với Antigravity khá tiện, nhưng nó vẫn khiến người dùng e ngại ít nhiều vì phải tải một phần mềm về máy, và vấn đề lớn hơn là Antigravity không phải là nguồn cung miễn phí dồi dào như Gemini bản web. Vậy là tôi viết cái SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
+
+Các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
 
 Trước hết hãy tải phiên bản mới nhất của skill: [https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip](https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip)
 
