@@ -28,3 +28,8 @@ Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
 Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn sẽ thấy skill đã được cài đặt.
 
 Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt, giữ định dạng.` là nó sẽ tạo trang HTML bản dịch cho bạn.
+
+## Tuyên bố từ chối trách nhiệm
+Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
+
+`skill-luka-loop` cũng như người phát triển nó không đưa ra bất kỳ bảo đảm rõ ràng hay ngụ ý nào, cũng như không tuyên bố rằng công cụ sẽ vận hành hoàn hảo, chính xác hoặc cập nhật. Người phát triển sẽ không chịu trách nhiệm cho bất kỳ tổn thất hay thiệt hại nào phát sinh trực tiếp hoặc gián tiếp liên quan đến hoặc phát sinh từ việc sử dụng công cụ này.
