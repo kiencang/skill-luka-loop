@@ -47,7 +47,7 @@ Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn 
 **Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
 
 ## Về bộ tách hình
-Công cụ sẽ tìm cách sử dụng PyMuPDF trước vì nó vốn là thư viện gốc bên Luka-Loop (và đã được tối ưu tỷ lệ tách hình chính xác cao), tuy nhiên nó cần máy chủ ảo của Gemini kết nối ra bên ngoài mạng, và cái này hiện tại chỉ tài khoản trả phí mới có. Ứng dụng vẫn dự phòng cài các thư viện mặc định có sẵn để tách hình, mức độ tối ưu hiện tại chưa bằng PyMuPDF nhưng trên nhiều tài liệu nó vẫn cho kết quả tương đương. 
+Công cụ sẽ tìm cách sử dụng PyMuPDF trước vì nó vốn là thư viện gốc bên Luka-Loop (và đã được tối ưu tỷ lệ tách hình chính xác cao), nếu máy chủ ảo không kết nối được để cài, ứng dụng dự phòng bằng các thư viện mặc định có sẵn để tách hình, mức độ tối ưu hiện tại cho các thư viện dự phòng chưa bằng PyMuPDF nhưng trên nhiều tài liệu nó vẫn cho kết quả tương đương. 
 
 ## Tuyên bố từ chối trách nhiệm
 Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
