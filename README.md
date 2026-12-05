@@ -20,7 +20,7 @@ Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
 </p>
 
 ## Bước 2: Click Tải lên > Chọn tệp
-Ở bước này bạn chọn tệp `skill-luka-loop.zip` vừa tải xuống khi nãy.
+Ở bước này bạn chọn tệp `skill-luka-loop-main.zip` vừa tải xuống khi nãy.
  
 <p align="center">
   <img src="images/02.png" alt="Bước 2">
