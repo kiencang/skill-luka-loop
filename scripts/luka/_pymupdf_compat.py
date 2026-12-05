@@ -191,8 +191,8 @@ class Rect:
         if isinstance(item, Point):
             return self.x0 <= item.x <= self.x1 and self.y0 <= item.y <= self.y1
         if isinstance(item, Rect):
-            if item.is_empty:
-                return True
+            if item.x1 < item.x0 or item.y1 < item.y0:
+                return False
             return self.x0 <= item.x0 and self.y0 <= item.y0 and self.x1 >= item.x1 and self.y1 >= item.y1
         if isinstance(item, (tuple, list)):
             if len(item) == 2:
@@ -731,6 +731,13 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
             })
 
         for c in lchars:
+            ct = c.get("text", "")
+            # LaTeX/pdfminer often emits space glyphs in a fallback font (e.g. Times-Roman inside CMR10);
+            # keep spaces attached to the current span so `_flush_span` doesn't discard whitespace-only spans.
+            if ct and ct.isspace():
+                if cur_chars:
+                    cur_chars.append(c)
+                continue
             fn = str(c.get("fontname") or "")
             if is_diag:
                 cmat = c.get("matrix")
@@ -1121,11 +1128,19 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
     pw, ph = bx1 - bx0, by1 - by0
     if pw <= 0 or ph <= 0:
         return {}
+    mb = getattr(page_obj, "mediabox", None)
+    rot = int(getattr(page_obj, "rotate", 0) or 0) % 360
+    if mb and len(mb) == 4:
+        mw = float(mb[2]) - float(mb[0])
+        mh = float(mb[3]) - float(mb[1])
+        media_h = mw if rot in (90, 270) else mh
+    else:
+        media_h = by1
 
     # Fast pre-check: only run full char-clip pass if page has W/W* or Form XObject
     # (handled cheaply by checking if any clip becomes tighter than the page box).
     def _to_td(pt: tuple[float, float]) -> tuple[float, float]:
-        return (pt[0] - bx0, by1 - pt[1])
+        return (pt[0] - bx0, media_h - pt[1] - by0)
 
     def _inter(a: tuple[float, float, float, float] | None, b: tuple[float, float, float, float] | None):
         if a is None:
@@ -1296,10 +1311,18 @@ class Page:
     def _pp(self):
         return self.parent._get_plumber_page(self.number)
 
+    def _crop_offset(self, pp=None) -> tuple[float, float]:
+        p = self._pp() if pp is None else pp
+        bb = getattr(p, "bbox", None)
+        if bb and len(bb) == 4:
+            return (float(bb[0]), float(bb[1]))
+        return (0.0, 0.0)
+
     def _text_pp(self):
         if self._filtered_pp_cache is not None:
             return self._filtered_pp_cache
         pp = self._pp()
+        dx, dy = self._crop_offset(pp)
         clipped = _extract_clipped_char_keys(pp)
         if not clipped:
             self._filtered_pp_cache = pp
@@ -1308,7 +1331,7 @@ class Page:
         def _keep_obj(obj: dict[str, Any]) -> bool:
             if obj.get("object_type") != "char":
                 return True
-            key = (str(obj.get("text", "")), round(float(obj.get("x0", 0.0)), 1), round(float(obj.get("top", 0.0)), 1))
+            key = (str(obj.get("text", "")), round(float(obj.get("x0", 0.0)) - dx, 1), round(float(obj.get("top", 0.0)) - dy, 1))
             cnt = rem.get(key, 0)
             if cnt > 0:
                 rem[key] = cnt - 1
@@ -1341,12 +1364,13 @@ class Page:
     def get_text(self, option: str = "text", *, flags: int = 0, clip: Rect | None = None) -> Any:
         opt = (option or "text").lower()
         pp = self._text_pp()
+        dx, dy = self._crop_offset(pp)
         if clip is not None:
             pr = self.rect
             c = Rect(clip) & pr
             if c.is_empty:
                 return [] if opt == "words" else ({"width": pr.width, "height": pr.height, "blocks": []} if opt == "dict" else "")
-            target = pp.crop((c.x0, c.y0, c.x1, c.y1))
+            target = pp.crop((c.x0 + dx, c.y0 + dy, c.x1 + dx, c.y1 + dy))
         else:
             target = pp
 
@@ -1449,10 +1473,10 @@ class Page:
                     for lno, seg_words in enumerate(blk["lines"]):
                         for wno, w in enumerate(seg_words):
                             out.append((
-                                float(w["x0"]),
-                                float(w["top"]),
-                                float(w["x1"]),
-                                float(w["bottom"]),
+                                float(w["x0"]) - dx,
+                                float(w["top"]) - dy,
+                                float(w["x1"]) - dx,
+                                float(w["bottom"]) - dy,
                                 _clean_cid(str(w.get("text", ""))),
                                 bno,
                                 lno,
@@ -1465,7 +1489,18 @@ class Page:
         if opt == "dict":
             if clip is None and self._dict_cache is not None:
                 return self._dict_cache
-            d = _chars_to_dict(target.chars or [], float(pp.width), float(pp.height))
+            raw_chars = target.chars or []
+            if (dx != 0.0 or dy != 0.0) and raw_chars:
+                shifted = []
+                for ch in raw_chars:
+                    c2 = dict(ch)
+                    c2["x0"] = float(ch.get("x0", 0.0)) - dx
+                    c2["x1"] = float(ch.get("x1", 0.0)) - dx
+                    c2["top"] = float(ch.get("top", 0.0)) - dy
+                    c2["bottom"] = float(ch.get("bottom", 0.0)) - dy
+                    shifted.append(c2)
+                raw_chars = shifted
+            d = _chars_to_dict(raw_chars, float(pp.width), float(pp.height))
             if clip is None:
                 self._dict_cache = d
             return d
@@ -1477,6 +1512,13 @@ class Page:
             pp = self._pp()
             clipped_entries = _extract_drawings_with_clips(pp)
             if clipped_entries is not None:
+                pr = self.rect
+                dx, dy = self._crop_offset(pp)
+                if dx != 0.0 or dy != 0.0:
+                    clipped_entries = [
+                        (dr, cl) for dr, cl in clipped_entries
+                        if not (Rect(dr["rect"]) & pr).is_empty
+                    ]
                 self._drawings_cache = clipped_entries
             else:
                 out: list[tuple[dict[str, Any], Rect | None]] = []
@@ -1650,18 +1692,21 @@ class Page:
 
     def find_tables(self, *, clip: Rect | None = None, **kwargs: Any) -> _CompatTableFinder:
         pp = self._pp()
+        dx, dy = self._crop_offset(pp)
         if clip is not None:
             pr = self.rect
             c = Rect(clip) & pr
             if c.is_empty:
                 return _CompatTableFinder([])
-            target = pp.crop((c.x0, c.y0, c.x1, c.y1))
+            target = pp.crop((c.x0 + dx, c.y0 + dy, c.x1 + dx, c.y1 + dy))
         else:
             target = pp
         try:
             found = target.find_tables() or []
         except Exception:
             return _CompatTableFinder([])
+        def _sh(bb):
+            return (float(bb[0]) - dx, float(bb[1]) - dy, float(bb[2]) - dx, float(bb[3]) - dy)
         out: list[_CompatTable] = []
         for t in found:
             t_rows = getattr(t, "rows", None) or []
@@ -1669,15 +1714,23 @@ class Page:
             cols = len(t.columns) if getattr(t, "columns", None) else 0
             if rows < 2 or cols < 2:
                 continue
-            cells_out = [tuple(float(v) for v in c) for c in (getattr(t, "cells", None) or []) if c is not None]
+            # Reject empty chart/facet grids that pdfplumber detects as tables (Native PyMuPDF ignores them)
+            try:
+                ext = t.extract() or []
+                non_empty = sum(1 for row in ext for cell in row if cell and str(cell).strip())
+                if non_empty < 2:
+                    continue
+            except Exception:
+                pass
+            cells_out = [_sh(c) for c in (getattr(t, "cells", None) or []) if c is not None]
             row_objs = [
                 _CompatTableRow(
-                    tuple(float(v) for v in r.bbox),
-                    [tuple(float(v) for v in c) if c is not None else None for c in (getattr(r, "cells", None) or [])],
+                    _sh(r.bbox),
+                    [_sh(c) if c is not None else None for c in (getattr(r, "cells", None) or [])],
                 )
                 for r in t_rows
             ]
-            out.append(_CompatTable(tuple(float(v) for v in t.bbox), rows, cols, cells=cells_out, row_objs=row_objs))
+            out.append(_CompatTable(_sh(t.bbox), rows, cols, cells=cells_out, row_objs=row_objs))
         return _CompatTableFinder(out)
 
     def _xobject_name_to_xref(self) -> dict[str, int]:
@@ -1706,10 +1759,14 @@ class Page:
 
     def get_image_info(self, *, xrefs: bool = False) -> list[dict[str, Any]]:
         pp = self._pp()
+        dx, dy = self._crop_offset(pp)
         xmap = self._xobject_name_to_xref() if xrefs else {}
         out: list[dict[str, Any]] = []
         for im in pp.images or []:
-            x0, y0, x1, y1 = float(im["x0"]), float(im["top"]), float(im["x1"]), float(im["bottom"])
+            x0 = float(im["x0"]) - dx
+            y0 = float(im["top"]) - dy
+            x1 = float(im["x1"]) - dx
+            y1 = float(im["bottom"]) - dy
             srcsize = im.get("srcsize") or (int(round(x1 - x0)), int(round(y1 - y0)))
             w = int(srcsize[0] or 0)
             h = int(srcsize[1] or 0)
@@ -1814,7 +1871,26 @@ class Document:
             import pdfplumber
 
             self._plumber = pdfplumber.open(str(self._path))
-        return self._plumber.pages[index]
+        raw = self._plumber.pages[index]
+        cb = getattr(raw, "cropbox", None)
+        mb = getattr(raw, "bbox", None)
+        if cb and mb and len(cb) == 4 and len(mb) == 4:
+            cx0 = max(float(mb[0]), float(cb[0]))
+            cy0 = max(float(mb[1]), float(cb[1]))
+            cx1 = min(float(mb[2]), float(cb[2]))
+            cy1 = min(float(mb[3]), float(cb[3]))
+            if (
+                cx1 - cx0 > 1.0
+                and cy1 - cy0 > 1.0
+                and (
+                    abs(cx0 - float(mb[0])) > 0.5
+                    or abs(cy0 - float(mb[1])) > 0.5
+                    or abs(cx1 - float(mb[2])) > 0.5
+                    or abs(cy1 - float(mb[3])) > 0.5
+                )
+            ):
+                return raw.crop((cx0, cy0, cx1, cy1))
+        return raw
 
     def _get_page_label(self, index: int) -> str:
         if self._page_labels_cache is None:
