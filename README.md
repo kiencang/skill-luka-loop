@@ -1,5 +1,3 @@
-![Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)](demo/demo.png)
-
 Ngày 4/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản, mà trước đây chỉ gói Gemini Pro (20$/tháng) mới có.
 
 Và một việc mà bạn có thể làm với Task (Nhiệm vụ) đó là dịch.
