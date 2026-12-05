@@ -13,7 +13,7 @@ Vậy là tôi viết SKILL này để ai muốn có phiên bản Luka-Loop trê
 
 Các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
 
-Trước hết hãy tải mã nguồn mới nhất của Skill: [https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip](https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip)
+Trước hết bạn hãy tải mã nguồn mới nhất của Skill: [https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip](https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip)
 
 ## Bước 1: Truy cập trang chính thức
 Địa chỉ: [https://gemini.google.com/](https://gemini.google.com/)
