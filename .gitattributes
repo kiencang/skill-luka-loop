@@ -28,5 +28,7 @@
 # Excluded from GitHub's auto-generated "Source code" archives.
 images export-ignore
 images/** export-ignore
+demo export-ignore
+demo/** export-ignore
 .gitattributes export-ignore
 .editorconfig export-ignore
