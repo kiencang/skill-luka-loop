@@ -560,12 +560,17 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
         if not txt or txt in ("\r", "\n"):
             continue
         cdir = _char_dir(ch)
-        is_vert = abs(cdir[1]) > abs(cdir[0])
+        is_diag = abs(cdir[0]) > 0.05 and abs(cdir[1]) > 0.05
+        is_vert = (not is_diag) and abs(cdir[1]) > abs(cdir[0])
         x0 = float(ch.get("x0", 0.0))
         x1 = float(ch.get("x1", x0))
         top = float(ch.get("top", 0.0))
         bottom = float(ch.get("bottom", top + 1.0))
-        sz = float(ch.get("size", max(1.0, bottom - top)))
+        cmat = ch.get("matrix")
+        if is_diag and cmat is not None and len(cmat) >= 4:
+            sz = max(1.0, math.hypot(float(cmat[0]), float(cmat[1])))
+        else:
+            sz = float(ch.get("size", max(1.0, bottom - top)))
         cx = 0.5 * (x0 + x1)
         cy = 0.5 * (top + bottom)
         if cur_line:
@@ -574,13 +579,27 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
             px1 = float(prev.get("x1", px0))
             ptop = float(prev.get("top", 0.0))
             pbot = float(prev.get("bottom", ptop + 1.0))
-            psz = float(prev.get("size", max(1.0, pbot - ptop)))
+            pmat = prev.get("matrix")
+            if is_diag and pmat is not None and len(pmat) >= 4:
+                psz = max(1.0, math.hypot(float(pmat[0]), float(pmat[1])))
+            else:
+                psz = float(prev.get("size", max(1.0, pbot - ptop)))
             pcx = 0.5 * (px0 + px1)
             pcy = 0.5 * (ptop + pbot)
             if cdir != cur_dir:
                 raw_lines.append((cur_dir, cur_line))
                 cur_line = [ch]
                 cur_dir = cdir
+            elif is_diag:
+                ref_sz = max(4.0, min(sz, psz))
+                perp = abs((cx - pcx) * (-cdir[1]) + (cy - pcy) * cdir[0])
+                along = (cx - pcx) * cdir[0] + (cy - pcy) * cdir[1]
+                if perp > max(2.8, 0.55 * ref_sz) or along < -2.0 or along > max(12.0, 2.0 * ref_sz):
+                    raw_lines.append((cur_dir, cur_line))
+                    cur_line = [ch]
+                    cur_dir = cdir
+                else:
+                    cur_line.append(ch)
             elif is_vert:
                 ref_x = max(x1 - x0, px1 - px0, 6.0)
                 x_tol = max(4.5, 0.65 * ref_x)
@@ -617,7 +636,8 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
 
     line_objs: list[dict[str, Any]] = []
     for ldir, lchars in raw_lines:
-        is_vert = abs(ldir[1]) > abs(ldir[0])
+        is_diag = abs(ldir[0]) > 0.05 and abs(ldir[1]) > 0.05
+        is_vert = (not is_diag) and abs(ldir[1]) > abs(ldir[0])
         spans: list[dict[str, Any]] = []
         cur_chars: list[dict] = []
         cur_key: tuple[str, float, int] | None = None
@@ -642,6 +662,20 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
                         prev_edge = min(prev_edge, ctop) if prev_edge is not None else ctop
                     else:
                         prev_edge = max(prev_edge, cbot) if prev_edge is not None else cbot
+            elif is_diag:
+                prev_c: tuple[float, float] | None = None
+                for c in cur_chars:
+                    ccx = 0.5 * (float(c.get("x0", 0.0)) + float(c.get("x1", 0.0)))
+                    ccy = 0.5 * (float(c.get("top", 0.0)) + float(c.get("bottom", 0.0)))
+                    cmat = c.get("matrix")
+                    csz = max(4.0, math.hypot(float(cmat[0]), float(cmat[1]))) if (cmat is not None and len(cmat) >= 4) else float(c.get("size", 10.0))
+                    ct = c.get("text", "")
+                    if prev_c is not None:
+                        along = (ccx - prev_c[0]) * ldir[0] + (ccy - prev_c[1]) * ldir[1]
+                        if along > max(4.0, 0.95 * csz) and ct != " " and (not pieces or not pieces[-1].endswith(" ")):
+                            pieces.append(" ")
+                    pieces.append(ct)
+                    prev_c = (ccx, ccy)
             else:
                 prev_x1: float | None = None
                 for c in cur_chars:
@@ -671,6 +705,9 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
                     else:
                         sx1 = min(pw, sx0 + est_sz)
                 sz = max(4.0, sx1 - sx0)
+            elif is_diag:
+                cmat0 = cur_chars[0].get("matrix")
+                sz = max(4.0, math.hypot(float(cmat0[0]), float(cmat0[1]))) if (cmat0 is not None and len(cmat0) >= 4) else float(cur_chars[0].get("size") or 10.0)
             else:
                 raw_sz = float(cur_chars[0].get("size") or max(1.0, sy1 - sy0))
                 advs = [abs(float(c.get("x1", 0.0)) - float(c.get("x0", 0.0))) for c in cur_chars if str(c.get("text", "")).isalnum()]
@@ -695,7 +732,13 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
 
         for c in lchars:
             fn = str(c.get("fontname") or "")
-            sz = round(max(4.0, float(c.get("x1", 0.0)) - float(c.get("x0", 0.0))) if is_vert else float(c.get("size") or 10.0), 1)
+            if is_diag:
+                cmat = c.get("matrix")
+                sz = round(max(4.0, math.hypot(float(cmat[0]), float(cmat[1]))) if (cmat is not None and len(cmat) >= 4) else float(c.get("size") or 10.0), 1)
+            elif is_vert:
+                sz = round(max(4.0, float(c.get("x1", 0.0)) - float(c.get("x0", 0.0))), 1)
+            else:
+                sz = round(float(c.get("size") or 10.0), 1)
             col = _color_to_int(c.get("non_stroking_color"))
             key = (fn, sz, col)
             if cur_chars and key != cur_key:
@@ -752,13 +795,13 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
     blocks: list[dict[str, Any]] = []
     for ln in merged_lines:
         lx0, ly0, lx1, ly1 = ln["bbox"]
-        is_vert = abs(ln["dir"][1]) > abs(ln["dir"][0])
+        is_non_horiz = abs(ln["dir"][1]) > 0.05
         lh = max(4.0, ly1 - ly0)
         attached = False
-        if blocks and not is_vert:
+        if blocks and not is_non_horiz:
             blk = blocks[-1]
             last_ln = blk["lines"][-1]
-            if abs(last_ln["dir"][1]) <= abs(last_ln["dir"][0]):
+            if abs(last_ln["dir"][1]) <= 0.05:
                 px0, py0, px1, py1 = last_ln["bbox"]
                 bx0, by0, bx1, by1 = blk["bbox"]
                 plh = max(4.0, py1 - py0)
@@ -766,7 +809,7 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
                 vgap = ly0 - py1
                 horiz_ov = min(lx1, bx1) - max(lx0, bx0)
                 min_w = max(1.0, min(lx1 - lx0, bx1 - bx0))
-                if -0.25 * ref_h <= vgap <= 0.85 * ref_h and (horiz_ov > 0.25 * min_w or abs(lx0 - bx0) <= 18.0):
+                if -0.25 * ref_h <= vgap <= 0.55 * ref_h and (horiz_ov > 0.25 * min_w or abs(lx0 - bx0) <= 18.0):
                     blk["lines"].append(ln)
                     blk["bbox"] = (min(bx0, lx0), min(by0, ly0), max(bx1, lx1), max(by1, ly1))
                     attached = True
@@ -1308,7 +1351,16 @@ class Page:
             target = pp
 
         if opt == "text":
-            return target.extract_text() or ""
+            d = self.get_text("dict", clip=clip)
+            lines_out: list[str] = []
+            for blk in d.get("blocks", ()):
+                if blk.get("type") != 0:
+                    continue
+                for ln in blk.get("lines", ()):
+                    ltxt = "".join(str(sp.get("text", "")) for sp in ln.get("spans", ()))
+                    if ltxt.strip():
+                        lines_out.append(ltxt)
+            return "\n".join(lines_out)
 
         if opt == "words":
             if clip is None and self._words_cache is not None:
