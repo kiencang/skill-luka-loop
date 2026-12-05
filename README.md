@@ -2,7 +2,8 @@ Các bước cần thao tác để nhập skill cho Gemini. Giúp bạn dịch c
 
 Trước hết hãy tải phiên bản mới nhất của skill: [https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip](https://github.com/kiencang/skill-luka-loop/archive/refs/heads/main.zip)
 
-## Bước 1: Truy cập trang chính thức [https://gemini.google.com/](https://gemini.google.com/)
+## Bước 1: Truy cập trang chính thức
+Địa chỉ: [https://gemini.google.com/](https://gemini.google.com/)
 
 Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
 <p align="center">
