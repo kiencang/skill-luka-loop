@@ -1662,7 +1662,14 @@ class Page:
             w = int(srcsize[0] or 0)
             h = int(srcsize[1] or 0)
             name = str(im.get("name") or "").lstrip("/")
-            xref = xmap.get(name, 0) if xrefs else 0
+            xref = 0
+            if xrefs:
+                st = im.get("stream")
+                objid = getattr(st, "objid", None) if st is not None else None
+                if isinstance(objid, int) and objid > 0:
+                    xref = objid
+                else:
+                    xref = xmap.get(name, 0)
             out.append({
                 "number": len(out),
                 "bbox": (x0, y0, x1, y1),

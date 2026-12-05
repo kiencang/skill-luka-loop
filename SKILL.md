@@ -18,9 +18,10 @@ Phiên bản Luka-Loop cho máy chủ Linux: dùng chung bộ tách hình (figur
 - **Trích dẫn đường dẫn trong bash:** Luôn bọc mọi đường dẫn bằng **dấu nháy đơn `'...'`** để shell không bung `$(...)`, `$VAR`, `` `...` `` trong tên tệp PDF. Nếu tên tệp có dấu `'`, viết `'\''` thay cho dấu đó (vd `'O'\''Brien 2024.pdf'`).
 - **Đường dẫn POSIX:** Dùng dấu `/` (`work/assets`, `work/translated.md`, `work/draft.html`).
 
-## Bước 0: Gắn `scripts/` & Kiểm tra bộ xử lý PDF (PDF engine) (một lần mỗi phiên, trước lệnh đầu tiên)
+## Bước 0: Nạp tài nguyên, gắn `scripts/` & Kiểm tra bộ xử lý PDF (PDF engine) (một lần mỗi phiên)
 
-Nếu chưa có `scripts/` ở thư mục làm việc hiện hành (các tệp skill nằm trong `skills/user/skill-luka-loop/scripts/`), tạo liên kết ngắn và kiểm tra `PyMuPDF` (hoặc bộ dự phòng `pypdf + pdfplumber + Pillow + pdftoppm` khi môi trường không có mạng):
+1. **Nạp đủ tệp `scripts/` trong 1 lượt:** Nếu `skills/user/skill-luka-loop/scripts/` chưa tồn tại hoặc chưa đủ tệp trên đĩa, gọi **`get_skill_resources`** trong **đúng 1 lượt** với **toàn bộ các tệp `scripts/...` có trong `file_names`** của skill — kèm `si_translation.md` (nếu chạy Luồng B) hoặc `si_split.md` (nếu chạy Luồng A) để tiết kiệm lượt. *(Chưa nạp `si_layout.md` ở bước này — giữ nguyên cơ chế nạp theo pha.)*
+2. **Gắn liên kết `scripts` & kiểm tra bộ xử lý PDF (PDF engine):** Có thể chạy gộp lệnh dưới đây cùng lệnh Bước 1 (Luồng B) hoặc A1 (Luồng A) trong cùng 1 lệnh bash để tiết kiệm thêm 1 lượt:
 
 ```bash
 [ -e scripts ] || ln -sfn skills/user/skill-luka-loop/scripts scripts
