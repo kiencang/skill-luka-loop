@@ -1,6 +1,6 @@
 Ngày 4/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản, mà trước đây chỉ gói Gemini Pro (20$/tháng) mới có.
 
-Và một việc mà bạn có thể làm với Task (Nhiệm vụ- nếu bạn để giao diện tiếng Việt) đó là dịch.
+Và một việc mà bạn có thể làm với Task (Nhiệm vụ) đó là dịch.
 
 Task cung cấp một máy tính ảo để người dùng có thể thực thi các công việc phức tạp gần tương tự trên chính máy cá nhân, do vậy chúng ta được cung cấp sức mạnh lớn hơn và an toàn hơn.
 
