@@ -107,6 +107,7 @@ def _add_extract_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--max-meta-bytes", type=_non_negative_int, default=16384)
     ap.add_argument("--max-meta-words", type=_non_negative_int, default=20)
     ap.add_argument("--print-resolved", action="store_true", help="Print 'Resolved PDF -> ...' line")
+    ap.add_argument("--workers", type=_non_negative_int, default=0, help="Worker processes (0=auto)")
 
 
 def _run_extract(args: argparse.Namespace) -> None:
@@ -129,6 +130,7 @@ def _run_extract(args: argparse.Namespace) -> None:
         stdout_meta=args.stdout_meta,
         max_meta_words=args.max_meta_words,
         max_meta_bytes=args.max_meta_bytes,
+        workers=args.workers,
     )
 
 

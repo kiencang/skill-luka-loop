@@ -1103,7 +1103,37 @@ def _extract_drawings_with_clips(pp) -> list[tuple[dict[str, Any], Rect | None]]
         return None
 
 
-def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
+_CLIP_OP_RE = re.compile(rb"(?:^|[\s\[\]<>()/])W\*?(?:$|[\s\[\]<>()/])")
+
+
+def _page_has_clip_or_form(page_obj) -> bool:
+    """Return False only when the page provably has neither W/W* clip ops nor Form XObjects."""
+    try:
+        from pdfminer.pdfinterp import LITERAL_FORM
+        from pdfminer.pdftypes import dict_value, stream_value
+    except Exception:
+        return True
+    try:
+        res = dict_value(getattr(page_obj, "resources", None) or {})
+        xobjs = dict_value(res.get("XObject")) if "XObject" in res else {}
+        for v in xobjs.values():
+            try:
+                if stream_value(v).get("Subtype") is LITERAL_FORM:
+                    return True
+            except Exception:
+                return True
+    except Exception:
+        return True
+    try:
+        for cs in (getattr(page_obj, "contents", None) or []):
+            if _CLIP_OP_RE.search(stream_value(cs).get_data()):
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def _extract_clipped_char_keys(pp, rsrcmgr: Any = None) -> dict[tuple[str, float, float], int]:
     """Return counts of (text, round(x0, 1), round(top, 1)) for characters clipped outside PDF clip paths."""
     from collections import Counter
 
@@ -1111,14 +1141,14 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
         from pdfminer.converter import PDFPageAggregator
         from pdfminer.layout import LTChar
         from pdfminer.pdfinterp import LITERAL_FORM, PDFPageInterpreter, PDFResourceManager
-        from pdfminer.pdftypes import dict_value, list_value, stream_value
+        from pdfminer.pdftypes import list_value, stream_value
         from pdfminer.psparser import literal_name
         from pdfminer.utils import MATRIX_IDENTITY, apply_matrix_pt, mult_matrix
     except Exception:
         return {}
 
     page_obj = getattr(pp, "page_obj", None)
-    if page_obj is None:
+    if page_obj is None or not _page_has_clip_or_form(page_obj):
         return {}
 
     bbox = getattr(pp, "bbox", None)
@@ -1137,8 +1167,6 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
     else:
         media_h = by1
 
-    # Fast pre-check: only run full char-clip pass if page has W/W* or Form XObject
-    # (handled cheaply by checking if any clip becomes tighter than the page box).
     def _to_td(pt: tuple[float, float]) -> tuple[float, float]:
         return (pt[0] - bx0, media_h - pt[1] - by0)
 
@@ -1150,16 +1178,22 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
         return (max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3]))
 
     class _CharClipAgg(PDFPageAggregator):
-        def __init__(self, rsrcmgr):
-            super().__init__(rsrcmgr, laparams=None)
+        def __init__(self, rsrcmgr_arg):
+            super().__init__(rsrcmgr_arg, laparams=None)
             self.current_clip: tuple[float, float, float, float] | None = None
             self.clipped: Counter[tuple[str, float, float]] = Counter()
 
+        def paint_path(self, gstate, stroke, fill, evenodd, path):
+            return
+
+        def render_image(self, name, stream):
+            return
+
         def render_char(self, matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate):
-            adv = super().render_char(matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate)
             cl = self.current_clip
             if cl is None:
-                return adv
+                return 0.0
+            adv = super().render_char(matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate)
             objs = getattr(self.cur_item, "_objs", None)
             item = objs[-1] if objs else None
             if isinstance(item, LTChar):
@@ -1179,8 +1213,8 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
             return adv
 
     class _CharClipInterp(PDFPageInterpreter):
-        def __init__(self, rsrcmgr, device):
-            super().__init__(rsrcmgr, device)
+        def __init__(self, rsrcmgr_arg, device):
+            super().__init__(rsrcmgr_arg, device)
             self._pending_clip = False
             self._clip_stack: list[tuple[tuple[float, float, float, float] | None, bool]] = []
 
@@ -1222,39 +1256,56 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
             self.curpath = []
 
         def do_S(self) -> None:
-            super().do_S()
             self._apply_pending_clip()
+            self.curpath = []
 
         def do_s(self) -> None:
-            self.do_h()
-            self.do_S()
+            self._apply_pending_clip()
+            self.curpath = []
 
         def do_f(self) -> None:
-            super().do_f()
             self._apply_pending_clip()
+            self.curpath = []
 
         def do_F(self) -> None:
-            self.do_f()
+            self._apply_pending_clip()
+            self.curpath = []
 
         def do_f_a(self) -> None:
-            super().do_f_a()
             self._apply_pending_clip()
+            self.curpath = []
 
         def do_B(self) -> None:
-            super().do_B()
             self._apply_pending_clip()
+            self.curpath = []
 
         def do_B_a(self) -> None:
-            super().do_B_a()
             self._apply_pending_clip()
+            self.curpath = []
 
         def do_b(self) -> None:
-            self.do_h()
-            self.do_B()
+            self._apply_pending_clip()
+            self.curpath = []
 
         def do_b_a(self) -> None:
-            self.do_h()
-            self.do_B_a()
+            self._apply_pending_clip()
+            self.curpath = []
+
+        def do_Tj(self, s) -> None:
+            if self.device.current_clip is not None:
+                super().do_Tj(s)
+
+        def do_TJ(self, seq) -> None:
+            if self.device.current_clip is not None:
+                super().do_TJ(seq)
+
+        def do__q(self, s) -> None:
+            if self.device.current_clip is not None:
+                super().do__q(s)
+
+        def do__w(self, aw, ac, s) -> None:
+            if self.device.current_clip is not None:
+                super().do__w(aw, ac, s)
 
         def do_Do(self, xobjid_arg) -> None:
             xobjid = literal_name(xobjid_arg)
@@ -1265,7 +1316,15 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
                 xobj = stream_value(xobj)
             except Exception:
                 return
-            if xobj.get("Subtype") is LITERAL_FORM and "BBox" in xobj:
+            if xobj.get("Subtype") is not LITERAL_FORM:
+                return
+            try:
+                xdata = xobj.get_data()
+                if b"BT" not in xdata and b"Do" not in xdata:
+                    return
+            except Exception:
+                pass
+            if "BBox" in xobj:
                 saved = self.device.current_clip
                 try:
                     fb = list_value(xobj["BBox"])
@@ -1287,14 +1346,13 @@ def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
                 super().do_Do(xobjid_arg)
 
     try:
-        rsrc = PDFResourceManager()
+        rsrc = rsrcmgr if rsrcmgr is not None else PDFResourceManager(caching=True)
         dev = _CharClipAgg(rsrc)
         interp = _CharClipInterp(rsrc, dev)
         interp.process_page(page_obj)
         return dict(dev.clipped)
     except Exception:
         return {}
-
 
 class Page:
     """pdfplumber + pdftoppm + pypdf backed drop-in replacement for `pymupdf.Page`."""
@@ -1323,7 +1381,15 @@ class Page:
             return self._filtered_pp_cache
         pp = self._pp()
         dx, dy = self._crop_offset(pp)
-        clipped = _extract_clipped_char_keys(pp)
+        rsrc = getattr(self.parent, "_clip_rsrcmgr", None)
+        if rsrc is None:
+            try:
+                from pdfminer.pdfinterp import PDFResourceManager
+                rsrc = PDFResourceManager(caching=True)
+                self.parent._clip_rsrcmgr = rsrc
+            except Exception:
+                rsrc = None
+        clipped = _extract_clipped_char_keys(pp, rsrcmgr=rsrc)
         if not clipped:
             self._filtered_pp_cache = pp
             return pp

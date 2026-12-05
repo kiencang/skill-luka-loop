@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from image_ops import (
@@ -42,7 +43,7 @@ from .pipeline import (
     _run_page_pipeline,
     unrotated_page,
 )
-from .running_heads import find_running_heads, page_edge_lines
+from .running_heads import EdgeLine, find_running_heads, page_edge_lines
 from .text import (
     _clean_text,
 )
@@ -128,6 +129,237 @@ def _discard_partial_extracted(saved: list[Path], out_dir: Path, created_out_dir
             pass
 
 
+
+# ------------------------------------------------------------------------------
+# Multiprocessing helpers (chunk-affine persistent workers for Compat backend)
+# ------------------------------------------------------------------------------
+
+_MP_DOC = None
+
+
+def _is_compat_backend() -> bool:
+    mod_name = str(getattr(pymupdf, "__name__", ""))
+    mod_file = str(getattr(pymupdf, "__file__", ""))
+    return mod_name.endswith("_pymupdf_compat") or mod_file.endswith("_pymupdf_compat.py")
+
+
+def _resolve_worker_count(total_pages: int, workers: int, use_compat: bool) -> int:
+    if workers < 0:
+        raise ValueError(f"workers must be >= 0 (got {workers})")
+    eff = workers
+    if eff == 0:
+        env_w = os.environ.get("LUKA_WORKERS", "").strip()
+        if env_w.isdigit():
+            eff = int(env_w)
+    if eff == 0:
+        cpus = os.cpu_count() or 1
+        if use_compat and total_pages >= 16 and cpus >= 2:
+            eff = min(4, cpus, max(1, total_pages // 8))
+        else:
+            eff = 1
+    return max(1, min(eff, total_pages))
+
+
+def _mp_init_worker(pdf_path_str: str, use_compat: bool, luka_root: str) -> None:
+    global _MP_DOC
+    if luka_root and luka_root not in sys.path:
+        sys.path.insert(0, luka_root)
+    if use_compat:
+        import _pymupdf_compat as compat_mod
+        sys.modules["pymupdf"] = compat_mod
+        sys.modules["fitz"] = compat_mod
+        # Rebind module-level pymupdf references inside figure_detector if already imported
+        for mname in list(sys.modules):
+            if mname == "figure_detector" or mname.startswith("figure_detector."):
+                mod = sys.modules.get(mname)
+                if mod is not None and hasattr(mod, "pymupdf"):
+                    setattr(mod, "pymupdf", compat_mod)
+    import pymupdf as active_fitz
+    _MP_DOC = active_fitz.open(pdf_path_str)
+
+
+def _mp_close_worker() -> None:
+    global _MP_DOC
+    if _MP_DOC is not None:
+        try:
+            _MP_DOC.close()
+        except Exception:
+            pass
+        _MP_DOC = None
+
+
+def _mp_edge_lines(page_indices: list[int]) -> list[list[tuple[str, str, str, tuple[float, float, float, float]]]]:
+    out: list[list[tuple[str, str, str, tuple[float, float, float, float]]]] = []
+    for idx in page_indices:
+        page = _MP_DOC[idx]
+        with unrotated_page(page):
+            els = page_edge_lines(page)
+        out.append([
+            (el.side, el.key, el.text, (float(el.rect.x0), float(el.rect.y0), float(el.rect.x1), float(el.rect.y1)))
+            for el in els
+        ])
+    return out
+
+
+def _mp_extract_chunk(
+    page_indices: list[int],
+    heads_chunk: list[list[tuple[float, float, float, float]]],
+    out_dir_str: str,
+    dpi: int,
+    write_meta: bool,
+) -> list[tuple[int, bool, bool, list[str], list[dict], list[str]]]:
+    import pymupdf as active_fitz
+    out_dir = Path(out_dir_str)
+    results: list[tuple[int, bool, bool, list[str], list[dict], list[str]]] = []
+    for idx, head_tuples in zip(page_indices, heads_chunk):
+        pno = idx + 1
+        page = _MP_DOC[idx]
+        rheads = [active_fitz.Rect(*t) for t in head_tuples]
+        with unrotated_page(page) as to_display:
+            ctx, candidates, is_scanned = _run_page_pipeline(page, running_heads=rheads)
+            table_bboxes: list[active_fitz.Rect] = []
+            if write_meta and any(c.caption_idx is None for c in candidates):
+                table_bboxes = [t.rect for t in ctx.get_page_tables()]
+            found: list[tuple[CandidateBox, active_fitz.Rect, dict | None]] = []
+            for idx0, cand in enumerate(candidates):
+                meta = None
+                if write_meta:
+                    cap_text = (
+                        _clean_text(ctx.fig_captions[cand.caption_idx].text)
+                        if cand.caption_idx is not None
+                        else None
+                    )
+                    meta = {
+                        "caption": cap_text,
+                        "context": None if cap_text is not None else _extract_context_snippet(cand.rect, ctx.text_blocks),
+                        "placement": _detect_table_placement(candidates, idx0, ctx, table_bboxes),
+                    }
+                found.append((cand, cand.rect * to_display, meta))
+        warnings: list[str] = []
+        if ctx.timed_out:
+            warnings.append(
+                f"WARNING: Page {pno} exceeded {DEFAULT_CONFIG.max_page_seconds:g}s detection budget; "
+                f"skipped remaining heavy passes and kept {len(found)} figure(s) found so far."
+            )
+        page_rect = page.rect
+        if page.rotation % 360:
+            found = [found[i] for i in reading_order([bb for _, bb, _ in found])]
+        saved_names: list[str] = []
+        page_manifest: list[dict] = []
+        for idx0, (cand, bb, meta) in enumerate(found):
+            fidx = idx0 + 1
+            clip = active_fitz.Rect(bb.x0 - RENDER_PAD, bb.y0 - RENDER_PAD, bb.x1 + RENDER_PAD, bb.y1 + RENDER_PAD) & page_rect
+            if clip.is_empty:
+                continue
+            out_name = f"fig_p{pno}_{fidx}.png"
+            out_path = out_dir / out_name
+            desired_zoom = dpi / 72.0
+            safe_zoom, was_clamped = compute_safe_render_zoom(clip.width, clip.height, desired_zoom)
+            if was_clamped:
+                warnings.append(
+                    f"WARNING: Clamped {out_name} render DPI ({dpi} -> {int(round(safe_zoom * 72.0))}) "
+                    f"to stay within {MAX_RENDER_DIM}px / {MAX_RENDER_PIXELS:,}px safety limit."
+                )
+            pix = page.get_pixmap(clip=clip, matrix=active_fitz.Matrix(safe_zoom, safe_zoom))
+            pix.save(out_path)
+            saved_names.append(out_name)
+            if meta is not None:
+                page_manifest.append(
+                    {
+                        "file": out_name,
+                        "page": pno,
+                        "source": cand.source,
+                        "drawings": cand.drawings,
+                        "placement": meta["placement"],
+                        "box": _normalize_box(bb, page_rect),
+                        "width_px": pix.width,
+                        "height_px": pix.height,
+                        "caption": meta["caption"],
+                        "context": meta["context"],
+                    }
+                )
+        results.append((pno, bool(is_scanned), bool(ctx.timed_out), saved_names, page_manifest, warnings))
+    return results
+
+
+def _extract_images_parallel(
+    pdf_path: Path,
+    safe_out_dir: Path,
+    created_out_dir: bool,
+    total_pages: int,
+    dpi: int,
+    write_meta: bool,
+    max_figures: int,
+    num_workers: int,
+    use_compat: bool,
+) -> tuple[list[Path], list[int], list[dict]]:
+    luka_root = str(Path(__file__).resolve().parent.parent)
+    # Partition 0..total_pages-1 with strided assignment so dense/sparse chapters balance evenly
+    chunks: list[list[int]] = [list(range(k, total_pages, num_workers)) for k in range(num_workers)]
+
+    executors: list[ProcessPoolExecutor] = []
+    try:
+        for _ in range(num_workers):
+            executors.append(
+                ProcessPoolExecutor(
+                    max_workers=1,
+                    initializer=_mp_init_worker,
+                    initargs=(str(pdf_path), use_compat, luka_root),
+                )
+            )
+        # Pass 1: edge_lines in parallel (warms per-worker Document/Page caches)
+        futs1 = [(ch, ex.submit(_mp_edge_lines, ch)) for ex, ch in zip(executors, chunks)]
+        raw_edges: list[list[tuple[str, str, str, tuple[float, float, float, float]]]] = [[] for _ in range(total_pages)]
+        for ch, fut in futs1:
+            for idx, pg_els in zip(ch, fut.result()):
+                raw_edges[idx] = pg_els
+        edge_lines = [
+            [EdgeLine(side, pat, txt, pymupdf.Rect(*bb)) for side, pat, txt, bb in pg_els]
+            for pg_els in raw_edges
+        ]
+        running_heads = find_running_heads(edge_lines)
+
+        # Pass 2: detect + render in parallel on the EXACT SAME workers (warm cache)
+        futs2 = []
+        for ex, ch in zip(executors, chunks):
+            heads_ch = [
+                [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in running_heads[idx]]
+                for idx in ch
+            ]
+            futs2.append(ex.submit(_mp_extract_chunk, ch, heads_ch, str(safe_out_dir), dpi, write_meta))
+
+        all_page_results = []
+        for fut in futs2:
+            all_page_results.extend(fut.result())
+    finally:
+        for ex in executors:
+            try:
+                ex.submit(_mp_close_worker).result(timeout=5)
+            except Exception:
+                pass
+            ex.shutdown(wait=True, cancel_futures=True)
+
+    all_page_results.sort(key=lambda item: item[0])
+    saved: list[Path] = []
+    scanned_pages: list[int] = []
+    manifest_items: list[dict] = []
+    for pno, is_scanned, _timed_out, saved_names, page_manifest, warnings in all_page_results:
+        for w in warnings:
+            print(w, file=sys.stderr)
+        if is_scanned:
+            scanned_pages.append(pno)
+        for name in saved_names:
+            saved.append(safe_out_dir / name)
+        if max_figures > 0 and len(saved) > max_figures:
+            _discard_partial_extracted(saved, safe_out_dir, created_out_dir)
+            raise ValueError(
+                f"PDF exceeded the {max_figures:,}-figure extraction safety limit on page {pno}/{total_pages}: "
+                f"{pdf_path} (split the PDF into smaller parts/chapters before translating)."
+            )
+        manifest_items.extend(page_manifest)
+    return saved, scanned_pages, manifest_items
+
+
 def extract_images(
     pdf_path: Path,
     out_dir: Path,
@@ -139,6 +371,7 @@ def extract_images(
     *,
     max_pages: int = MAX_PDF_PAGES,
     max_figures: int = MAX_EXTRACTED_FIGURES,
+    workers: int = 0,
 ) -> list[Path]:
     """Phase 6: Render every detected bitmap or vector figure region in `pdf_path` to PNG."""
     _ensure_pymupdf()
@@ -166,87 +399,111 @@ def extract_images(
 
         created_out_dir = not safe_out_dir.exists()
         safe_out_dir.mkdir(parents=True, exist_ok=True)
-        edge_lines = []
-        for page in doc:
-            with unrotated_page(page):
-                edge_lines.append(page_edge_lines(page))
-        running_heads = find_running_heads(edge_lines)
-
-        for pno, page in enumerate(doc, 1):
-            # Detect (and read every text/table fact) on the unrotated page, then render on the displayed page.
-            with unrotated_page(page) as to_display:
-                ctx, candidates, is_scanned = _run_page_pipeline(page, running_heads=running_heads[pno - 1])
-                table_bboxes: list[pymupdf.Rect] = []
-                if write_meta and any(c.caption_idx is None for c in candidates):
-                    table_bboxes = [t.rect for t in ctx.get_page_tables()]
-                found: list[tuple[CandidateBox, pymupdf.Rect, dict | None]] = []
-                for idx0, cand in enumerate(candidates):
-                    meta = None
-                    if write_meta:
-                        cap_text = (
-                            _clean_text(ctx.fig_captions[cand.caption_idx].text)
-                            if cand.caption_idx is not None
-                            else None
-                        )
-                        meta = {
-                            "caption": cap_text,
-                            "context": None if cap_text is not None else _extract_context_snippet(cand.rect, ctx.text_blocks),
-                            "placement": _detect_table_placement(candidates, idx0, ctx, table_bboxes),
-                        }
-                    found.append((cand, cand.rect * to_display, meta))
-            if ctx.timed_out:
-                print(
-                    f"WARNING: Page {pno} exceeded {DEFAULT_CONFIG.max_page_seconds:g}s detection budget; "
-                    f"skipped remaining heavy passes and kept {len(found)} figure(s) found so far.",
-                    file=sys.stderr,
+        use_compat = _is_compat_backend()
+        num_workers = _resolve_worker_count(total_pages, workers, use_compat)
+        used_parallel = False
+        if num_workers > 1:
+            try:
+                saved, scanned_pages, manifest_items = _extract_images_parallel(
+                    pdf_path,
+                    safe_out_dir,
+                    created_out_dir,
+                    total_pages,
+                    dpi,
+                    write_meta,
+                    max_figures,
+                    num_workers,
+                    use_compat,
                 )
-            if is_scanned:
-                scanned_pages.append(pno)
-            page_rect = page.rect
-            if page.rotation % 360:
-                # Unrotated reading order runs sideways on the displayed page; renumber in displayed order.
-                found = [found[i] for i in reading_order([bb for _, bb, _ in found])]
+                used_parallel = True
+            except ValueError:
+                raise
+            except Exception as exc:
+                print(f"[Note] Parallel extraction fallback to single-process: {exc}", file=sys.stderr)
+                _discard_partial_extracted(saved, safe_out_dir, created_out_dir=False)
+                saved, scanned_pages, manifest_items = [], [], []
+        if not used_parallel:
+            edge_lines = []
+            for page in doc:
+                with unrotated_page(page):
+                    edge_lines.append(page_edge_lines(page))
+            running_heads = find_running_heads(edge_lines)
 
-            for idx0, (cand, bb, meta) in enumerate(found):
-                idx = idx0 + 1
-                clip = pymupdf.Rect(bb.x0 - RENDER_PAD, bb.y0 - RENDER_PAD, bb.x1 + RENDER_PAD, bb.y1 + RENDER_PAD) & page_rect
-                if clip.is_empty:
-                    continue
-                if max_figures > 0 and len(saved) >= max_figures:
-                    _discard_partial_extracted(saved, safe_out_dir, created_out_dir)
-                    raise ValueError(
-                        f"PDF exceeded the {max_figures:,}-figure extraction safety limit on page {pno}/{total_pages}: "
-                        f"{pdf_path} (split the PDF into smaller parts/chapters before translating)."
-                    )
-                out_name = f"fig_p{pno}_{idx}.png"
-                out_path = safe_out_dir / out_name
-                desired_zoom = dpi / 72.0
-                safe_zoom, was_clamped = compute_safe_render_zoom(clip.width, clip.height, desired_zoom)
-                if was_clamped:
+            for pno, page in enumerate(doc, 1):
+                # Detect (and read every text/table fact) on the unrotated page, then render on the displayed page.
+                with unrotated_page(page) as to_display:
+                    ctx, candidates, is_scanned = _run_page_pipeline(page, running_heads=running_heads[pno - 1])
+                    table_bboxes: list[pymupdf.Rect] = []
+                    if write_meta and any(c.caption_idx is None for c in candidates):
+                        table_bboxes = [t.rect for t in ctx.get_page_tables()]
+                    found: list[tuple[CandidateBox, pymupdf.Rect, dict | None]] = []
+                    for idx0, cand in enumerate(candidates):
+                        meta = None
+                        if write_meta:
+                            cap_text = (
+                                _clean_text(ctx.fig_captions[cand.caption_idx].text)
+                                if cand.caption_idx is not None
+                                else None
+                            )
+                            meta = {
+                                "caption": cap_text,
+                                "context": None if cap_text is not None else _extract_context_snippet(cand.rect, ctx.text_blocks),
+                                "placement": _detect_table_placement(candidates, idx0, ctx, table_bboxes),
+                            }
+                        found.append((cand, cand.rect * to_display, meta))
+                if ctx.timed_out:
                     print(
-                        f"WARNING: Clamped {out_name} render DPI ({dpi} -> {int(round(safe_zoom * 72.0))}) "
-                        f"to stay within {MAX_RENDER_DIM}px / {MAX_RENDER_PIXELS:,}px safety limit.",
+                        f"WARNING: Page {pno} exceeded {DEFAULT_CONFIG.max_page_seconds:g}s detection budget; "
+                        f"skipped remaining heavy passes and kept {len(found)} figure(s) found so far.",
                         file=sys.stderr,
                     )
-                pix = page.get_pixmap(clip=clip, matrix=pymupdf.Matrix(safe_zoom, safe_zoom))
-                pix.save(out_path)
-                saved.append(out_path)
+                if is_scanned:
+                    scanned_pages.append(pno)
+                page_rect = page.rect
+                if page.rotation % 360:
+                    # Unrotated reading order runs sideways on the displayed page; renumber in displayed order.
+                    found = [found[i] for i in reading_order([bb for _, bb, _ in found])]
 
-                if meta is not None:
-                    manifest_items.append(
-                        {
-                            "file": out_name,
-                            "page": pno,
-                            "source": cand.source,
-                            "drawings": cand.drawings,
-                            "placement": meta["placement"],
-                            "box": _normalize_box(bb, page_rect),
-                            "width_px": pix.width,
-                            "height_px": pix.height,
-                            "caption": meta["caption"],
-                            "context": meta["context"],
-                        }
-                    )
+                for idx0, (cand, bb, meta) in enumerate(found):
+                    idx = idx0 + 1
+                    clip = pymupdf.Rect(bb.x0 - RENDER_PAD, bb.y0 - RENDER_PAD, bb.x1 + RENDER_PAD, bb.y1 + RENDER_PAD) & page_rect
+                    if clip.is_empty:
+                        continue
+                    if max_figures > 0 and len(saved) >= max_figures:
+                        _discard_partial_extracted(saved, safe_out_dir, created_out_dir)
+                        raise ValueError(
+                            f"PDF exceeded the {max_figures:,}-figure extraction safety limit on page {pno}/{total_pages}: "
+                            f"{pdf_path} (split the PDF into smaller parts/chapters before translating)."
+                        )
+                    out_name = f"fig_p{pno}_{idx}.png"
+                    out_path = safe_out_dir / out_name
+                    desired_zoom = dpi / 72.0
+                    safe_zoom, was_clamped = compute_safe_render_zoom(clip.width, clip.height, desired_zoom)
+                    if was_clamped:
+                        print(
+                            f"WARNING: Clamped {out_name} render DPI ({dpi} -> {int(round(safe_zoom * 72.0))}) "
+                            f"to stay within {MAX_RENDER_DIM}px / {MAX_RENDER_PIXELS:,}px safety limit.",
+                            file=sys.stderr,
+                        )
+                    pix = page.get_pixmap(clip=clip, matrix=pymupdf.Matrix(safe_zoom, safe_zoom))
+                    pix.save(out_path)
+                    saved.append(out_path)
+
+                    if meta is not None:
+                        manifest_items.append(
+                            {
+                                "file": out_name,
+                                "page": pno,
+                                "source": cand.source,
+                                "drawings": cand.drawings,
+                                "placement": meta["placement"],
+                                "box": _normalize_box(bb, page_rect),
+                                "width_px": pix.width,
+                                "height_px": pix.height,
+                                "caption": meta["caption"],
+                                "context": meta["context"],
+                            }
+                        )
 
     print(f"Extracted {len(saved)} figures -> {safe_out_dir}")
     if scanned_pages:
