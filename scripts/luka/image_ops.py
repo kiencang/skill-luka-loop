@@ -175,9 +175,12 @@ def _read_json_utf8(path: Path) -> object:
 
 
 def _ensure_rgb_or_gray(pix: pymupdf.Pixmap) -> pymupdf.Pixmap:
-    """Convert non-gray/non-RGB pixmaps (e.g., CMYK or None colorspace) into RGB."""
+    """Convert non-gray/non-RGB pixmaps (e.g., CMYK, Separation, or None colorspace) into RGB."""
     pm = ensure_pymupdf()
-    if pix.colorspace is None or (pix.n - pix.alpha) not in (1, 3):
+    cs = pix.colorspace
+    cs_name = getattr(cs, "name", "") if cs is not None else ""
+    is_std_gray_or_rgb = cs_name in ("DeviceRGB", "DeviceGray") or cs in (pm.csRGB, pm.csGRAY)
+    if cs is None or (pix.n - pix.alpha) not in (1, 3) or not is_std_gray_or_rgb:
         return pm.Pixmap(pm.csRGB, pix)
     return pix
 

@@ -661,10 +661,25 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
             sx1 = max(float(c.get("x1", 0.0)) for c in cur_chars)
             sy1 = max(float(c.get("bottom", 0.0)) for c in cur_chars)
             fn = str(cur_chars[0].get("fontname") or "")
+            has_alnum = any(ch.isalnum() for ch in stext)
             if is_vert:
+                advs = [abs(float(c.get("bottom", 0.0)) - float(c.get("top", 0.0))) for c in cur_chars if str(c.get("text", "")).isalnum()]
+                est_sz = min(36.0, max(advs) * 1.45) if advs else 0.0
+                if has_alnum and est_sz >= 3.0 and (sx1 - sx0) < 0.35 * est_sz:
+                    if ldir[1] < 0:
+                        sx0 = max(0.0, sx1 - est_sz)
+                    else:
+                        sx1 = min(pw, sx0 + est_sz)
                 sz = max(4.0, sx1 - sx0)
             else:
-                sz = float(cur_chars[0].get("size") or max(1.0, sy1 - sy0))
+                raw_sz = float(cur_chars[0].get("size") or max(1.0, sy1 - sy0))
+                advs = [abs(float(c.get("x1", 0.0)) - float(c.get("x0", 0.0))) for c in cur_chars if str(c.get("text", "")).isalnum()]
+                est_sz = min(36.0, max(advs) * 1.45) if advs else 0.0
+                if has_alnum and raw_sz < 2.5 and est_sz >= 3.0 and (sy1 - sy0) < 0.35 * est_sz:
+                    sy0 = max(0.0, sy1 - est_sz)
+                    sz = max(4.0, sy1 - sy0)
+                else:
+                    sz = raw_sz
             col = _color_to_int(cur_chars[0].get("non_stroking_color"))
             spans.append({
                 "size": sz,
@@ -1038,6 +1053,191 @@ def _extract_drawings_with_clips(pp) -> list[tuple[dict[str, Any], Rect | None]]
         return None
 
 
+def _extract_clipped_char_keys(pp) -> dict[tuple[str, float, float], int]:
+    """Return counts of (text, round(x0, 1), round(top, 1)) for characters clipped outside PDF clip paths."""
+    from collections import Counter
+
+    try:
+        from pdfminer.converter import PDFPageAggregator
+        from pdfminer.layout import LTChar
+        from pdfminer.pdfinterp import LITERAL_FORM, PDFPageInterpreter, PDFResourceManager
+        from pdfminer.pdftypes import dict_value, list_value, stream_value
+        from pdfminer.psparser import literal_name
+        from pdfminer.utils import MATRIX_IDENTITY, apply_matrix_pt, mult_matrix
+    except Exception:
+        return {}
+
+    page_obj = getattr(pp, "page_obj", None)
+    if page_obj is None:
+        return {}
+
+    bbox = getattr(pp, "bbox", None)
+    if not bbox or len(bbox) < 4:
+        return {}
+    bx0, by0, bx1, by1 = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+    pw, ph = bx1 - bx0, by1 - by0
+    if pw <= 0 or ph <= 0:
+        return {}
+
+    # Fast pre-check: only run full char-clip pass if page has W/W* or Form XObject
+    # (handled cheaply by checking if any clip becomes tighter than the page box).
+    def _to_td(pt: tuple[float, float]) -> tuple[float, float]:
+        return (pt[0] - bx0, by1 - pt[1])
+
+    def _inter(a: tuple[float, float, float, float] | None, b: tuple[float, float, float, float] | None):
+        if a is None:
+            return b
+        if b is None:
+            return a
+        return (max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3]))
+
+    class _CharClipAgg(PDFPageAggregator):
+        def __init__(self, rsrcmgr):
+            super().__init__(rsrcmgr, laparams=None)
+            self.current_clip: tuple[float, float, float, float] | None = None
+            self.clipped: Counter[tuple[str, float, float]] = Counter()
+
+        def render_char(self, matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate):
+            adv = super().render_char(matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate)
+            cl = self.current_clip
+            if cl is None:
+                return adv
+            objs = getattr(self.cur_item, "_objs", None)
+            item = objs[-1] if objs else None
+            if isinstance(item, LTChar):
+                x0, y0, x1, y1 = item.bbox
+                tx0, ty0 = _to_td((x0, y1))
+                tx1, ty1 = _to_td((x1, y0))
+                mx, my = 0.5 * (tx0 + tx1), 0.5 * (ty0 + ty1)
+                if (
+                    cl[0] >= cl[2]
+                    or cl[1] >= cl[3]
+                    or mx < cl[0] - 1.0
+                    or mx > cl[2] + 1.0
+                    or my < cl[1] - 1.0
+                    or my > cl[3] + 1.0
+                ):
+                    self.clipped[(item.get_text(), round(tx0, 1), round(ty0, 1))] += 1
+            return adv
+
+    class _CharClipInterp(PDFPageInterpreter):
+        def __init__(self, rsrcmgr, device):
+            super().__init__(rsrcmgr, device)
+            self._pending_clip = False
+            self._clip_stack: list[tuple[tuple[float, float, float, float] | None, bool]] = []
+
+        def _apply_pending_clip(self) -> None:
+            if not self._pending_clip:
+                return
+            self._pending_clip = False
+            if not self.curpath:
+                return
+            pts: list[tuple[float, float]] = []
+            for seg in self.curpath:
+                coords = seg[1:]
+                for i in range(0, len(coords) - 1, 2):
+                    pts.append(_to_td(apply_matrix_pt(self.ctm, (float(coords[i]), float(coords[i + 1])))))
+            if pts:
+                xs = [p[0] for p in pts]
+                ys = [p[1] for p in pts]
+                self.device.current_clip = _inter(self.device.current_clip, (min(xs), min(ys), max(xs), max(ys)))
+
+        def do_W(self) -> None:
+            self._pending_clip = True
+
+        def do_W_a(self) -> None:
+            self._pending_clip = True
+
+        def do_q(self) -> None:
+            super().do_q()
+            self._clip_stack.append((self.device.current_clip, self._pending_clip))
+
+        def do_Q(self) -> None:
+            super().do_Q()
+            if self._clip_stack:
+                self.device.current_clip, self._pending_clip = self._clip_stack.pop()
+            else:
+                self._pending_clip = False
+
+        def do_n(self) -> None:
+            self._apply_pending_clip()
+            self.curpath = []
+
+        def do_S(self) -> None:
+            super().do_S()
+            self._apply_pending_clip()
+
+        def do_s(self) -> None:
+            self.do_h()
+            self.do_S()
+
+        def do_f(self) -> None:
+            super().do_f()
+            self._apply_pending_clip()
+
+        def do_F(self) -> None:
+            self.do_f()
+
+        def do_f_a(self) -> None:
+            super().do_f_a()
+            self._apply_pending_clip()
+
+        def do_B(self) -> None:
+            super().do_B()
+            self._apply_pending_clip()
+
+        def do_B_a(self) -> None:
+            super().do_B_a()
+            self._apply_pending_clip()
+
+        def do_b(self) -> None:
+            self.do_h()
+            self.do_B()
+
+        def do_b_a(self) -> None:
+            self.do_h()
+            self.do_B_a()
+
+        def do_Do(self, xobjid_arg) -> None:
+            xobjid = literal_name(xobjid_arg)
+            xobj = self.xobjmap.get(xobjid)
+            if xobj is None:
+                return
+            try:
+                xobj = stream_value(xobj)
+            except Exception:
+                return
+            if xobj.get("Subtype") is LITERAL_FORM and "BBox" in xobj:
+                saved = self.device.current_clip
+                try:
+                    fb = list_value(xobj["BBox"])
+                    mat = list_value(xobj.get("Matrix", MATRIX_IDENTITY))
+                    form_ctm = mult_matrix(mat, self.ctm)
+                    corners = [
+                        _to_td(apply_matrix_pt(form_ctm, (float(fb[0]), float(fb[1])))),
+                        _to_td(apply_matrix_pt(form_ctm, (float(fb[2]), float(fb[1])))),
+                        _to_td(apply_matrix_pt(form_ctm, (float(fb[2]), float(fb[3])))),
+                        _to_td(apply_matrix_pt(form_ctm, (float(fb[0]), float(fb[3])))),
+                    ]
+                    xs = [p[0] for p in corners]
+                    ys = [p[1] for p in corners]
+                    self.device.current_clip = _inter(saved, (min(xs), min(ys), max(xs), max(ys)))
+                    super().do_Do(xobjid_arg)
+                finally:
+                    self.device.current_clip = saved
+            else:
+                super().do_Do(xobjid_arg)
+
+    try:
+        rsrc = PDFResourceManager()
+        dev = _CharClipAgg(rsrc)
+        interp = _CharClipInterp(rsrc, dev)
+        interp.process_page(page_obj)
+        return dict(dev.clipped)
+    except Exception:
+        return {}
+
+
 class Page:
     """pdfplumber + pdftoppm + pypdf backed drop-in replacement for `pymupdf.Page`."""
 
@@ -1047,10 +1247,32 @@ class Page:
         self._dict_cache: dict[str, Any] | None = None
         self._words_cache: list[tuple] | None = None
         self._drawings_cache: list[dict[str, Any]] | None = None
+        self._filtered_pp_cache: Any = None
         self._rotation_override: int | None = None
 
     def _pp(self):
         return self.parent._get_plumber_page(self.number)
+
+    def _text_pp(self):
+        if self._filtered_pp_cache is not None:
+            return self._filtered_pp_cache
+        pp = self._pp()
+        clipped = _extract_clipped_char_keys(pp)
+        if not clipped:
+            self._filtered_pp_cache = pp
+            return pp
+        rem = dict(clipped)
+        def _keep_obj(obj: dict[str, Any]) -> bool:
+            if obj.get("object_type") != "char":
+                return True
+            key = (str(obj.get("text", "")), round(float(obj.get("x0", 0.0)), 1), round(float(obj.get("top", 0.0)), 1))
+            cnt = rem.get(key, 0)
+            if cnt > 0:
+                rem[key] = cnt - 1
+                return False
+            return True
+        self._filtered_pp_cache = pp.filter(_keep_obj)
+        return self._filtered_pp_cache
 
     @property
     def rect(self) -> Rect:
@@ -1075,7 +1297,7 @@ class Page:
 
     def get_text(self, option: str = "text", *, flags: int = 0, clip: Rect | None = None) -> Any:
         opt = (option or "text").lower()
-        pp = self._pp()
+        pp = self._text_pp()
         if clip is not None:
             pr = self.rect
             c = Rect(clip) & pr
@@ -1621,7 +1843,24 @@ class Document:
         raw = obj.get_data()
         try:
             with Image.open(io.BytesIO(raw)) as im:
-                return _pil_to_mode(im.copy())
+                im_copy = im.copy()
+                if im_copy.mode == "CMYK":
+                    # Adobe APP14 CMYK/YCCK JPEGs store inverted channels; in PDF,
+                    # unless /Decode explicitly specifies inverted [1 0 ...], invert
+                    # before RGB conversion so 0% ink maps to white (255,255,255).
+                    dec = obj.get("/Decode")
+                    try:
+                        dec_vals = [float(v) for v in dec] if dec is not None else None
+                    except Exception:
+                        dec_vals = None
+                    is_inv_decode = (
+                        dec_vals is not None
+                        and len(dec_vals) >= 8
+                        and dec_vals[0] > dec_vals[1]
+                    )
+                    if not is_inv_decode:
+                        im_copy = im_copy.point(lambda v: 255 - v)
+                return _pil_to_mode(im_copy)
         except Exception:
             pass
         w = int(obj.get("/Width", 0))
