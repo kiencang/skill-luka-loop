@@ -533,12 +533,25 @@ def _char_dir(ch: dict) -> tuple[float, float]:
         norm = math.hypot(a, b)
         if norm > 1e-6:
             dx, dy = a / norm, -b / norm
-            if abs(dx) >= 0.95:
+            if abs(dx) >= 0.995:
                 return (1.0 if dx > 0 else -1.0, 0.0)
-            if abs(dy) >= 0.95:
+            if abs(dy) >= 0.995:
                 return (0.0, 1.0 if dy > 0 else -1.0)
             return (round(dx, 4), round(dy, 4))
     return (1.0, 0.0)
+
+
+
+def _diag_char_size(ch: dict) -> float:
+    """Return effective font size for obliquely rotated chars (handles scaled CTM where hypot(a,b) < 2.5)."""
+    cmat = ch.get("matrix")
+    if cmat is not None and len(cmat) >= 4:
+        h = math.hypot(float(cmat[0]), float(cmat[1]))
+        if h >= 2.5:
+            return h
+    top = float(ch.get("top", 0.0))
+    bottom = float(ch.get("bottom", top + 1.0))
+    return max(1.0, float(ch.get("size") or (bottom - top)))
 
 
 def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
@@ -566,9 +579,8 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
         x1 = float(ch.get("x1", x0))
         top = float(ch.get("top", 0.0))
         bottom = float(ch.get("bottom", top + 1.0))
-        cmat = ch.get("matrix")
-        if is_diag and cmat is not None and len(cmat) >= 4:
-            sz = max(1.0, math.hypot(float(cmat[0]), float(cmat[1])))
+        if is_diag:
+            sz = _diag_char_size(ch)
         else:
             sz = float(ch.get("size", max(1.0, bottom - top)))
         cx = 0.5 * (x0 + x1)
@@ -579,19 +591,19 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
             px1 = float(prev.get("x1", px0))
             ptop = float(prev.get("top", 0.0))
             pbot = float(prev.get("bottom", ptop + 1.0))
-            pmat = prev.get("matrix")
-            if is_diag and pmat is not None and len(pmat) >= 4:
-                psz = max(1.0, math.hypot(float(pmat[0]), float(pmat[1])))
+            if is_diag:
+                psz = _diag_char_size(prev)
             else:
                 psz = float(prev.get("size", max(1.0, pbot - ptop)))
             pcx = 0.5 * (px0 + px1)
             pcy = 0.5 * (ptop + pbot)
-            if cdir != cur_dir:
+            if (cdir[0] * cur_dir[0] + cdir[1] * cur_dir[1]) < 0.998:
                 raw_lines.append((cur_dir, cur_line))
                 cur_line = [ch]
                 cur_dir = cdir
             elif is_diag:
-                ref_sz = max(4.0, min(sz, psz))
+                min_s, max_s = min(sz, psz), max(sz, psz)
+                ref_sz = max(4.0, max_s if max_s <= 2.2 * min_s else min_s)
                 perp = abs((cx - pcx) * (-cdir[1]) + (cy - pcy) * cdir[0])
                 along = (cx - pcx) * cdir[0] + (cy - pcy) * cdir[1]
                 if perp > max(2.8, 0.55 * ref_sz) or along < -2.0 or along > max(12.0, 2.0 * ref_sz):
@@ -667,8 +679,7 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
                 for c in cur_chars:
                     ccx = 0.5 * (float(c.get("x0", 0.0)) + float(c.get("x1", 0.0)))
                     ccy = 0.5 * (float(c.get("top", 0.0)) + float(c.get("bottom", 0.0)))
-                    cmat = c.get("matrix")
-                    csz = max(4.0, math.hypot(float(cmat[0]), float(cmat[1]))) if (cmat is not None and len(cmat) >= 4) else float(c.get("size", 10.0))
+                    csz = max(4.0, _diag_char_size(c))
                     ct = c.get("text", "")
                     if prev_c is not None:
                         along = (ccx - prev_c[0]) * ldir[0] + (ccy - prev_c[1]) * ldir[1]
@@ -706,8 +717,7 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
                         sx1 = min(pw, sx0 + est_sz)
                 sz = max(4.0, sx1 - sx0)
             elif is_diag:
-                cmat0 = cur_chars[0].get("matrix")
-                sz = max(4.0, math.hypot(float(cmat0[0]), float(cmat0[1]))) if (cmat0 is not None and len(cmat0) >= 4) else float(cur_chars[0].get("size") or 10.0)
+                sz = max(4.0, _diag_char_size(cur_chars[0]))
             else:
                 raw_sz = float(cur_chars[0].get("size") or max(1.0, sy1 - sy0))
                 advs = [abs(float(c.get("x1", 0.0)) - float(c.get("x0", 0.0))) for c in cur_chars if str(c.get("text", "")).isalnum()]
@@ -1455,12 +1465,37 @@ class Page:
         if opt == "words":
             if clip is None and self._words_cache is not None:
                 return self._words_cache
+            dict_data = self.get_text("dict", clip=clip)
+            oblique_lines: list[dict[str, Any]] = []
+            non_oblique_bboxes: list[tuple[float, float, float, float]] = []
+            for _blk in dict_data.get("blocks", ()):
+                if _blk.get("type") != 0:
+                    continue
+                for _ln in _blk.get("lines", ()):
+                    _d = _ln.get("dir", (1.0, 0.0))
+                    if abs(_d[0]) > 0.05 and abs(_d[1]) > 0.05:
+                        oblique_lines.append(_ln)
+                    else:
+                        non_oblique_bboxes.append(tuple(_ln.get("bbox", (0.0, 0.0, 0.0, 0.0))))
             raw_words = target.extract_words(
                 x_tolerance=2.0,
                 y_tolerance=2.0,
                 keep_blank_chars=False,
                 use_text_flow=False,
             ) or []
+            if oblique_lines and raw_words:
+                ob_bboxes = [tuple(_ln.get("bbox", (0.0, 0.0, 0.0, 0.0))) for _ln in oblique_lines]
+                filtered_rw = []
+                for _w in raw_words:
+                    _cx = 0.5 * (float(_w["x0"]) + float(_w["x1"])) - dx
+                    _cy = 0.5 * (float(_w["top"]) + float(_w["bottom"])) - dy
+                    in_ob = any(b[0] - 0.5 <= _cx <= b[2] + 0.5 and b[1] - 0.5 <= _cy <= b[3] + 0.5 for b in ob_bboxes)
+                    if in_ob:
+                        in_norm = any(b[0] - 0.5 <= _cx <= b[2] + 0.5 and b[1] - 0.5 <= _cy <= b[3] + 0.5 for b in non_oblique_bboxes)
+                        if not in_norm:
+                            continue
+                    filtered_rw.append(_w)
+                raw_words = filtered_rw
             out: list[tuple] = []
             if raw_words:
                 # 1) Group words into horizontal bands by vertical overlap
@@ -1548,6 +1583,17 @@ class Page:
                                 lno,
                                 wno,
                             ))
+            if oblique_lines:
+                next_bno = (out[-1][5] + 1) if out else 0
+                for _ln in oblique_lines:
+                    _txt = _clean_cid("".join(str(sp.get("text", "")) for sp in _ln.get("spans", ()))).strip()
+                    _toks = _txt.split()
+                    if not _toks:
+                        continue
+                    _bb = _ln.get("bbox", (0.0, 0.0, 0.0, 0.0))
+                    for wno, tok in enumerate(_toks):
+                        out.append((float(_bb[0]), float(_bb[1]), float(_bb[2]), float(_bb[3]), tok, next_bno, 0, wno))
+                    next_bno += 1
             if clip is None:
                 self._words_cache = out
             return out
