@@ -53,7 +53,7 @@ class TestCleanDirScope(unittest.TestCase):
         self.assertEqual(target.lower(), str(self.cwd_dir / "work").lower())
         self.assertTrue((self.cwd_dir / "work" / "sub").is_dir(), "validation must never delete")
         self.assertIsNone(pg.validate_clean_dir("", repo_root=self.fake_repo))
-        self.assertIsNone(pg.validate_clean_dir("work\\missing", repo_root=self.fake_repo))
+        self.assertIsNone(pg.validate_clean_dir(os.path.join("work", "missing"), repo_root=self.fake_repo))
 
     def test_validate_clean_dir_rejects_output_inside_even_before_it_exists(self) -> None:
         future_output = self.cwd_dir / "work" / "later" / "doc_vi.html"

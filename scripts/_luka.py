@@ -20,8 +20,18 @@ def _has_engine() -> bool:
     return all(importlib.util.find_spec(m) is not None for m in needed) and shutil.which("pdftoppm") is not None
 
 
+MIN_PYTHON = (3, 11)  # book_splitter uses possessive quantifiers / atomic groups (ReDoS guards), new in 3.11
+
+
 def run(argv: list[str]) -> None:
     """Forward `argv` to Luka-Loop's extract_assets.main (exits 1 with `ERROR: ...` on failure)."""
+    if sys.version_info < MIN_PYTHON:
+        print(
+            f"ERROR: Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+ is required "
+            f"(found {sys.version_info[0]}.{sys.version_info[1]}).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     if str(_LUKA_DIR) not in sys.path:
         sys.path.insert(0, str(_LUKA_DIR))
     if not _has_engine():

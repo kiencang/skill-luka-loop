@@ -81,8 +81,8 @@ class _Workspace(unittest.TestCase):
         return self.run_script("pack_html.py", "--html", "work/draft.html", "--out", out, *extra, expect_ok=expect_ok)
 
 
-class _FlowB(_Workspace):
-    """Luồng B: extract -> render/crop -> pack, on the repository's sample PDFs."""
+class _FlowB:
+    """Luồng B: extract -> render/crop -> pack, on the repository's sample PDFs (mixin: run per engine below)."""
 
     def test_extract_journal_sample(self) -> None:
         meta = self.extract(self.copy_input(SAMPLES / "journal_2col_academic.pdf"))
@@ -133,12 +133,12 @@ class _FlowB(_Workspace):
         self.assertIn("out of valid range", proc.stderr)
 
 
-class TestFlowBPyMuPDF(_FlowB):
+class TestFlowBPyMuPDF(_FlowB, _Workspace):
     pass
 
 
 @unittest.skipUnless(HAS_FALLBACK, "fallback stack (pypdf + pdfplumber + Pillow + pdftoppm) not installed")
-class TestFlowBFallback(_FlowB):
+class TestFlowBFallback(_FlowB, _Workspace):
     force_compat = True
 
 
@@ -225,8 +225,8 @@ class TestPackAutoQA(_Workspace):
         self.assertFalse((self.ws / "artifacts/file_generation/ttl=63d/output/c_layout_vi.html").exists())
 
 
-class _FlowA(_Workspace):
-    """Luồng A: inspect -> split on a synthetic book with bookmarks."""
+class _FlowA:
+    """Luồng A: inspect -> split on a synthetic book with bookmarks (mixin: run per engine below)."""
 
     def _make_book(self) -> str:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -258,12 +258,12 @@ class _FlowA(_Workspace):
 
 
 @unittest.skipUnless(HAS_PYMUPDF, "PyMuPDF not installed")
-class TestFlowAPyMuPDF(_FlowA):
+class TestFlowAPyMuPDF(_FlowA, _Workspace):
     pass
 
 
 @unittest.skipUnless(HAS_FALLBACK, "fallback stack (pypdf + pdfplumber + Pillow + pdftoppm) not installed")
-class TestFlowAFallback(_FlowA):
+class TestFlowAFallback(_FlowA, _Workspace):
     force_compat = True
 
 

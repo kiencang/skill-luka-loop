@@ -69,6 +69,23 @@ class TestSkillManifest(unittest.TestCase):
         self.assertEqual(stray, [], "the skill folder may be read-only on the server; ship no bytecode")
 
 
+class TestPythonVersionGuard(unittest.TestCase):
+    def test_old_python_gets_a_clear_error_instead_of_a_regex_traceback(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import _luka
+
+        err = io.StringIO()
+        with mock.patch.object(_luka.sys, "version_info", (3, 10, 0)), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as cm:
+                _luka.run(["--help"])
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("Python 3.11+ is required", err.getvalue())
+
+
 class TestDocumentedCommands(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

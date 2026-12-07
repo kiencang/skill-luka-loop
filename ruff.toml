@@ -1,5 +1,5 @@
 # Lint settings for scripts/ and tests/ (same rule set as Luka-Loop's tools/src).
-target-version = "py310"
+target-version = "py311"
 
 [lint]
 select = ["E", "F", "B"]
