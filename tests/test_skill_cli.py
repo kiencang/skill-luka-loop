@@ -94,6 +94,7 @@ class _FlowB:
                 self.assertEqual(len(fig["box"]), 4)
                 self.assertTrue(all(0.0 <= v <= 1.0 for v in fig["box"]))
                 self.assertIn(fig["placement"], ("figure", "table_cell"))
+        self.assertEqual(meta["manual_crop_pages"], [])
 
     def test_extract_reports_scanned_pages(self) -> None:
         meta = self.extract(self.copy_input(SAMPLES / "executive_magazine_mixed.pdf"))
@@ -125,6 +126,22 @@ class _FlowB:
         self.assertIn('src="data:image/', html)
         self.assertIn('http-equiv="Content-Security-Policy"', html)
         self.assertNotIn("assets/fig_p1_x.png", html)
+
+    def test_dense_vector_page(self) -> None:
+        # A scatter plot of 90,000 strokes (~3.8 MB content stream). PyMuPDF analyses it as usual; the fallback
+        # engine would interpret that stream in pure Python several times, so it hands the page to render+crop.
+        import time
+
+        start = time.monotonic()
+        meta = self.extract(self.copy_input(REPO_ROOT / "tests" / "heavy" / "dense_scatter.pdf"))
+        elapsed = time.monotonic() - start
+        if self.force_compat:
+            self.assertEqual(meta["manual_crop_pages"], [1])
+            self.assertEqual(meta["figures"], [])
+            self.assertLess(elapsed, 30, "a skipped page must not be parsed")
+        else:
+            self.assertEqual(meta["manual_crop_pages"], [])
+            self.assertGreaterEqual(len(meta["figures"]), 1)
 
     def test_render_rejects_page_range_past_end(self) -> None:
         pdf = self.copy_input(SAMPLES / "product_datasheet_grid.pdf")

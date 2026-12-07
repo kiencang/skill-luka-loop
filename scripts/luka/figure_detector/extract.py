@@ -34,6 +34,8 @@ from .model import (
     PageContext,
     TextBlock,
     _ensure_pymupdf,
+    heavy_page_content_bytes,
+    heavy_page_warning,
     pymupdf,
 )
 from .merge import (
@@ -214,6 +216,11 @@ def _mp_extract_chunk(
     for idx, head_tuples in zip(page_indices, heads_chunk):
         pno = idx + 1
         page = _MP_DOC[idx]
+        heavy = heavy_page_content_bytes(page)
+        if heavy:
+            # (pno, is_scanned, needs_manual_crop, saved_names, page_manifest, warnings)
+            results.append((pno, False, True, [], [], [heavy_page_warning(pno, heavy)]))
+            continue
         rheads = [active_fitz.Rect(*t) for t in head_tuples]
         with unrotated_page(page) as to_display:
             ctx, candidates, is_scanned = _run_page_pipeline(page, running_heads=rheads)
@@ -292,7 +299,7 @@ def _extract_images_parallel(
     max_figures: int,
     num_workers: int,
     use_compat: bool,
-) -> tuple[list[Path], list[int], list[dict]]:
+) -> tuple[list[Path], list[int], list[dict], list[int]]:
     luka_root = str(Path(__file__).resolve().parent.parent)
     # Partition 0..total_pages-1 with strided assignment so dense/sparse chapters balance evenly
     chunks: list[list[int]] = [list(range(k, total_pages, num_workers)) for k in range(num_workers)]
@@ -342,12 +349,15 @@ def _extract_images_parallel(
     all_page_results.sort(key=lambda item: item[0])
     saved: list[Path] = []
     scanned_pages: list[int] = []
+    manual_crop_pages: list[int] = []
     manifest_items: list[dict] = []
-    for pno, is_scanned, _timed_out, saved_names, page_manifest, warnings in all_page_results:
+    for pno, is_scanned, needs_manual_crop, saved_names, page_manifest, warnings in all_page_results:
         for w in warnings:
             print(w, file=sys.stderr)
         if is_scanned:
             scanned_pages.append(pno)
+        if needs_manual_crop:
+            manual_crop_pages.append(pno)
         for name in saved_names:
             saved.append(safe_out_dir / name)
         if max_figures > 0 and len(saved) > max_figures:
@@ -357,7 +367,7 @@ def _extract_images_parallel(
                 f"{pdf_path} (split the PDF into smaller parts/chapters before translating)."
             )
         manifest_items.extend(page_manifest)
-    return saved, scanned_pages, manifest_items
+    return saved, scanned_pages, manifest_items, manual_crop_pages
 
 
 def extract_images(
@@ -384,6 +394,7 @@ def extract_images(
     safe_out_dir = resolve_safe_out_directory(out_dir, "-OutDir", create=False)
     saved: list[Path] = []
     scanned_pages: list[int] = []
+    manual_crop_pages: list[int] = []  # too heavy for the fallback engine, or over the per-page time budget
     manifest_items: list[dict] = []
 
     with pymupdf.open(pdf_path) as doc:
@@ -404,7 +415,7 @@ def extract_images(
         used_parallel = False
         if num_workers > 1:
             try:
-                saved, scanned_pages, manifest_items = _extract_images_parallel(
+                saved, scanned_pages, manifest_items, manual_crop_pages = _extract_images_parallel(
                     pdf_path,
                     safe_out_dir,
                     created_out_dir,
@@ -421,7 +432,7 @@ def extract_images(
             except Exception as exc:
                 print(f"[Note] Parallel extraction fallback to single-process: {exc}", file=sys.stderr)
                 _discard_partial_extracted(saved, safe_out_dir, created_out_dir=False)
-                saved, scanned_pages, manifest_items = [], [], []
+                saved, scanned_pages, manifest_items, manual_crop_pages = [], [], [], []
         if not used_parallel:
             edge_lines = []
             for page in doc:
@@ -430,6 +441,11 @@ def extract_images(
             running_heads = find_running_heads(edge_lines)
 
             for pno, page in enumerate(doc, 1):
+                heavy = heavy_page_content_bytes(page)
+                if heavy:
+                    print(heavy_page_warning(pno, heavy), file=sys.stderr)
+                    manual_crop_pages.append(pno)
+                    continue
                 # Detect (and read every text/table fact) on the unrotated page, then render on the displayed page.
                 with unrotated_page(page) as to_display:
                     ctx, candidates, is_scanned = _run_page_pipeline(page, running_heads=running_heads[pno - 1])
@@ -457,6 +473,7 @@ def extract_images(
                         f"skipped remaining heavy passes and kept {len(found)} figure(s) found so far.",
                         file=sys.stderr,
                     )
+                    manual_crop_pages.append(pno)
                 if is_scanned:
                     scanned_pages.append(pno)
                 page_rect = page.rect
@@ -508,6 +525,8 @@ def extract_images(
     print(f"Extracted {len(saved)} figures -> {safe_out_dir}")
     if scanned_pages:
         print(f"[Note] Detected {len(scanned_pages)} scanned/full-page image page(s): {scanned_pages}")
+    if manual_crop_pages:
+        print(f"[Note] {len(manual_crop_pages)} page(s) need manual render+crop: {manual_crop_pages}")
     if write_meta:
         meta_path = safe_out_dir / "manifest.json"
         safe_pdf_name = re.sub(r"[\x00-\x1F\x7F]+", " ", pdf_path.name).strip()
@@ -516,6 +535,7 @@ def extract_images(
             "dpi": dpi,
             "total_pages": total_pages,
             "scanned_pages": scanned_pages,
+            "manual_crop_pages": manual_crop_pages,
             "figures": manifest_items,
         }
         meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

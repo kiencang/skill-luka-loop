@@ -1379,6 +1379,48 @@ class Page:
     def _pp(self):
         return self.parent._get_plumber_page(self.number)
 
+    def content_stream_bytes(self) -> int:
+        """Decompressed size of the page's content streams plus the Form XObjects its resources reach,
+        read without interpreting any operator.
+
+        The fallback engine interprets the content stream in pure Python several times (text, drawings, clips),
+        so its cost grows with this size; the detector uses it to hand pathologically dense pages (plots with
+        tens of thousands of strokes, often wrapped in a Form XObject) to manual render+crop instead of spending
+        minutes on them. Image XObjects are not counted: they are decoded once, not interpreted.
+        Not part of the PyMuPDF API: callers must use `getattr(page, "content_stream_bytes", None)`.
+        """
+        cached = getattr(self, "_content_bytes_cache", None)
+        if cached is not None:
+            return cached
+        total = 0
+        try:
+            from pdfminer.pdftypes import PDFStream, resolve1, stream_value
+
+            page_obj = getattr(self._pp(), "page_obj", None)
+            for cs in (getattr(page_obj, "contents", None) or []):
+                total += len(stream_value(cs).get_data())
+            seen: set[int] = set()
+            pending = [getattr(page_obj, "resources", None)]
+            while pending and len(seen) < 2000:
+                res = resolve1(pending.pop())
+                xobjects = resolve1(res.get("XObject")) if isinstance(res, dict) else None
+                if not isinstance(xobjects, dict):
+                    continue
+                for ref in xobjects.values():
+                    key = getattr(ref, "objid", None) or id(ref)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    xobj = resolve1(ref)
+                    if not isinstance(xobj, PDFStream) or getattr(resolve1(xobj.get("Subtype")), "name", None) != "Form":
+                        continue
+                    total += len(xobj.get_data())
+                    pending.append(xobj.get("Resources"))
+        except Exception:
+            pass
+        self._content_bytes_cache = total
+        return total
+
     def _crop_offset(self, pp=None) -> tuple[float, float]:
         p = self._pp() if pp is None else pp
         bb = getattr(p, "bbox", None)

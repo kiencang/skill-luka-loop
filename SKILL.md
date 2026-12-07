@@ -51,13 +51,13 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
 - **Contract `extract`:**
   - **Tham số:** `--pdf` *(bắt buộc)*, `--out-dir` *(mặc định `work/assets`)*, `--dpi <int>` *(`36–1200`, mặc định `180`; tăng `250`–`300` với ảnh/sơ đồ Nhóm B chữ nhỏ)*, `--max-meta-bytes <int>` *(mặc định `16384`)*, `--max-meta-words <int>` *(mặc định `20`; đặt `0` để in đủ)*. Lệnh luôn ghi `work/assets/manifest.json`.
   - **Giới hạn an toàn:** Tối đa `500` trang và `1.000` hình mỗi tệp PDF (giới hạn `500` trang cũng áp dụng cho `render`). Nếu công cụ báo lỗi vượt ngưỡng (`safety limit`), **dừng quy trình dịch (không gọi `render` hay tìm cách bỏ qua giới hạn)** và chuyển sang **Luồng A** để tách thành từng chương (`<= 500` trang, khuyến nghị `< 50` trang) rồi dịch từng phần.
-  - **Đầu ra `manifest.json` & stdout:** `pdf`, `dpi`, `total_pages`, `scanned_pages[]` (`1`-based), và `figures[]` (`file`, `page`, `source` `"raster"|"vector"|"hybrid"`, `drawings` `int`, `placement` `"figure"|"table_cell"`, `box` `[x0, y0, x1, y1]` chuẩn hóa `0.0–1.0` **cùng hệ tọa độ với lệnh `crop`**, `width_px`, `height_px`, `caption`, `context`). Stdout luôn in `Resolved PDF -> <path>` và khối `=== MANIFEST JSON START ===` (nếu `<= --max-meta-bytes`) hoặc báo `Manifest too large for stdout` để đọc tệp theo từng đoạn.
-  - **Fallback PDF scan / cắt hình thủ công:** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục** khi `scanned_pages` khác rỗng hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót.
+  - **Đầu ra `manifest.json` & stdout:** `pdf`, `dpi`, `total_pages`, `scanned_pages[]` (`1`-based), `manual_crop_pages[]` (`1`-based — trang công cụ **không tự tách hình** vì quá nặng với bộ dự phòng hoặc vượt giới hạn thời gian), và `figures[]` (`file`, `page`, `source` `"raster"|"vector"|"hybrid"`, `drawings` `int`, `placement` `"figure"|"table_cell"`, `box` `[x0, y0, x1, y1]` chuẩn hóa `0.0–1.0` **cùng hệ tọa độ với lệnh `crop`**, `width_px`, `height_px`, `caption`, `context`). Stdout luôn in `Resolved PDF -> <path>` và khối `=== MANIFEST JSON START ===` (nếu `<= --max-meta-bytes`) hoặc báo `Manifest too large for stdout` để đọc tệp theo từng đoạn.
+  - **Fallback PDF scan / cắt hình thủ công:** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục** khi `scanned_pages` hoặc `manual_crop_pages` khác rỗng, hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót.
 
 ### Bước 2: Đối chiếu Ảnh & Dịch thuần sang Markdown (`work/translated.md`)
 
 1. **Kiểm kê ảnh & Đọc đối chiếu (không tốn lượt thừa):**
-   - **PDF thuần văn bản (`0` hình):** Nếu Bước 1 báo `Extracted 0 figures` (`"figures": []` và `"scanned_pages": []`) và kiểm tra PDF xác nhận không sót hình minh họa → bỏ qua bước xem ảnh và fallback, dịch thẳng sang `work/translated.md`.
+   - **PDF thuần văn bản (`0` hình):** Nếu Bước 1 báo `Extracted 0 figures` (`"figures": []`, `"scanned_pages": []` và `"manual_crop_pages": []`) và kiểm tra PDF xác nhận không sót hình minh họa → bỏ qua bước xem ảnh và fallback, dịch thẳng sang `work/translated.md`.
    - **Dùng `manifest.json` trên stdout:** Nếu Bước 1 đã in khối `=== MANIFEST JSON START === ... === MANIFEST JSON END ===`, dùng ngay (không đọc lại `work/assets/manifest.json`; chỉ đọc tệp đó theo từng đoạn khi stdout báo vượt ngưỡng 16 KB). **CẢNH BÁO:** chuỗi `caption`/`context` rút gọn 20 từ (`...`) trên stdout chỉ dùng định vị — khi dịch phải lấy toàn văn từ PDF gốc.
    - **Đọc PDF:** Nếu nội dung và ảnh từng trang PDF đã có sẵn trong ngữ cảnh (môi trường tự đính kèm) — **không đọc lại tệp PDF lần 2**; chỉ đọc `<input.pdf>` khi nội dung tài liệu chưa có trong ngữ cảnh.
      - **Không đọc trực tiếp được PDF** (công cụ đọc tệp không mở được `.pdf`, chỉ xem được ảnh): **không tự tìm công cụ render khác và không cài phần mềm khác** — render từng cụm `5–8` trang bằng `render` (cụm cuối không vượt `total_pages` ở Bước 1 — vd tài liệu 12 trang: `'1-8'` rồi `'9-12'`; vượt quá sẽ báo `out of valid range`), rồi mở xem song song các ảnh `work/pages/page_<p>.png` theo đường dẫn cụ thể:
@@ -134,7 +134,7 @@ python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_g
 
 ## Phụ lục: Render trang & Cắt hình thủ công (`scripts/extract_pdf_assets.py`)
 
-Chỉ dùng khi Bước 1 phát hiện trang scan (`scanned_pages` khác rỗng), PDF chuẩn có hình/biểu đồ phức tạp bị tách sót, cần kiểm tra ảnh trang mục lục ở Luồng A, hoặc agent không đọc trực tiếp được PDF.
+Chỉ dùng khi Bước 1 phát hiện trang scan (`scanned_pages` khác rỗng), trang cần cắt tay (`manual_crop_pages` khác rỗng — `render` từng trang trong danh sách rồi `crop` mọi hình Nhóm B trên đó; trang này thường là biểu đồ dày đặc nét vẽ), PDF chuẩn có hình/biểu đồ phức tạp bị tách sót, cần kiểm tra ảnh trang mục lục ở Luồng A, hoặc agent không đọc trực tiếp được PDF.
 
 > **Sàng lọc trước khi cắt (`Triage before Crop`):**
 > - **Sơ đồ/biểu đồ đơn giản (Nhóm A — tái tạo được bằng HTML/CSS):** **KHÔNG dùng `crop`**. Nếu ảnh trang có sẵn từ PDF đã đọc rõ chữ → bỏ qua cả `render` lẫn `crop`, dựng thẳng HTML/CSS ở Bước 3; chỉ `render` trang đó nếu cần xem rõ chữ mờ.

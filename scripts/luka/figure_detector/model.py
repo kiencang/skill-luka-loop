@@ -124,11 +124,37 @@ class DetectorConfig:
     caption_blocker_max_label_rows: int = 3      # ... in up to this many visual rows is a label, not a blocker
     # Per-page wall-clock budget (seconds); <= 0 disables the cap.
     max_page_seconds: float = 30.0
+    # Fallback engine only (pypdf + pdfplumber): a page whose decompressed content stream is larger than this is
+    # not analysed automatically and is reported in manifest `manual_crop_pages` for render+crop instead.
+    # DocLayNet test (scientific_articles, 943 pages): only 2 pages exceed 2 MB, and they are the two slowest
+    # under the fallback engine (44 s and 17-20 s alone, vs 10 s and 6 s with PyMuPDF). <= 0 disables the check.
+    max_compat_content_bytes: int = 2_000_000
     # Vector clusters still judged (largest first, table lookups skipped) when the budget runs out mid-phase
     budget_late_clusters: int = 40
 
 
 DEFAULT_CONFIG = DetectorConfig()
+
+
+def heavy_page_content_bytes(page, cfg: DetectorConfig = DEFAULT_CONFIG) -> int:
+    """Content-stream size of `page` when it is too heavy for the fallback engine, else 0.
+
+    Only the fallback engine's Page offers `content_stream_bytes`; with PyMuPDF this is always 0.
+    """
+    limit = cfg.max_compat_content_bytes
+    probe = getattr(page, "content_stream_bytes", None)
+    if limit <= 0 or not callable(probe):
+        return 0
+    size = int(probe() or 0)
+    return size if size > limit else 0
+
+
+def heavy_page_warning(pno: int, size: int, cfg: DetectorConfig = DEFAULT_CONFIG) -> str:
+    return (
+        f"WARNING: Page {pno} has {size / 1e6:.1f} MB of vector content (> {cfg.max_compat_content_bytes / 1e6:g} MB "
+        f"limit for the fallback PDF engine); skipped automatic figure detection on this page. "
+        f"Render it and crop its figures manually (manifest: manual_crop_pages)."
+    )
 _LEAD_TRIM_RE = re.compile(r"^[\s•·▪▫▶►▸●○■□.\-–—*:]+")
 _OPT_SUPP_PREFIX = r"(?:(?i:supplementary|extended\s+data|appendix)\s+)?"
 _CAPTION_ID_BODY = (

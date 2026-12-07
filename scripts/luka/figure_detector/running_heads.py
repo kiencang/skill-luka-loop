@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .model import pymupdf
+from .model import heavy_page_content_bytes, pymupdf
 
 _DIGITS_RE = re.compile(r"\d+")
 _LETTER_RE = re.compile(r"[^\W\d_]")
@@ -44,6 +44,8 @@ def _row(lines: list[tuple[pymupdf.Rect, str]], first: pymupdf.Rect) -> list[tup
 
 def page_edge_lines(page: pymupdf.Page) -> list[EdgeLine]:
     """The topmost and bottommost rows of horizontal text lines of `page`, when they lie in the page margins."""
+    if heavy_page_content_bytes(page):
+        return []  # left to manual render+crop; reading its text would cost as much as detecting figures
     area = page.rect
     groups: dict[tuple[int, int], tuple[pymupdf.Rect, list[str]]] = {}
     for w in page.get_text("words"):

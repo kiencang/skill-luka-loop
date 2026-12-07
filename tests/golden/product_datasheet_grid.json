@@ -4,6 +4,7 @@
     "dpi": 180,
     "total_pages": 2,
     "scanned_pages": [],
+    "manual_crop_pages": [],
     "figures": [
       {
         "file": "fig_p1_1.png",
@@ -63,6 +64,7 @@
     "dpi": 180,
     "total_pages": 2,
     "scanned_pages": [],
+    "manual_crop_pages": [],
     "figures": [
       {
         "file": "fig_p1_1.png",
