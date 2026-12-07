@@ -49,6 +49,15 @@ Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn 
 ## Về bộ tách hình
 Công cụ sẽ tìm cách sử dụng PyMuPDF trước vì nó vốn là thư viện gốc bên Luka-Loop (và đã được tối ưu tỷ lệ tách hình chính xác cao), nếu máy chủ ảo không kết nối được để cài, ứng dụng dự phòng bằng các thư viện mặc định có sẵn để tách hình, mức độ tối ưu hiện tại cho các thư viện dự phòng chưa bằng PyMuPDF nhưng trên nhiều tài liệu nó vẫn cho kết quả tương đương. 
 
+## Giấy phép & Thành phần bên thứ ba
+Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE). Kho này không chứa mã của thư viện bên thứ ba nào; các thư viện chỉ được cài hoặc gọi khi chạy và thuộc giấy phép riêng của chúng:
+
+- **PyMuPDF** (bộ xử lý PDF chính): **GNU AGPL-3.0** hoặc giấy phép thương mại của Artifex. Khi chạy cùng PyMuPDF, việc sử dụng tuân theo điều khoản AGPL-3.0.
+- Bộ dự phòng: pypdf (BSD-3-Clause), pdfplumber và pdfminer.six (MIT), Pillow (MIT-CMU), Poppler `pdftoppm` (GPL, gọi như chương trình độc lập).
+- Trang HTML bản dịch tải MathJax (Apache-2.0) từ jsDelivr và phông chữ từ Google Fonts.
+
+Chi tiết xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Tuyên bố từ chối trách nhiệm
 Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
 
