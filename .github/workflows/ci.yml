@@ -74,5 +74,5 @@ jobs:
           PYTHONUTF8: '1'
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          python -m unittest tests.test_skill_cli -v 2>&1 | tee cli.log
+          python -m unittest tests.test_skill_cli tests.test_compat_render -v 2>&1 | tee cli.log
           if grep -q "skipped '" cli.log; then echo "::error::engine-dependent tests were skipped"; exit 1; fi

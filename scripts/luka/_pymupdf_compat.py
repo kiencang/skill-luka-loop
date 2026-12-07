@@ -334,6 +334,11 @@ def _premultiply_rgba_py(img: Image.Image) -> bytes:
     return bytes(raw)
 
 
+# Upper bound for one pdftoppm page render. A normal page takes well under a few seconds even at 300 dpi; the
+# limit only stops a malformed or hostile PDF from hanging the fallback engine (the figure detector's per-page
+# time budget is checked between stages and cannot interrupt a child process).
+PDFTOPPM_TIMEOUT_S = 120.0
+
 _PREMULTIPLIED_MODE = {"RGBA": "RGBa", "LA": "La"}
 _PIL_PREMULTIPLY_OK: dict[str, bool] = {}
 
@@ -2242,11 +2247,22 @@ class Document:
         pno = index + 1
         with tempfile.TemporaryDirectory(prefix="luka_ppm_") as td:
             out_prefix = str(Path(td) / "page")
-            subprocess.run(
-                [pdftoppm, "-png", "-r", str(dpi_int), "-f", str(pno), "-l", str(pno), "-singlefile", str(self._path), out_prefix],
-                check=True,
-                capture_output=True,
-            )
+            try:
+                # -cropbox: pdftoppm renders the MediaBox by default, but page coordinates here (like PyMuPDF's)
+                # are relative to the CropBox, so clips and figure crops would be offset and mis-scaled otherwise.
+                subprocess.run(
+                    [
+                        pdftoppm, "-png", "-cropbox", "-r", str(dpi_int), "-f", str(pno), "-l", str(pno), "-singlefile",
+                        str(self._path), out_prefix,
+                    ],
+                    check=True,
+                    capture_output=True,
+                    timeout=PDFTOPPM_TIMEOUT_S,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(
+                    f"pdftoppm did not finish rendering page {pno} within {PDFTOPPM_TIMEOUT_S:g} s; the process was stopped."
+                ) from exc
             png_path = Path(f"{out_prefix}.png")
             with Image.open(png_path) as im:
                 rendered = im.convert("RGB").copy()
