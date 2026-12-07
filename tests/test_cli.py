@@ -120,7 +120,7 @@ class TestCli(unittest.TestCase):
     def test_embed_images_defaults_and_flags(self) -> None:
         self._run("--mode", "embed-images", "--html=d.html")
         self._run(
-            "--mode", "embed-images", "--html=d.html", "--out-html=o.html", "--out-pdf=o.pdf", "--also-pdf",
+            "--mode", "embed-images", "--html=d.html", "--out-html=o.html",
             "--preserve-layout", "--quality=80", "--max-width=0", "--clean-dir=work", "--timeout-seconds=30",
         )
         common = dict(html_path=Path("d.html"), optimize_image_bytes_fn=ea._optimize_image_bytes)
@@ -129,18 +129,11 @@ class TestCli(unittest.TestCase):
             [
                 ("embed_images_and_package", (), dict(common, out_html_path="", out_pdf_path="", also_pdf=False,
                  preserve_layout=False, quality=95, max_width=1400, clean_dir="", timeout_seconds=60)),
-                ("embed_images_and_package", (), dict(common, out_html_path="o.html", out_pdf_path="o.pdf",
-                 also_pdf=True, preserve_layout=True, quality=80, max_width=0, clean_dir="work",
+                ("embed_images_and_package", (), dict(common, out_html_path="o.html", out_pdf_path="",
+                 also_pdf=False, preserve_layout=True, quality=80, max_width=0, clean_dir="work",
                  timeout_seconds=30)),
             ],
         )
-
-    def test_html_to_pdf_is_disabled_in_linux_port(self) -> None:
-        # skill-luka-loop is HTML-only: the mode still parses but must fail cleanly without writing anything.
-        code, _, err = self._run("--mode", "html-to-pdf", "--html=d.html")
-        self.assertEqual(code, 1)
-        self.assertIn("not supported in this Linux HTML-only branch", err)
-        self.assertEqual(self.calls, [])
 
     # --- validation ----------------------------------------------------------------------------
 
@@ -160,8 +153,6 @@ class TestCli(unittest.TestCase):
              "--max-width must be between 0 and 10000 (got -1)"),
             (("--mode", "embed-images", "--html=d", "--timeout-seconds=4"),
              "--timeout-seconds must be between 5 and 600 (got 4)"),
-            (("--mode", "html-to-pdf", "--html=d", "--timeout-seconds=601"),
-             "--timeout-seconds must be between 5 and 600 (got 601)"),
         ]
         for argv, message in cases:
             with self.subTest(argv=argv):

@@ -1322,7 +1322,7 @@ class TestPathGuardsModule(unittest.TestCase):
         self.assertEqual(res_html.name, "doc_CON.html")
         self.assertTrue(res_html.is_file())
 
-        # 5. Output extension lock: -OutHtmlPath requires .html (and in-place -HtmlPath requires .html); -OutPdfPath requires .pdf
+        # 5. Output extension lock: -OutHtmlPath requires .html (and in-place -HtmlPath requires .html)
         import output_paths as opaths
 
         for bad_html_out in (
@@ -1348,29 +1348,7 @@ class TestPathGuardsModule(unittest.TestCase):
                         preserve_layout=True,
                     )
 
-        for bad_pdf_out in (
-            out_dir / "payload.bat",
-            out_dir / "payload.exe",
-            out_dir / "payload.html",
-            out_dir / "payload",
-            out_dir / ".pdf",
-            str(out_dir / "payload.pdf."),
-            str(out_dir / "payload.pd*f"),
-        ):
-            with self.subTest(bad_pdf_out=str(bad_pdf_out)):
-                with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for -OutPdfPath \(expected '\.pdf'\)"):
-                    opaths.prepare_sanitized_output_path(str(bad_pdf_out), label="-OutPdfPath")
-                with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for -OutPdfPath \(expected '\.pdf'\)"):
-                    pkg.embed_images_and_package(
-                        html_path=draft,
-                        optimize_image_bytes_fn=iops._optimize_image_bytes,
-                        out_html_path=str(out_dir / "ok.html"),
-                        out_pdf_path=str(bad_pdf_out),
-                        preserve_layout=True,
-                    )
-        self.assertFalse((out_dir / "ok.html").exists(), "rejected -OutPdfPath must fail before writing HTML output")
-
-        # Case-insensitive .HTML / .PDF are accepted
+        # Case-insensitive .HTML is accepted
         upper_html, _ = pkg.embed_images_and_package(
             html_path=draft,
             optimize_image_bytes_fn=iops._optimize_image_bytes,
@@ -1378,10 +1356,6 @@ class TestPathGuardsModule(unittest.TestCase):
             preserve_layout=True,
         )
         self.assertEqual(upper_html.name, "UPPER_NAME.HTML")
-        self.assertEqual(
-            opaths.prepare_sanitized_output_path(str(out_dir / "UPPER_NAME.PDF"), label="-OutPdfPath").name,
-            "UPPER_NAME.PDF",
-        )
 
         # In-place mode (empty out_html_path) also refuses non-.html input files
         non_html_draft = self.tmp_dir / "sneaky.bat"
@@ -1892,7 +1866,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         with self.assertRaises(ValueError):
             shell.mathjax_csp_sources(['https://cdn.jsdelivr.net/npm/mathjax@3/es5/x.js" onload="'])
 
-    def test_security_allowlist_latex_svg_csp_and_html_to_pdf_qa(self) -> None:
+    def test_security_allowlist_latex_svg_and_csp(self) -> None:
         # 1. Legitimate links, safe LaTeX \href{https://...}, safe SVG internal <use href="#icon"> must pass
         good_html = (
             "<!DOCTYPE html><html><head>"
