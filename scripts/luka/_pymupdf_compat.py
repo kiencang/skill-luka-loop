@@ -316,8 +316,8 @@ def _pil_to_mode(img: Image.Image) -> Image.Image:
     return img.convert("RGB")
 
 
-def _premultiply_rgba(img: Image.Image) -> bytes:
-    """Return premultiplied-alpha raw bytes matching PyMuPDF's Pixmap.samples_mv convention."""
+def _premultiply_rgba_py(img: Image.Image) -> bytes:
+    """Reference implementation: premultiplied-alpha bytes, channel = (channel * alpha + 127) // 255."""
     raw = bytearray(img.tobytes())
     if img.mode == "RGBA":
         for i in range(0, len(raw), 4):
@@ -332,6 +332,39 @@ def _premultiply_rgba(img: Image.Image) -> bytes:
             if a < 255:
                 raw[i] = (raw[i] * a + 127) // 255
     return bytes(raw)
+
+
+_PREMULTIPLIED_MODE = {"RGBA": "RGBa", "LA": "La"}
+_PIL_PREMULTIPLY_OK: dict[str, bool] = {}
+
+
+def _pil_premultiply_matches(mode: str) -> bool:
+    """Check once per process that Pillow's C premultiply gives byte-identical results to the reference formula
+    on every (channel, alpha) pair; older or newer Pillow builds that round differently fall back to the loop."""
+    ok = _PIL_PREMULTIPLY_OK.get(mode)
+    if ok is None:
+        try:
+            if mode == "RGBA":
+                px = bytes(v for c in range(256) for a in range(256) for v in (c, 255 - c, (c * 7) % 256, a))
+            else:
+                px = bytes(v for c in range(256) for a in range(256) for v in (c, a))
+            probe = Image.frombytes(mode, (256, 256), px)
+            ok = probe.convert(_PREMULTIPLIED_MODE[mode]).tobytes() == _premultiply_rgba_py(probe)
+        except Exception:
+            ok = False
+        _PIL_PREMULTIPLY_OK[mode] = ok
+    return ok
+
+
+def _premultiply_rgba(img: Image.Image) -> bytes:
+    """Return premultiplied-alpha raw bytes matching PyMuPDF's Pixmap.samples_mv convention.
+
+    Uses Pillow's C conversion to RGBa / La (about 100x faster than the per-pixel loop) when it was verified to
+    produce exactly the same bytes; otherwise the reference loop.
+    """
+    if img.mode in _PREMULTIPLIED_MODE and _pil_premultiply_matches(img.mode):
+        return img.convert(_PREMULTIPLIED_MODE[img.mode]).tobytes()
+    return _premultiply_rgba_py(img)
 
 
 class Pixmap:
