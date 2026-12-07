@@ -32,3 +32,11 @@ demo export-ignore
 demo/** export-ignore
 .gitattributes export-ignore
 .editorconfig export-ignore
+
+# Development-only files: kept in the repository, left out of the skill zip users upload to Gemini.
+tests export-ignore
+tests/** export-ignore
+.github export-ignore
+.github/** export-ignore
+.gitignore export-ignore
+ruff.toml export-ignore

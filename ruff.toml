@@ -1,0 +1,16 @@
+# Lint settings for scripts/ and tests/ (same rule set as Luka-Loop's tools/src).
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "B"]
+ignore = [
+    "E501",  # long regexes and Vietnamese messages
+    "B905",  # intentional zip(xs, xs[1:]) idioms
+]
+
+[lint.per-file-ignores]
+# Closures are called inside the loop that defines them (span flushing), so the bound value is current.
+"scripts/luka/_pymupdf_compat.py" = ["B023"]
+# setattr rebinds the `pymupdf` name on whichever figure_detector modules are loaded (fallback engine swap).
+"scripts/luka/figure_detector/extract.py" = ["B010"]
+"tests/**" = ["B007", "B008"]

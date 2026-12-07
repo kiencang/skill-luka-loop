@@ -1,0 +1,141 @@
+"""Contract tests: SKILL.md / si_*.md must stay in step with the scripts the agent is told to run.
+
+The agent never reads `scripts/` (SKILL.md forbids it), so every command, sub-command and flag written in the
+Markdown instructions has to exist in the real CLI, and every file the instructions point to has to exist.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+DOCS = sorted(REPO_ROOT.glob("*.md"))
+INSTRUCTION_DOCS = [REPO_ROOT / n for n in ("SKILL.md", "si_translation.md", "si_layout.md", "si_split.md")]
+
+# A command starts at `python3 -B scripts/<name>.py` and ends at a backtick or end of line.
+_CMD_RX = re.compile(r"python3 -B (scripts/[A-Za-z0-9_]+\.py)([^`\n]*)")
+_LOCAL_LINK_RX = re.compile(r"\]\((\./[^)#\s]+)\)")
+_FRONTMATTER_RX = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _documented_commands() -> list[tuple[str, str, list[str]]]:
+    """Return (doc name, script path, argv tokens) for every scripted command in the instruction docs."""
+    found: list[tuple[str, str, list[str]]] = []
+    for doc in INSTRUCTION_DOCS:
+        for m in _CMD_RX.finditer(_read(doc)):
+            found.append((doc.name, m.group(1), shlex.split(m.group(2).strip())))
+    return found
+
+
+def _help_text(script: str, sub: str | None) -> str:
+    argv = [sys.executable, "-B", str(REPO_ROOT / script)] + ([sub] if sub else []) + ["--help"]
+    proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT, timeout=60)
+    if proc.returncode != 0:
+        raise AssertionError(f"{' '.join(argv)} failed:\n{proc.stderr}")
+    return proc.stdout
+
+
+class TestSkillManifest(unittest.TestCase):
+    def test_frontmatter_has_name_and_description(self) -> None:
+        m = _FRONTMATTER_RX.match(_read(REPO_ROOT / "SKILL.md"))
+        self.assertIsNotNone(m, "SKILL.md must start with YAML frontmatter")
+        assert m is not None
+        fields = dict(line.split(":", 1) for line in m.group(1).splitlines() if ":" in line)
+        self.assertEqual(fields.get("name", "").strip(), "skill-luka-loop")
+        self.assertGreater(len(fields.get("description", "").strip()), 50)
+
+    def test_local_markdown_links_resolve(self) -> None:
+        for doc in DOCS:
+            for target in _LOCAL_LINK_RX.findall(_read(doc)):
+                with self.subTest(doc=doc.name, target=target):
+                    self.assertTrue((REPO_ROOT / target).exists(), f"{doc.name} links to missing {target}")
+
+    def test_requirements_pin_pymupdf(self) -> None:
+        reqs = [ln.strip() for ln in _read(SCRIPTS_DIR / "requirements.txt").splitlines() if ln.strip()]
+        self.assertTrue(any(re.fullmatch(r"PyMuPDF==\d+\.\d+\.\d+", r) for r in reqs), reqs)
+
+    def test_no_bytecode_or_cache_committed(self) -> None:
+        stray = [p for p in SCRIPTS_DIR.rglob("*") if p.suffix == ".pyc" or p.name == "__pycache__"]
+        self.assertEqual(stray, [], "the skill folder may be read-only on the server; ship no bytecode")
+
+
+class TestDocumentedCommands(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.commands = _documented_commands()
+        cls._help_cache: dict[tuple[str, str | None], str] = {}
+
+    def _help(self, script: str, sub: str | None) -> str:
+        key = (script, sub)
+        if key not in self._help_cache:
+            self._help_cache[key] = _help_text(script, sub)
+        return self._help_cache[key]
+
+    def test_every_script_is_documented(self) -> None:
+        documented = {script for _, script, _ in self.commands}
+        for name in ("extract_pdf_assets.py", "pack_html.py", "split_pdf_book.py"):
+            with self.subTest(script=name):
+                self.assertIn(f"scripts/{name}", documented)
+
+    def test_documented_scripts_subcommands_and_flags_exist(self) -> None:
+        self.assertGreaterEqual(len(self.commands), 8)
+        for doc, script, tokens in self.commands:
+            with self.subTest(doc=doc, script=script, argv=" ".join(tokens)):
+                self.assertTrue((REPO_ROOT / script).is_file(), f"{doc} runs missing {script}")
+                sub = tokens[0] if tokens and not tokens[0].startswith("-") else None
+                help_text = self._help(script, sub)
+                for flag in (t.split("=", 1)[0] for t in tokens if t.startswith("--")):
+                    self.assertRegex(help_text, rf"(?m)(^|\s){re.escape(flag)}\b", f"{doc}: {script} {sub or ''} has no {flag}")
+
+    def test_documented_defaults_match_cli(self) -> None:
+        # Defaults the instructions promise to the agent (SKILL.md "Contract" sections) must be what the
+        # wrapper actually forwards to the Luka-Loop engine.
+        cases = [
+            ("extract_pdf_assets.py", ["extract", "--pdf", "a.pdf"], ["--dpi=180", "--max-meta-bytes=16384",
+             "--max-meta-words=20", "--out-dir=work/assets"]),
+            ("extract_pdf_assets.py", ["render", "--pdf", "a.pdf"], ["--scale=2.5", "--out-dir=work/pages"]),
+            ("extract_pdf_assets.py", ["crop", "--spec", "s.json"], ["--out-dir=work/assets"]),
+            ("pack_html.py", ["--html", "d.html", "--out", "o.html"], ["--quality=95", "--max-width=1400",
+             "--preserve-layout"]),
+            ("split_pdf_book.py", ["inspect", "--pdf", "b.pdf"], ["--max-chapter-pages=100"]),
+            ("split_pdf_book.py", ["split", "--pdf", "b.pdf", "--spec", "p.json"],
+             ["--out-dir=artifacts/file_generation/ttl=63d/intermediate/book-split"]),
+        ]
+        skill_text = _read(REPO_ROOT / "SKILL.md") + _read(REPO_ROOT / "si_split.md")
+        for script, argv, expected in cases:
+            with self.subTest(script=script, argv=argv):
+                forwarded = _forwarded_argv(script, argv)
+                for item in expected:
+                    self.assertIn(item, forwarded)
+                    flag, _, value = item.partition("=")
+                    if value and flag not in ("--quality",):
+                        self.assertIn(value, skill_text, f"SKILL docs no longer mention default {item}")
+
+
+def _forwarded_argv(script: str, argv: list[str]) -> list[str]:
+    """Run a wrapper's main() with `_luka.run` stubbed out and return the argv it forwards."""
+    import importlib.util
+    from unittest import mock
+
+    spec = importlib.util.spec_from_file_location(f"wrapper_{script[:-3]}", SCRIPTS_DIR / script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    captured: list[list[str]] = []
+    with mock.patch.object(module, "run", side_effect=captured.append), mock.patch.object(sys, "argv", [script, *argv]):
+        module.main()
+    assert len(captured) == 1
+    return captured[0]
+
+if __name__ == "__main__":
+    unittest.main()
