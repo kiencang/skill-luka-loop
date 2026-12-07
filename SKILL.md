@@ -8,7 +8,7 @@ description: Quy trình dịch tệp PDF sang HTML tiếng Việt giữ tối đ
 Phiên bản Luka-Loop cho máy chủ Linux: dùng chung bộ tách hình (figure extractor), chia sách, Auto-QA và đóng gói HTML (mã Python của Luka-Loop đóng gói trong `scripts/`, ưu tiên **PyMuPDF** và tự chuyển sang bộ dự phòng có sẵn nếu không cài được PyMuPDF). Skill có 2 luồng độc lập; người dùng **không cần gõ hay ghi nhớ bất kỳ lệnh dòng lệnh (CLI) nào** — chỉ cần nêu yêu cầu bằng ngôn ngữ tự nhiên, agent sẽ tự chạy mọi lệnh bên dưới.
 
 - **Luồng A — Chia sách theo chương:** khi người dùng yêu cầu chia sách/tách chương, hoặc khi PDF cần dịch vượt ngưỡng `500` trang / `1.000` hình.
-- **Luồng B — Dịch giữ bố cục sang HTML:** khi người dùng yêu cầu dịch PDF sang tiếng Việt. Skill chỉ có chế độ giữ thiết kế từng trang và chỉ xuất HTML (không xuất PDF).
+- **Luồng B — Dịch giữ bố cục sang HTML:** khi người dùng yêu cầu dịch PDF sang tiếng Việt. Skill có chế độ duy nhất là giữ thiết kế từng trang và chỉ xuất HTML (không xuất PDF).
 
 ## Quy tắc chung
 
