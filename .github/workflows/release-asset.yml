@@ -1,0 +1,60 @@
+# Attaches skill-luka-loop.zip to each release, so that
+#   https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip
+# always serves the skill as of the latest release (not the tip of main).
+# The zip is built with `git archive`, which honours the export-ignore rules in .gitattributes.
+name: Release asset
+
+on:
+  release:
+    types: [published]
+  # Rebuild the asset of the latest release when this workflow itself changes.
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-asset.yml]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (empty = latest release)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick the release tag
+        id: tag
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          tag="$EVENT_TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release view --json tagName -q .tagName)
+          fi
+          echo "Release tag: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Build skill-luka-loop.zip
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          git archive --format=zip --prefix=skill-luka-loop/ -o skill-luka-loop.zip "refs/tags/$TAG"
+          unzip -l skill-luka-loop.zip
+          unzip -l skill-luka-loop.zip | grep -q "skill-luka-loop/SKILL.md"
+          if unzip -l skill-luka-loop.zip | grep -qE "skill-luka-loop/(tests|demo|images|\.github)/"; then
+            echo "::error::Development files leaked into the skill zip"; exit 1
+          fi
+
+      - name: Upload to the release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh release upload "$TAG" skill-luka-loop.zip --clobber
