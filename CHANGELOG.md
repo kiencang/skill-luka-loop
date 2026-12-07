@@ -1,0 +1,47 @@
+# Nhật ký thay đổi
+
+Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
+
+## [1.0.7] - 2026-12-08
+- Thêm `version.txt` vào gói tải về để biết đang dùng phiên bản nào; nhật ký thay đổi (`CHANGELOG.md`) chỉ có trên GitHub.
+
+## [1.0.6] - 2026-12-07
+- Sửa lỗi: bộ dự phòng render cả MediaBox thay vì CropBox, khiến hình cắt bị lệch trên PDF có lề xén (sách in, PDF nhà xuất bản).
+- Mỗi lần gọi `pdftoppm` dừng sau tối đa 120 giây, PDF hỏng không còn làm treo quá trình.
+- Bộ dự phòng nhanh hơn khoảng 7%, kết quả giống hệt bản trước (kiểm chứng trên 940 trang DocLayNet).
+- Gói Skill (`skill-luka-loop.zip`) được tự đính kèm vào mỗi bản phát hành; README trỏ tới bản phát hành mới nhất.
+
+## [1.0.5] - 2026-12-07
+- Bộ dự phòng bỏ qua tự tách hình trên trang quá dày nét vẽ (> 2 MB) và trang chạy quá 30 giây, liệt kê chúng trong `manual_crop_pages` để agent tự render và cắt.
+- Thêm bộ test và CI (Python 3.11.2, 3.12, 3.13; cả PyMuPDF lẫn bộ dự phòng).
+- Báo lỗi rõ ràng khi chạy trên Python cũ hơn 3.11.
+
+## [1.0.4] - 2026-12-07
+- Thêm ảnh demo minh họa vào README.
+
+## [1.0.3] - 2026-12-07
+- Thêm `THIRD_PARTY_NOTICES.md`: các thư viện đi kèm và giấy phép của chúng.
+
+## [1.0.2] - 2026-12-07
+- Tinh chỉnh câu chữ trong `SKILL.md`.
+
+## [1.0.1] - 2026-12-07
+- Điều chỉnh `SKILL.md` cho chính xác hơn.
+
+## [1.0.0] - 2026-12-07
+- Phiên bản ổn định đầu tiên: cải thiện chia sách, không bỏ sót thẻ còn lại của tệp Markdown trung gian, quy định độ rộng HTML rõ ràng theo bản gốc một cột hay hai cột.
+
+## [0.2.2] - 2026-12-06
+- Cải thiện chất lượng bộ tách hình.
+
+## [0.2.1] - 2026-12-05
+- Sửa lỗi thẻ `<!-- cont -->` còn sót trong HTML thành phẩm.
+
+## [0.2.0] - 2026-12-05
+- Cải thiện hiệu suất và tốc độ.
+
+## [0.1.1] – [0.1.5] - 2026-12-05
+- Cải tiến bộ tách hình; tệp HTML tải về gọn hơn.
+
+## [0.1.0] - 2026-12-04
+- Bản thử nghiệm đầu tiên.

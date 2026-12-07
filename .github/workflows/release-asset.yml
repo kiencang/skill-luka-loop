@@ -43,6 +43,21 @@ jobs:
           echo "Release tag: $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Check version.txt matches the release tag
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if v=$(git show "refs/tags/$TAG:version.txt" 2>/dev/null); then
+            v=$(printf '%s' "$v" | tr -d '[:space:]')
+            if [ "$v" != "$TAG" ]; then
+              echo "::error::version.txt says '$v' but the release tag is '$TAG'. Update version.txt and CHANGELOG.md, then re-tag."
+              exit 1
+            fi
+            echo "version.txt = $v"
+          else
+            echo "::notice::$TAG predates version.txt; not checked"
+          fi
+
       - name: Build skill-luka-loop.zip
         env:
           TAG: ${{ steps.tag.outputs.tag }}

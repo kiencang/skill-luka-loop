@@ -53,6 +53,9 @@ Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn 
 
 **Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
 
+## Phiên bản
+Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói tải về; các thay đổi của từng phiên bản xem ở [CHANGELOG.md trên GitHub](https://github.com/kiencang/skill-luka-loop/blob/main/CHANGELOG.md).
+
 ## Về bộ tách hình
 Công cụ sẽ tìm cách sử dụng PyMuPDF trước vì nó vốn là thư viện gốc bên Luka-Loop (và đã được tối ưu tỷ lệ tách hình chính xác cao), nếu máy chủ ảo không kết nối được để cài, ứng dụng dự phòng bằng các thư viện mặc định có sẵn để tách hình, mức độ tối ưu hiện tại cho các thư viện dự phòng chưa bằng PyMuPDF nhưng trên nhiều tài liệu nó vẫn cho kết quả tương đương. 
 
