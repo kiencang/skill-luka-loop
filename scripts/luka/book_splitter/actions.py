@@ -13,7 +13,18 @@ from output_paths import clean_dir_after_outputs
 from path_guards import assert_safe_output_path, sanitize_output_filename, validate_clean_dir
 
 from . import constants
-from .alignment import _align_entries_dp, _build_candidate_snippets, _build_offset_model
+from .alignment import (
+    _align_entries_dp,
+    _align_primary_entries_two_phase,
+    _build_candidate_snippets,
+    _build_offset_model,
+)
+from .bookmarks import (
+    _choose_primary_level,
+    _extract_primary_and_subs,
+    _snap_off_by_one_bookmarks,
+    _validate_embedded_toc,
+)
 from .confinement import (
     _compact_items_for_stdout,
     _print_book_json,
@@ -36,6 +47,7 @@ from .constants import (
     SUSPICIOUS_CHAPTER_PAGES,
     SUSPICIOUS_CHAPTER_RATIO,
     _clean_bookmark_title,
+    _decode_page_label,
     _slugify_segment,
 )
 from .features import (
@@ -45,15 +57,11 @@ from .features import (
     _extract_page_label_hints,
 )
 from .planner import _build_split_plan, _validate_and_normalize_parts
-from .toc import (
+from .printed_toc import (
     _check_toc_page_coverage,
-    _choose_primary_level,
     _detect_garbled_toc_adjacent_pages,
     _detect_printed_toc_pages,
     _extract_bounded_pages_text,
-    _extract_primary_and_subs,
-    _snap_off_by_one_bookmarks,
-    _validate_embedded_toc,
 )
 
 def inspect_book(
@@ -261,6 +269,194 @@ def inspect_book(
         doc.close()
 
 
+def _resolve_entries_on_doc(
+    doc: Any,
+    entries: list[dict[str, Any]],
+    *,
+    toc_pages_hint: list[int] | None = None,
+    max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
+) -> dict[str, Any]:
+    """Core Tier 1 resolution pipeline shared by `resolve_split` and dev evaluation."""
+    total_pages = len(doc)
+    page_label_hints = _extract_page_label_hints(doc)
+    doc_labels: dict[str, int] = {}
+    if page_label_hints.get("has_page_labels"):
+        for idx in range(total_pages):
+            try:
+                lbl = _decode_page_label(doc[idx].get_label() or "").lower()
+            except Exception:
+                lbl = ""
+            if lbl and lbl not in doc_labels:
+                doc_labels[lbl] = idx + 1
+
+    toc_pages_set = set(toc_pages_hint) if toc_pages_hint else set(_detect_printed_toc_pages(doc))
+    features, body_size = _extract_book_page_features(doc)
+    offset_model = _build_offset_model(features, page_label_hints, toc_pages_set)
+
+    primary_lvl = _choose_primary_level(entries, total_pages=total_pages)
+    raw_primaries, _ = _extract_primary_and_subs(entries, primary_lvl)
+    # Skip unnumbered Part dividers in DP alignment so they never produce false low-confidence hits
+    primary_entries = [
+        e
+        for e in raw_primaries
+        if not (e.get("is_part_divider") and e.get("printed_page") in (None, ""))
+    ]
+    if not primary_entries:
+        primary_entries = entries
+        primary_lvl = min(e["level"] for e in entries)
+
+    # Avoid matching printed TOC pages themselves as body chapter starts; align leading front-matter
+    # entries in a dedicated second phase scoped strictly before the first resolved body chapter.
+    min_body_p = (max(toc_pages_set) + 1) if toc_pages_set and max(toc_pages_set) < total_pages else 1
+
+    resolved_primaries = _align_primary_entries_two_phase(
+        primary_entries,
+        features,
+        body_size,
+        offset_model,
+        toc_pages_set,
+        doc_labels,
+        min_body_page=min_body_p,
+        max_page=total_pages,
+    )
+
+    # Preserve `is_part_divider`, inherited `role`, and any caller-attached `_gt_*` tracking metadata cleanly
+    for orig_e, res_e in zip(primary_entries, resolved_primaries):
+        if orig_e.get("is_part_divider"):
+            res_e["is_part_divider"] = True
+        if orig_e.get("role"):
+            res_e["role"] = orig_e["role"]
+        for k, v in orig_e.items():
+            if k.startswith("_gt_"):
+                res_e[k] = v
+
+    # Resolve level-2 subsections scoped strictly within their parent chapter boundaries
+    sub_entries = [e for e in entries if e["level"] == primary_lvl + 1]
+    resolved_subs: list[dict[str, Any]] = []
+    if sub_entries:
+        # Partition sub_entries by their position in the original `entries` list
+        parent_idx = -1
+        subs_by_parent: dict[int, list[dict[str, Any]]] = {}
+        for e in entries:
+            if e["level"] == primary_lvl:
+                parent_idx += 1
+            elif e["level"] == primary_lvl + 1 and parent_idx >= 0:
+                subs_by_parent.setdefault(parent_idx, []).append(e)
+
+        # Map primary_lvl ordinal to resolved_primaries index (skipping non-primary_lvl entries)
+        primary_lvl_indices = [
+            idx for idx, orig_e in enumerate(primary_entries) if orig_e["level"] == primary_lvl
+        ]
+        for p_ord, group_subs in subs_by_parent.items():
+            if p_ord >= len(primary_lvl_indices):
+                continue
+            r_idx = primary_lvl_indices[p_ord]
+            ch_start = int(resolved_primaries[r_idx]["pdf_page"])
+            ch_end = (
+                int(resolved_primaries[r_idx + 1]["pdf_page"]) - 1
+                if r_idx + 1 < len(resolved_primaries)
+                else total_pages
+            )
+            if (ch_end - ch_start + 1) <= max_chapter_pages:
+                continue
+            sub_res = _align_entries_dp(
+                group_subs,
+                features,
+                body_size,
+                offset_model,
+                toc_pages_set,
+                doc_labels,
+                min_page=ch_start + 1,
+                max_page=ch_end,
+            )
+            resolved_subs.extend(sub_res)
+
+    suggested_plan = _build_split_plan(
+        total_pages,
+        resolved_primaries,
+        resolved_subs,
+        max_chapter_pages=max_chapter_pages,
+        features=features,
+        body_size=body_size,
+        page_label_hints=page_label_hints,
+        doc=doc,
+    )
+
+    # Detect abnormally oversized chapters or leading front-matter gaps (>35% of book on >=60p books,
+    # OR >200 pages) so the Agent is triggered to visually inspect the printed TOC pages and verify no
+    # chapters were missed or truncated before splitting.
+    suspicious_long_chapters: list[dict[str, Any]] = []
+    non_div_primaries = [r for r in resolved_primaries if not r.get("is_part_divider")]
+    if non_div_primaries and total_pages > 0:
+        first_ch_p = int(non_div_primaries[0]["pdf_page"])
+        lead_gap = first_ch_p - 1
+        if lead_gap > SUSPICIOUS_CHAPTER_PAGES or (
+            total_pages >= MIN_PAGES_FOR_RATIO_GUARD
+            and (lead_gap / float(total_pages)) > SUSPICIOUS_CHAPTER_RATIO
+        ):
+            suspicious_long_chapters.append(
+                {
+                    "title": "Front Matter (leading gap before first entry)",
+                    "start_page": 1,
+                    "end_page": first_ch_p - 1,
+                    "pages": lead_gap,
+                    "book_ratio": round(lead_gap / float(total_pages), 3),
+                    "reason": "leading_front_matter_gap",
+                }
+            )
+        for idx_p, ch_r in enumerate(non_div_primaries):
+            s_p = int(ch_r["pdf_page"])
+            e_p = (
+                int(non_div_primaries[idx_p + 1]["pdf_page"]) - 1
+                if idx_p + 1 < len(non_div_primaries)
+                else total_pages
+            )
+            span_p = max(0, e_p - s_p + 1)
+            if span_p > SUSPICIOUS_CHAPTER_PAGES or (
+                total_pages >= MIN_PAGES_FOR_RATIO_GUARD
+                and (span_p / float(total_pages)) > SUSPICIOUS_CHAPTER_RATIO
+            ):
+                suspicious_long_chapters.append(
+                    {
+                        "title": str(ch_r.get("title") or ch_r.get("label") or f"Entry {idx_p + 1}"),
+                        "start_page": s_p,
+                        "end_page": e_p,
+                        "pages": span_p,
+                        "book_ratio": round(span_p / float(total_pages), 3),
+                        "reason": "trailing_last_chapter" if idx_p == len(non_div_primaries) - 1 else "oversized_chapter",
+                    }
+                )
+
+    needs_toc_visual_check = bool(suspicious_long_chapters)
+    conf_counts = Counter(r["confidence"] for r in resolved_primaries)
+    low_count = conf_counts.get("low", 0)
+    med_count = conf_counts.get("medium", 0)
+    too_many_low = (low_count > MAX_SNIPPET_ENTRIES) or (
+        len(resolved_primaries) > 0 and (low_count / float(len(resolved_primaries))) > 0.50
+    )
+    needs_confirmation = (
+        low_count > 0
+        or needs_toc_visual_check
+        or (len(resolved_primaries) > 0 and ((low_count + med_count) / float(len(resolved_primaries))) > 0.40)
+    )
+    return {
+        "primary_level": primary_lvl,
+        "body_size": body_size,
+        "features": features,
+        "toc_pages_set": toc_pages_set,
+        "offset_model": offset_model,
+        "resolved_primaries": resolved_primaries,
+        "suggested_plan": suggested_plan,
+        "suspicious_long_chapters": suspicious_long_chapters,
+        "needs_toc_visual_check": needs_toc_visual_check,
+        "conf_counts": conf_counts,
+        "low_count": low_count,
+        "med_count": med_count,
+        "too_many_low": too_many_low,
+        "needs_confirmation": needs_confirmation,
+    }
+
+
 def resolve_split(
     pdf_path: str | Path,
     spec_json: str | Path,
@@ -333,162 +529,25 @@ def resolve_split(
                 f"({scan_stats['text_pages']}/{scan_stats['sampled']} text pages)."
             )
 
-        page_label_hints = _extract_page_label_hints(doc)
-        doc_labels: dict[str, int] = {}
-        if page_label_hints.get("has_page_labels"):
-            for idx in range(total_pages):
-                try:
-                    lbl = (doc[idx].get_label() or "").strip().lower()
-                except Exception:
-                    lbl = ""
-                if lbl and lbl not in doc_labels:
-                    doc_labels[lbl] = idx + 1
-
-        toc_pages_set = set(toc_pages_hint) if toc_pages_hint else set(_detect_printed_toc_pages(doc))
-        features, body_size = _extract_book_page_features(doc)
-        offset_model = _build_offset_model(features, page_label_hints, toc_pages_set)
-
-        primary_lvl = _choose_primary_level(entries, total_pages=total_pages)
-        raw_primaries, _ = _extract_primary_and_subs(entries, primary_lvl)
-        # Skip unnumbered Part dividers in DP alignment so they never produce false low-confidence hits
-        primary_entries = [
-            e
-            for e in raw_primaries
-            if not (e.get("is_part_divider") and e.get("printed_page") in (None, ""))
-        ]
-        if not primary_entries:
-            primary_entries = entries
-            primary_lvl = min(e["level"] for e in entries)
-
-        # Avoid matching printed TOC pages themselves as chapter starts
-        min_body_p = (max(toc_pages_set) + 1) if toc_pages_set and max(toc_pages_set) < total_pages else 1
-
-        resolved_primaries = _align_entries_dp(
-            primary_entries,
-            features,
-            body_size,
-            offset_model,
-            toc_pages_set,
-            doc_labels,
-            min_page=min_body_p,
-            max_page=total_pages,
-        )
-
-        # Preserve `is_part_divider` flag on aligned Part entries for 1-2p divider absorption
-        for orig_e, res_e in zip(primary_entries, resolved_primaries):
-            if orig_e.get("is_part_divider"):
-                res_e["is_part_divider"] = True
-
-        # Resolve level-2 subsections scoped strictly within their parent chapter boundaries
-        sub_entries = [e for e in entries if e["level"] == primary_lvl + 1]
-        resolved_subs: list[dict[str, Any]] = []
-        if sub_entries:
-            # Partition sub_entries by their position in the original `entries` list
-            parent_idx = -1
-            subs_by_parent: dict[int, list[dict[str, Any]]] = {}
-            for e in entries:
-                if e["level"] == primary_lvl:
-                    parent_idx += 1
-                elif e["level"] == primary_lvl + 1 and parent_idx >= 0:
-                    subs_by_parent.setdefault(parent_idx, []).append(e)
-
-            # Map primary_lvl ordinal to resolved_primaries index (skipping non-primary_lvl entries)
-            primary_lvl_indices = [
-                idx for idx, orig_e in enumerate(primary_entries) if orig_e["level"] == primary_lvl
-            ]
-            for p_ord, group_subs in subs_by_parent.items():
-                if p_ord >= len(primary_lvl_indices):
-                    continue
-                r_idx = primary_lvl_indices[p_ord]
-                ch_start = int(resolved_primaries[r_idx]["pdf_page"])
-                ch_end = (
-                    int(resolved_primaries[r_idx + 1]["pdf_page"]) - 1
-                    if r_idx + 1 < len(resolved_primaries)
-                    else total_pages
-                )
-                if (ch_end - ch_start + 1) <= max_chapter_pages:
-                    continue
-                sub_res = _align_entries_dp(
-                    group_subs,
-                    features,
-                    body_size,
-                    offset_model,
-                    toc_pages_set,
-                    doc_labels,
-                    min_page=ch_start + 1,
-                    max_page=ch_end,
-                )
-                resolved_subs.extend(sub_res)
-
-        suggested_plan = _build_split_plan(
-            total_pages,
-            resolved_primaries,
-            resolved_subs,
+        res = _resolve_entries_on_doc(
+            doc,
+            entries,
+            toc_pages_hint=toc_pages_hint,
             max_chapter_pages=max_chapter_pages,
-            features=features,
-            body_size=body_size,
-            page_label_hints=page_label_hints,
-            doc=doc,
         )
-
-        # Detect abnormally oversized chapters or leading front-matter gaps (>35% of book on >=60p books,
-        # OR >200 pages) so the Agent is triggered to visually inspect the printed TOC pages and verify no
-        # chapters were missed or truncated before splitting.
-        suspicious_long_chapters: list[dict[str, Any]] = []
-        non_div_primaries = [r for r in resolved_primaries if not r.get("is_part_divider")]
-        if non_div_primaries and total_pages > 0:
-            first_ch_p = int(non_div_primaries[0]["pdf_page"])
-            lead_gap = first_ch_p - 1
-            if lead_gap > SUSPICIOUS_CHAPTER_PAGES or (
-                total_pages >= MIN_PAGES_FOR_RATIO_GUARD
-                and (lead_gap / float(total_pages)) > SUSPICIOUS_CHAPTER_RATIO
-            ):
-                suspicious_long_chapters.append(
-                    {
-                        "title": "Front Matter (leading gap before first entry)",
-                        "start_page": 1,
-                        "end_page": first_ch_p - 1,
-                        "pages": lead_gap,
-                        "book_ratio": round(lead_gap / float(total_pages), 3),
-                        "reason": "leading_front_matter_gap",
-                    }
-                )
-            for idx_p, ch_r in enumerate(non_div_primaries):
-                s_p = int(ch_r["pdf_page"])
-                e_p = (
-                    int(non_div_primaries[idx_p + 1]["pdf_page"]) - 1
-                    if idx_p + 1 < len(non_div_primaries)
-                    else total_pages
-                )
-                span_p = max(0, e_p - s_p + 1)
-                if span_p > SUSPICIOUS_CHAPTER_PAGES or (
-                    total_pages >= MIN_PAGES_FOR_RATIO_GUARD
-                    and (span_p / float(total_pages)) > SUSPICIOUS_CHAPTER_RATIO
-                ):
-                    suspicious_long_chapters.append(
-                        {
-                            "title": str(ch_r.get("title") or ch_r.get("label") or f"Entry {idx_p + 1}"),
-                            "start_page": s_p,
-                            "end_page": e_p,
-                            "pages": span_p,
-                            "book_ratio": round(span_p / float(total_pages), 3),
-                            "reason": "trailing_last_chapter" if idx_p == len(non_div_primaries) - 1 else "oversized_chapter",
-                        }
-                    )
-
-        needs_toc_visual_check = bool(suspicious_long_chapters)
-
-        conf_counts = Counter(r["confidence"] for r in resolved_primaries)
-        low_count = conf_counts.get("low", 0)
-        med_count = conf_counts.get("medium", 0)
-        too_many_low = (low_count > MAX_SNIPPET_ENTRIES) or (
-            len(resolved_primaries) > 0 and (low_count / float(len(resolved_primaries))) > 0.50
-        )
-        needs_confirmation = (
-            low_count > 0
-            or needs_toc_visual_check
-            or (len(resolved_primaries) > 0 and ((low_count + med_count) / float(len(resolved_primaries))) > 0.40)
-        )
+        body_size = res["body_size"]
+        features = res["features"]
+        toc_pages_set = res["toc_pages_set"]
+        offset_model = res["offset_model"]
+        resolved_primaries = res["resolved_primaries"]
+        suggested_plan = res["suggested_plan"]
+        suspicious_long_chapters = res["suspicious_long_chapters"]
+        needs_toc_visual_check = res["needs_toc_visual_check"]
+        conf_counts = res["conf_counts"]
+        low_count = res["low_count"]
+        med_count = res["med_count"]
+        too_many_low = res["too_many_low"]
+        needs_confirmation = res["needs_confirmation"]
 
         snippets: list[dict[str, Any]] = []
         snippets_truncated = False

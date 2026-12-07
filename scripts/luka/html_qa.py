@@ -49,11 +49,15 @@ _FORBIDDEN_META_HTTP_EQUIV = frozenset({"refresh", "set-cookie"})
 # keeps reading until the next `-->`. Tags placed after these forms (e.g. <meta http-equiv="refresh">)
 # would be live in the browser yet hidden from this scanner, so the forms are rejected outright.
 _MALFORMED_COMMENT_RX = re.compile(r"<!---?>|--!>")
-# Intermediate translation markers from work/translated.md must never leak into final HTML
-# (including malformed variants missing `--` like `<!-- cont>` that swallow following HTML in browsers).
-_INTERMEDIATE_COMMENT_RX = re.compile(r"(?i)<!--\s*(?:cont|/?p:\s*\d+)\s*(?:--!?>|->|>)")
-_INTERMEDIATE_TAG_RX = re.compile(
-    r"\[(?:/?(?:HEADER|FOOTER|FIG-LABELS|DIAGRAM-A|CALLOUT|FN)|/FIG|(?:FIG|TBL-IMG)\s*:[^\]\r\n]{0,120})\]"
+# Intermediate markers the translation workflow writes into `work/translated.md` / `work/draft.html` and must
+# convert or remove before packaging: page wrappers `<!-- p:N -->`/`<!-- /p:N -->`, the cross-page sentence marker
+# `<!-- cont -->`, the batch-append marker `<!-- LUKA-CONTINUE -->`, and the bracket tags of the layout mode.
+_MARKER_COMMENT_BODY = r"\s*(?:cont|/?p:\s*\d+|(?:MAX-)?LUKA-CONTINUE)\s*"
+_LEFTOVER_MARKER_COMMENT_RX = re.compile(rf"^{_MARKER_COMMENT_BODY}$", re.IGNORECASE)
+_LEFTOVER_MARKER_TEXT_RX = re.compile(
+    rf"(?i:<!--{_MARKER_COMMENT_BODY}-->)"
+    r"|\[/?(?:HEADER|FOOTER|FIG-LABELS|DIAGRAM-A|CALLOUT|FN|FIG)\]"
+    r"|\[(?:FIG|TBL-IMG):[^\]\n]{0,200}\]"
 )
 # Inside <svg>/<math> (foreign content) browsers parse <style>/<script>/<textarea>/... bodies as markup, while
 # Python's HTMLParser treats them as raw text. Hidden tags there (e.g. <img onerror>, <script href>) would
@@ -328,10 +332,11 @@ class _QADOMScanner(HTMLParser):
         self.latex_macro_defs: list[str] = []
         self._seen_macro_defs: set[str] = set()
         self.latex_banned_cmds: list[str] = []
-        self.leaked_intermediate_tags: list[str] = []
         self._seen_banned_cmds: set[str] = set()
         self.disallowed_external_resources: list[str] = []
         self._seen_ext_res: set[str] = set()
+        self.leftover_markers: list[str] = []
+        self._seen_leftover_markers: set[str] = set()
 
     @staticmethod
     def _add_issue(bucket: list[str], seen: set[str], value: str) -> None:
@@ -353,8 +358,6 @@ class _QADOMScanner(HTMLParser):
             return
         chunk = "".join(self._prose_buf)
         self._prose_buf.clear()
-        for m in _INTERMEDIATE_TAG_RX.finditer(chunk):
-            self.leaked_intermediate_tags.append(m.group(0))
         self._all_prose.append(chunk)
         if not self.has_latex and (r"\(" in chunk or r"\[" in chunk):
             self.has_latex = True
@@ -777,11 +780,18 @@ class _QADOMScanner(HTMLParser):
 
     def handle_comment(self, data: str) -> None:
         self._flush_prose()
+        if self._current_raw_tag() is None and _LEFTOVER_MARKER_COMMENT_RX.match(data):
+            self._add_issue(self.leftover_markers, self._seen_leftover_markers, f"<!-- {data.strip()} -->")
 
     def close(self) -> None:
         self._flush_prose()
+        all_prose = "".join(self._all_prose)
         if len(self._all_prose) > 1:
-            self._scan_latex_text("".join(self._all_prose))
+            self._scan_latex_text(all_prose)
+        # Visible prose only (<pre>/<code>/<textarea>/<script>/<style> are never collected): catches bracket tags and
+        # escaped markers such as `&lt;!-- cont --&gt;` that would show up as text in the translated page.
+        for m in _LEFTOVER_MARKER_TEXT_RX.finditer(all_prose):
+            self._add_issue(self.leftover_markers, self._seen_leftover_markers, m.group(0)[:60])
         self._finalize_active_script()
         self._finalize_style_block()
         super().close()
@@ -840,15 +850,11 @@ def run_html_qa_check(
             "Disallowed malformed HTML comment(s) (browsers end the comment early; "
             f"write comments as <!-- ... -->): {_format_sample_items(malformed_comments)}"
         )
-    leaked_markers = sorted(
-        {m.group(0) for m in _INTERMEDIATE_COMMENT_RX.finditer(html_text)}
-        | set(scanner.leaked_intermediate_tags)
-    )
-    if leaked_markers:
+    if scanner.leftover_markers:
         issues.append(
-            "Leaked intermediate translation marker(s) from work/translated.md "
-            "(remove/convert all intermediate tags before packing HTML): "
-            f"{_format_sample_items(leaked_markers)}"
+            "Leftover intermediate translation marker(s) (convert each into HTML/CSS and remove it from the draft; "
+            "<!-- cont --> means the sentence must be joined across the page boundary): "
+            f"{_format_sample_items(scanner.leftover_markers)}"
         )
     if scanner.disallowed_event_handlers:
         issues.append(

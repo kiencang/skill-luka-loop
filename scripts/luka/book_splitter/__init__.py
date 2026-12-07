@@ -7,9 +7,12 @@ Submodules, in strictly acyclic layering order:
   constants    shared safety limits, compiled regexes, pure text/Roman-numeral helpers
   confinement  strict path confinement (`input/`, `work/`, `book-split/`), `-PlanOut`, stdout compaction
   features     scan detection, native `PageLabels`, single-pass page feature & fallback heading extraction
-  toc          Tier 0 bookmark validation/flattening + Tier 1 visual 1-col/2-col printed TOC detection
+  bookmarks    Tier 0 embedded PDF bookmark validation, hierarchy flattening, and off-by-one snapping
+  printed_toc  Tier 1 visual 1/2/3-col & 2-up printed TOC detection, GOTO links, coverage & CMap checks
+  toc          backward-compatible facade re-exporting `bookmarks` + `printed_toc`
   alignment    Tier 1 multi-signal alignment (piecewise offset + fast fuzzy heading match + monotonic DP)
-  planner      split plan builder (Front/Back matter, >100p auto-subdivision, 100% page conservation QA)
+  subsplit     >100p long-chapter automatic subdivision along clean subsection/heading boundaries
+  planner      split plan builder (Front/Back matter, tiny-part merging, 100% page conservation QA)
   actions      public actions (`inspect_book`, `resolve_split`, `split_book`) and lossless PDF writing
 
 This package keeps the public names of the former single-file `book_splitter.py`.
@@ -17,7 +20,7 @@ This package keeps the public names of the former single-file `book_splitter.py`
 
 from __future__ import annotations
 
-from . import constants
+from . import bookmarks, constants, printed_toc, subsplit, toc
 from .actions import _choose_unique_book_subdir, inspect_book, resolve_split, split_book
 from .confinement import (
     _compact_items_for_stdout,
@@ -77,12 +80,16 @@ __all__ = [
     "_extract_primary_and_subs",
     "_normalize_text",
     "_parse_bare_roman_part",
+    "bookmarks",
     "constants",
     "inspect_book",
+    "printed_toc",
     "resolve_confined_book_split_root",
     "resolve_confined_input_pdf",
     "resolve_confined_spec_json",
     "resolve_confined_work_plan_out",
     "resolve_split",
     "split_book",
+    "subsplit",
+    "toc",
 ]

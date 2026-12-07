@@ -9,19 +9,26 @@ from typing import Any
 from .constants import (
     _CHAPTER_HEADING_RE,
     _CTRL_CHARS_RE,
+    _EDGE_LOWER_ROMAN_PAGE_RE,
     _EDGE_PAGE_NUM_RE,
     _LETTERSPACED_EDGE_NUM_RE,
     _PUA_SYMBOL_RE,
     _STANDALONE_PAGE_NUM_RE,
+    _STANDALONE_ROMAN_PAGE_RE,
+    _TRAILING_BACK_MATTER_RESCUE_RE,
+    _TRAILING_REFS_RESCUE_RE,
     _WHITESPACE_RE,
     MIN_TEXT_CHARS_PER_PAGE,
     MIN_TEXT_PAGE_RATIO,
     SCAN_SAMPLE_COUNT,
-    _clean_bookmark_title,
+    _decode_page_label,
     _display_bbox,
+    _entry_full_title,
     _normalize_pua_digits,
     _normalize_text,
+    _page_get_text_dict,
     _page_rotation_matrix,
+    _roman_to_int,
 )
 
 def _detect_scanned_pdf(doc: Any) -> tuple[bool, dict[str, Any]]:
@@ -69,7 +76,7 @@ def _extract_page_label_hints(doc: Any) -> dict[str, Any]:
     label_to_pdf: dict[str, int] = {}
     for p_idx in range(total):
         try:
-            lbl = _clean_bookmark_title(doc[p_idx].get_label() or "")
+            lbl = _decode_page_label(doc[p_idx].get_label() or "")
         except Exception:
             continue
         if not lbl:
@@ -97,13 +104,48 @@ def _extract_page_label_hints(doc: Any) -> dict[str, Any]:
     return hints
 
 
+def _sort_lines_reading_order(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sort lines top-to-bottom while keeping vertically overlapping same-row fragments left-to-right.
+
+    Prevents superscripts or footnote markers on a right-side fragment (e.g. ``10.`` + ``Title¹``)
+    from raising its ``y0`` slightly above the left-side number and scrambling reading order.
+    """
+    if len(lines) <= 1:
+        return list(lines)
+    ordered = sorted(lines, key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
+    rows: list[list[dict[str, Any]]] = []
+    row_spans: list[tuple[float, float]] = []
+    for ln in ordered:
+        y0 = float(ln["y0"])
+        y1 = float(ln["y1"])
+        h = max(1e-4, y1 - y0)
+        if rows:
+            ry0, ry1 = row_spans[-1]
+            rh = max(1e-4, ry1 - ry0)
+            overlap = min(y1, ry1) - max(y0, ry0)
+            if (y0 - ry0) <= 0.015 and overlap >= 0.45 * min(h, rh):
+                rows[-1].append(ln)
+                new_y1 = min(ry1, y1) if abs(y1 - ry1) > 0.015 else max(ry1, y1)
+                row_spans[-1] = (min(ry0, y0), new_y1)
+                continue
+        rows.append([ln])
+        row_spans.append((y0, y1))
+
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        if len(row) > 1:
+            row.sort(key=lambda it: (round(it["x0"], 4), round(it["y0"], 4)))
+        result.extend(row)
+    return result
+
+
 def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
     """Return structured text lines sorted top-to-bottom plus page height."""
     rect = page.rect
     page_h = max(1.0, float(rect.height))
     page_w = max(1.0, float(rect.width))
     rot_mat = _page_rotation_matrix(page)
-    raw = page.get_text("dict")
+    raw = _page_get_text_dict(page)
     lines_out: list[dict[str, Any]] = []
     for block in raw.get("blocks", []):
         if block.get("type") != 0:
@@ -171,8 +213,7 @@ def _extract_page_lines(page: Any) -> tuple[list[dict[str, Any]], float]:
                     "x1": x1,
                 }
             )
-    lines_out.sort(key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
-    return lines_out, page_h
+    return _sort_lines_reading_order(lines_out), page_h
 
 
 def _estimate_body_font_size(doc: Any) -> float:
@@ -195,127 +236,140 @@ def _estimate_body_font_size(doc: Any) -> float:
     return float(hist.most_common(1)[0][0])
 
 
+def _extract_page_hf_tokens(lines: list[dict[str, Any]]) -> tuple[float, list[int], set[str]]:
+    """Extract `(max_font, hf_nums, hf_labels)` from running header/footer bands of a single page."""
+    hf_nums: list[int] = []
+    hf_labels: set[str] = set()
+    max_font = 0.0
+    min_y0 = min((ln["y0"] for ln in lines), default=1.0)
+    max_y1 = max((ln["y1"] for ln in lines), default=0.0)
+    for ln in lines:
+        max_font = max(max_font, ln["max_size"])
+        in_band = (
+            ln["y0"] <= 0.14
+            or ln["y1"] >= 0.86
+            or (min_y0 <= 0.25 and (ln["y0"] - min_y0) <= 0.015)
+            or (max_y1 >= 0.75 and (max_y1 - ln["y1"]) <= 0.015)
+        )
+        if not in_band:
+            continue
+        txt = ln["text"].strip()
+        hf_txt = str(ln.get("hf_text") or txt).strip()
+        if len(txt) > 500 or len(hf_txt) > 500:
+            continue
+        m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt) or _STANDALONE_PAGE_NUM_RE.match(hf_txt)
+        if m_standalone:
+            val = int(m_standalone.group(1))
+            if 1 <= val <= 9999:
+                hf_nums.append(val)
+        else:
+            matched_edge = False
+            for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
+                raw_n = m_edge.group(1) or m_edge.group(2)
+                if raw_n:
+                    val = int(raw_n)
+                    if 1 <= val <= 9999:
+                        hf_nums.append(val)
+                        matched_edge = True
+            if not matched_edge:
+                for m_ls in _LETTERSPACED_EDGE_NUM_RE.finditer(hf_txt):
+                    raw_ls = (m_ls.group(1) or m_ls.group(2) or "").replace(" ", "")
+                    if raw_ls.isdigit():
+                        val = int(raw_ls)
+                        if 1 <= val <= 9999:
+                            hf_nums.append(val)
+        for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
+            hf_labels.add(tok.lower())
+        if len(txt) <= 24:
+            m_rom = _STANDALONE_ROMAN_PAGE_RE.match(txt) or _STANDALONE_ROMAN_PAGE_RE.match(hf_txt)
+            if m_rom and _roman_to_int(m_rom.group(1), max_val=80) is not None:
+                hf_labels.add(m_rom.group(1).lower())
+        elif len(hf_txt) <= 200:
+            for m_er in _EDGE_LOWER_ROMAN_PAGE_RE.finditer(hf_txt):
+                raw_r = m_er.group(1) or m_er.group(2)
+                if raw_r and _roman_to_int(raw_r, max_val=80) is not None:
+                    hf_labels.add(raw_r.lower())
+    return max_font, sorted(set(hf_nums)), hf_labels
+
+
+def _extract_page_prominent_headings(
+    lines: list[dict[str, Any]],
+    body_size: float,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Collect and merge prominent 1–3 line top headings plus top body lines for one page."""
+    large_prominent: list[dict[str, Any]] = []
+    bold_prominent: list[dict[str, Any]] = []
+    top_body: list[str] = []
+    for ln in lines:
+        if ln["y0"] > 0.60:
+            continue
+        eff_size = ln["size"]
+        if ln["y0"] < 0.09 and eff_size <= body_size * 1.10:
+            continue
+        if eff_size >= body_size * 1.12:
+            if len(large_prominent) < 16:
+                large_prominent.append(ln)
+        elif ln["bold"] and len(ln["text"]) <= 100:
+            if len(bold_prominent) < 6:
+                bold_prominent.append(ln)
+        elif len(top_body) < 12:
+            top_body.append(ln["text"])
+
+    top_prominent = _sort_lines_reading_order(large_prominent + bold_prominent)
+
+    def _make_heading_item(text_val: str, size_val: float, bold_val: bool, y0_val: float) -> dict[str, Any]:
+        norm = _normalize_text(text_val)
+        norm_ascii = _normalize_text(text_val, strip_accents=True)
+        return {
+            "text": text_val,
+            "norm": norm,
+            "norm_ascii": norm_ascii,
+            "tokens_ascii": frozenset(norm_ascii.split()),
+            "size": size_val,
+            "bold": bold_val,
+            "y0": y0_val,
+        }
+
+    merged_headings: list[dict[str, Any]] = [
+        _make_heading_item(ln["text"], ln["size"], ln["bold"], ln["y0"]) for ln in top_prominent
+    ]
+    for i in range(len(top_prominent) - 1):
+        a = top_prominent[i]
+        b = top_prominent[i + 1]
+        if (b["y0"] - a["y1"]) <= 0.09:
+            comb = f"{a['text']} {b['text']}"
+            merged_headings.append(
+                _make_heading_item(comb, max(a["size"], b["size"]), a["bold"] or b["bold"], a["y0"])
+            )
+        if i + 2 < len(top_prominent):
+            c = top_prominent[i + 2]
+            if (b["y0"] - a["y1"]) <= 0.09 and (c["y0"] - b["y1"]) <= 0.09:
+                comb3 = f"{a['text']} {b['text']} {c['text']}"
+                merged_headings.append(
+                    _make_heading_item(
+                        comb3,
+                        max(a["max_size"], b["max_size"], c["max_size"]),
+                        a["bold"] or b["bold"] or c["bold"],
+                        a["y0"],
+                    )
+                )
+    return merged_headings, top_body
+
+
 def _extract_book_page_features(doc: Any) -> tuple[list[dict[str, Any]], float]:
     """Single-pass lightweight feature extraction for all pages in the book."""
     body_size = _estimate_body_font_size(doc)
     features: list[dict[str, Any]] = []
     for idx in range(len(doc)):
         lines, _ = _extract_page_lines(doc[idx])
-        hf_nums: list[int] = []
-        hf_labels: set[str] = set()
-        max_font = 0.0
-        min_y0 = min((ln["y0"] for ln in lines), default=1.0)
-        max_y1 = max((ln["y1"] for ln in lines), default=0.0)
-        for ln in lines:
-            max_font = max(max_font, ln["max_size"])
-            # Include standard 14% top/bottom bands PLUS topmost/bottommost text rows on wide-margin books
-            # (e.g. 6x9 trim centered on US Letter/A4 where running headers sit at y0=0.14..0.20).
-            in_band = (
-                ln["y0"] <= 0.14
-                or ln["y1"] >= 0.86
-                or (min_y0 <= 0.25 and (ln["y0"] - min_y0) <= 0.015)
-                or (max_y1 >= 0.75 and (max_y1 - ln["y1"]) <= 0.015)
-            )
-            if in_band:
-                txt = ln["text"].strip()
-                hf_txt = str(ln.get("hf_text") or txt).strip()
-                if len(txt) <= 500 and len(hf_txt) <= 500:
-                    m_standalone = _STANDALONE_PAGE_NUM_RE.match(txt) or _STANDALONE_PAGE_NUM_RE.match(hf_txt)
-                    if m_standalone:
-                        val = int(m_standalone.group(1))
-                        if 1 <= val <= 9999:
-                            hf_nums.append(val)
-                    else:
-                        matched_edge = False
-                        for m_edge in _EDGE_PAGE_NUM_RE.finditer(hf_txt):
-                            raw_n = m_edge.group(1) or m_edge.group(2)
-                            if raw_n:
-                                val = int(raw_n)
-                                if 1 <= val <= 9999:
-                                    hf_nums.append(val)
-                                    matched_edge = True
-                        # Support letterspaced running-header digits (e.g. "3 8   TITLE" or "TITLE   1 0 9")
-                        if not matched_edge:
-                            for m_ls in _LETTERSPACED_EDGE_NUM_RE.finditer(hf_txt):
-                                raw_ls = (m_ls.group(1) or m_ls.group(2) or "").replace(" ", "")
-                                if raw_ls.isdigit():
-                                    val = int(raw_ls)
-                                    if 1 <= val <= 9999:
-                                        hf_nums.append(val)
-                    # Also capture chapter-page labels like "2-1", "A-3"
-                    for tok in re.findall(r"\b(?:[A-Z]|\d{1,2})-\d{1,3}\b", txt):
-                        hf_labels.add(tok.lower())
-
-        # Collect prominent lines in top 60% (excluding tiny running headers in top 9%).
-        # Keep all larger-than-body headings (up to 16) and cap body-sized bold lines (up to 6)
-        # so math/textbook pages full of "Theorem"/"Proof"/"Definition" markers stay compact and fast.
-        large_prominent: list[dict[str, Any]] = []
-        bold_prominent: list[dict[str, Any]] = []
-        top_body: list[str] = []
-        for ln in lines:
-            if ln["y0"] > 0.60:
-                continue
-            eff_size = ln["size"]
-            is_running_head = ln["y0"] < 0.09 and eff_size <= body_size * 1.10
-            if is_running_head:
-                continue
-            if eff_size >= body_size * 1.12:
-                if len(large_prominent) < 16:
-                    large_prominent.append(ln)
-            elif ln["bold"] and len(ln["text"]) <= 100:
-                if len(bold_prominent) < 6:
-                    bold_prominent.append(ln)
-            elif len(top_body) < 12:
-                top_body.append(ln["text"])
-
-        top_prominent = sorted(large_prominent + bold_prominent, key=lambda it: (round(it["y0"], 4), round(it["x0"], 4)))
-
-        # Merge consecutive prominent lines (handles multi-line chapter titles and "Chapter 2\nTitle")
-        def _make_heading_item(text_val: str, size_val: float, bold_val: bool, y0_val: float) -> dict[str, Any]:
-            norm = _normalize_text(text_val)
-            norm_ascii = _normalize_text(text_val, strip_accents=True)
-            return {
-                "text": text_val,
-                "norm": norm,
-                "norm_ascii": norm_ascii,
-                "tokens_ascii": frozenset(norm_ascii.split()),
-                "size": size_val,
-                "bold": bold_val,
-                "y0": y0_val,
-            }
-
-        merged_headings: list[dict[str, Any]] = [
-            _make_heading_item(ln["text"], ln["size"], ln["bold"], ln["y0"]) for ln in top_prominent
-        ]
-        for i in range(len(top_prominent) - 1):
-            a = top_prominent[i]
-            b = top_prominent[i + 1]
-            if (b["y0"] - a["y1"]) <= 0.09:
-                comb = f"{a['text']} {b['text']}"
-                merged_headings.append(
-                    _make_heading_item(comb, max(a["size"], b["size"]), a["bold"] or b["bold"], a["y0"])
-                )
-            if i + 2 < len(top_prominent):
-                c = top_prominent[i + 2]
-                if (b["y0"] - a["y1"]) <= 0.09 and (c["y0"] - b["y1"]) <= 0.09:
-                    comb3 = f"{a['text']} {b['text']} {c['text']}"
-                    merged_headings.append(
-                        _make_heading_item(
-                            comb3,
-                            max(a["max_size"], b["max_size"], c["max_size"]),
-                            a["bold"] or b["bold"] or c["bold"],
-                            a["y0"],
-                        )
-                    )
-
-        # Build compact preview lines (top 12 + bottom 3) for candidate snippets
+        max_font, hf_nums, hf_labels = _extract_page_hf_tokens(lines)
+        merged_headings, top_body = _extract_page_prominent_headings(lines, body_size)
         head_lines = [ln["text"] for ln in lines[:12]]
         tail_lines = [ln["text"] for ln in lines[-3:]] if len(lines) > 12 else []
-
         features.append(
             {
                 "pdf_page": idx + 1,
-                "hf_nums": sorted(set(hf_nums)),
+                "hf_nums": hf_nums,
                 "hf_labels": hf_labels,
                 "headings": merged_headings,
                 "top_body_norm": _normalize_text(" ".join(top_body)),
@@ -354,3 +408,201 @@ def _detect_fallback_headings(features: list[dict[str, Any]], body_size: float, 
             if len(found) >= 100:
                 break
     return found
+
+
+_TRAILING_BM_KEYWORDS = ("bibliography", "works cited", "references", "index")
+_TRAILING_REFS_KEYWORDS = ("bibliography", "works cited", "references")
+
+
+def _page_has_keywords(page: Any, keywords: tuple[str, ...]) -> bool:
+    """Fast plain-text pre-filter to skip pages that cannot contain a target trailing heading."""
+    raw = (page.get_text("text") or "")[:1500].lower()
+    return any(kw in raw for kw in keywords)
+
+
+def _find_matching_top_heading_on_page(
+    page: Any,
+    pattern: re.Pattern[str],
+    min_size: float,
+) -> str | None:
+    """Return the first prominent top-half single line matching `pattern` on `page`, or `None`."""
+    lines, _ = _extract_page_lines(page)
+    for ln in lines:
+        if 0.07 <= ln["y0"] <= 0.45 and ln["size"] >= min_size:
+            txt = ln["text"].strip()
+            if pattern.match(txt):
+                return txt
+    return None
+
+
+def _has_per_chapter_references(
+    body_entries: list[dict[str, Any]],
+    all_subsections: list[dict[str, Any]],
+    last_p: int,
+    eff_body_size: float,
+    *,
+    features: list[dict[str, Any]] | None = None,
+    doc: Any = None,
+) -> bool:
+    """Detect whether the book places per-chapter `References`/`Bibliography` sections inside earlier chapters."""
+    sub_ref_cnt = sum(
+        1
+        for s in all_subsections
+        if _TRAILING_REFS_RESCUE_RE.match(str(s.get("title") or "").strip())
+    )
+    if sub_ref_cnt >= 2:
+        return True
+
+    min_ref_size = eff_body_size * 1.25
+    if features is not None:
+        for feat in features[: max(0, last_p - 1)]:
+            for h in feat.get("headings", []):
+                if (
+                    0.07 <= float(h.get("y0", 1.0)) <= 0.45
+                    and float(h.get("size", 0.0)) >= min_ref_size
+                    and _TRAILING_REFS_RESCUE_RE.match(str(h.get("text") or "").strip())
+                ):
+                    return True
+        return False
+
+    if doc is None:
+        return False
+
+    # Tier 0 fast probe: inspect the trailing half (up to 25p) of up to 4 preceding chapters.
+    ordered_starts = sorted({int(e["pdf_page"]) for e in body_entries if int(e["pdf_page"]) <= last_p})
+    prev_ranges: list[tuple[int, int]] = []
+    for i in range(len(ordered_starts) - 1):
+        ch_s = ordered_starts[i]
+        ch_e = ordered_starts[i + 1] - 1
+        if ch_e > ch_s + 2:
+            prev_ranges.append((ch_s, ch_e))
+    for ch_s, ch_e in prev_ranges[-4:]:
+        span = ch_e - ch_s + 1
+        probe_from = max(ch_s + 1, ch_e - min(25, max(6, span // 2)) + 1)
+        for p in range(probe_from, ch_e + 1):
+            pg = doc[p - 1]
+            if not _page_has_keywords(pg, _TRAILING_REFS_KEYWORDS):
+                continue
+            if _find_matching_top_heading_on_page(pg, _TRAILING_REFS_RESCUE_RE, min_ref_size):
+                return True
+    return False
+
+
+def _scan_trailing_candidates_from_features(
+    features: list[dict[str, Any]],
+    scan_start: int,
+    total_pages: int,
+    body_size: float,
+    existing_canons: set[str],
+) -> list[dict[str, Any]]:
+    """Collect distinct prominent trailing back-matter headings from pre-extracted page features."""
+    min_sz = body_size * 1.35
+    seen_canons = set(existing_canons)
+    candidates: list[dict[str, Any]] = []
+    for p in range(scan_start, min(total_pages, len(features)) + 1):
+        for h in features[p - 1].get("headings", []):
+            if not (0.07 <= float(h.get("y0", 1.0)) <= 0.45 and float(h.get("size", 0.0)) >= min_sz):
+                continue
+            txt = str(h.get("text") or "").strip()
+            if not _TRAILING_BACK_MATTER_RESCUE_RE.match(txt):
+                continue
+            canon = _normalize_text(txt)
+            if canon in seen_canons:
+                continue
+            seen_canons.add(canon)
+            display = txt.title() if txt.isupper() else txt
+            candidates.append({"title": display, "pdf_page": p, "role": "back_matter", "confidence": "high"})
+            break
+    return candidates
+
+
+def _scan_trailing_candidates_from_doc(
+    doc: Any,
+    scan_start: int,
+    total_pages: int,
+    existing_canons: set[str],
+) -> tuple[list[dict[str, Any]], float]:
+    """Lazily scan tail pages of `doc` for unbookmarked Bibliography/References/Index headings."""
+    seen_canons = set(existing_canons)
+    candidates: list[dict[str, Any]] = []
+    eff_body_size: float | None = None
+    for p in range(scan_start, min(total_pages, len(doc)) + 1):
+        pg = doc[p - 1]
+        if not _page_has_keywords(pg, _TRAILING_BM_KEYWORDS):
+            continue
+        lines, _ = _extract_page_lines(pg)
+        matched_line: dict[str, Any] | None = None
+        for ln in lines:
+            if 0.07 <= ln["y0"] <= 0.45 and _TRAILING_BACK_MATTER_RESCUE_RE.match(ln["text"].strip()):
+                matched_line = ln
+                break
+        if matched_line is None:
+            continue
+        if eff_body_size is None:
+            eff_body_size = _estimate_body_font_size(doc)
+        if matched_line["size"] < eff_body_size * 1.35:
+            continue
+        txt = matched_line["text"].strip()
+        canon = _normalize_text(txt)
+        if canon in seen_canons:
+            continue
+        seen_canons.add(canon)
+        display = txt.title() if txt.isupper() else txt
+        candidates.append({"title": display, "pdf_page": p, "role": "back_matter", "confidence": "high"})
+    return candidates, (eff_body_size if eff_body_size is not None else 10.0)
+
+
+def _detect_trailing_back_matter(
+    total_pages: int,
+    body_entries: list[dict[str, Any]],
+    all_subsections: list[dict[str, Any]],
+    *,
+    features: list[dict[str, Any]] | None = None,
+    body_size: float = 10.0,
+    doc: Any = None,
+    min_part_pages: int = 5,
+) -> list[dict[str, Any]]:
+    """Rescue prominent unbookmarked trailing Bibliography/References/Index sections in the final 25% of a book."""
+    if total_pages < 40 or not body_entries or (features is None and doc is None):
+        return []
+    min_tail = max(3, int(min_part_pages))
+    last_p = max(int(e["pdf_page"]) for e in body_entries)
+    scan_start = max(last_p + 5, int(total_pages * 0.75))
+    if scan_start > total_pages - min_tail + 1:
+        return []
+
+    existing_canons: set[str] = set()
+    for e in body_entries:
+        existing_canons.add(_normalize_text(_entry_full_title(e)))
+        existing_canons.add(_normalize_text(str(e.get("title") or "")))
+    existing_canons.discard("")
+
+    if features is not None:
+        eff_body_size = body_size
+        candidates = _scan_trailing_candidates_from_features(
+            features, scan_start, total_pages, body_size, existing_canons
+        )
+    else:
+        candidates, eff_body_size = _scan_trailing_candidates_from_doc(
+            doc, scan_start, total_pages, existing_canons
+        )
+
+    if not candidates:
+        return []
+
+    if any(_TRAILING_REFS_RESCUE_RE.match(str(c["title"])) for c in candidates):
+        if _has_per_chapter_references(
+            body_entries, all_subsections, last_p, eff_body_size, features=features, doc=doc
+        ):
+            candidates = [c for c in candidates if not _TRAILING_REFS_RESCUE_RE.match(str(c["title"]))]
+
+    # Drop short trailing stubs (e.g. a 1-page "Index available online" notice at the final page).
+    while candidates and (total_pages - int(candidates[-1]["pdf_page"]) + 1) < min_tail:
+        candidates.pop()
+    filtered: list[dict[str, Any]] = []
+    for idx_c, cand in enumerate(candidates):
+        c_start = int(cand["pdf_page"])
+        c_end = int(candidates[idx_c + 1]["pdf_page"]) - 1 if idx_c + 1 < len(candidates) else total_pages
+        if (c_end - c_start + 1) >= min_tail:
+            filtered.append(cand)
+    return filtered

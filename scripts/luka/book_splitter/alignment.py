@@ -8,13 +8,22 @@ from collections import Counter
 from typing import Any
 
 from .constants import (
+    _BARE_NUMBERED_CH1_RE,
+    _EXPLICIT_CHAPTER_OR_PART_RE,
+    _FRONT_MATTER_RE,
+    _HEADING_STRUCT_STOPWORDS,
     _STOPWORDS,
+    _TOC_SELF_ENTRY_RE,
     MAX_SNIPPET_CANDIDATES,
     MAX_SNIPPET_CHARS,
     MAX_SNIPPET_ENTRIES,
     MAX_SNIPPET_TOTAL_BYTES,
+    _entry_full_title,
+    _is_roman_numeral_page,
     _normalize_text,
+    _parse_bare_roman_part,
     _parse_printed_page,
+    _roman_to_int,
 )
 
 def _build_offset_model(
@@ -160,6 +169,15 @@ def _token_match_score(
     if query_norm == target_norm or (query_ascii and query_ascii == target_ascii):
         return 1.0
     if len(query_norm) >= 5 and (query_norm in target_norm or (query_ascii and query_ascii in target_ascii)):
+        # Discount single-word queries contained inside more specific multi-word headings
+        # (e.g. "Index" inside "Index of People", "Notes" inside "Release Notes") while keeping
+        # structural prefix hits (e.g. "Chapter 1 Introduction") near 1.0.
+        q_c = [t for t in (q_tokens if q_tokens is not None else _extract_query_tokens(query_ascii)) if t not in _HEADING_STRUCT_STOPWORDS and not t.isdigit()]
+        t_raw = t_tokens if t_tokens is not None else frozenset(target_ascii.split())
+        t_c = [t for t in t_raw if len(t) >= 2 and t not in _STOPWORDS and t not in _HEADING_STRUCT_STOPWORDS and not t.isdigit()]
+        if len(q_c) == 1 and len(t_c) >= 2:
+            prec = 1.0 / float(len(t_c))
+            return 0.55 + 0.25 * prec
         # Strong containment; slightly discount if target is dramatically longer
         len_ratio = min(1.0, len(query_norm) / float(max(1, len(target_norm))))
         return 0.85 + 0.15 * len_ratio
@@ -305,210 +323,279 @@ def _score_title_on_page(
     return round(best_score, 3), prominent_hit
 
 
-def _align_entries_dp(
+def _bootstrap_coarse_offset_model(
     entries: list[dict[str, Any]],
     features: list[dict[str, Any]],
     body_size: float,
     offset_model: dict[str, Any],
     toc_pages: set[int],
-    doc_labels: dict[str, int],
-    *,
-    min_page: int = 1,
-    max_page: int | None = None,
-) -> list[dict[str, Any]]:
-    """Align TOC entries onto strictly increasing PDF pages using multi-signal dynamic programming."""
-    total_pages = len(features)
-    hi_page = min(total_pages, max_page if max_page is not None else total_pages)
-    lo_page = max(1, min_page)
-    if not entries or lo_page > hi_page:
-        return []
+    lo_page: int,
+    hi_page: int,
+) -> dict[str, Any]:
+    """Bootstrap a coarse global offset from >=2 unambiguous title hits when no header/footer anchors exist."""
+    if offset_model.get("global_offset") is not None or offset_model.get("anchors"):
+        return offset_model
 
-    # When no header/footer anchors or PageLabels offset exist (e.g. unnumbered books), bootstrap a coarse
-    # global offset from >=2 unambiguous prominent title hits that agree on the same `pdf_page - printed_page`.
-    # Sample at most 40 numeric entries evenly and stop early once a consensus offset reaches >=5 hits.
-    eff_offset_model = offset_model
-    if offset_model.get("global_offset") is None and not offset_model.get("anchors"):
-        numeric_entries = [
-            (entry, p_int)
-            for entry in entries
-            for p_int, _ in (_parse_printed_page(entry.get("printed_page")),)
-            if p_int is not None
-        ]
-        if len(numeric_entries) > 40:
-            step_b = len(numeric_entries) / 40.0
-            numeric_entries = [numeric_entries[int(i * step_b)] for i in range(40)]
-        implied_counts: Counter[int] = Counter()
-        for entry, p_int in numeric_entries:
-            q_info = _prepare_entry_query(entry)
-            best_ts = 0.0
-            best_ps: list[int] = []
-            for p in range(lo_page, hi_page + 1):
-                if p in toc_pages:
-                    continue
-                ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
-                if prom and ts >= 0.78:
-                    if ts > best_ts + 0.02:
-                        best_ts = ts
-                        best_ps = [p]
-                    elif abs(ts - best_ts) <= 0.02:
-                        best_ps.append(p)
-            if len(best_ps) == 1:
-                off_cand = best_ps[0] - p_int
-                implied_counts[off_cand] += 1
-                if implied_counts[off_cand] >= 5:
-                    break
-        if implied_counts:
-            top_off, top_cnt = implied_counts.most_common(1)[0]
-            if top_cnt >= 2:
-                eff_offset_model = dict(offset_model)
-                eff_offset_model["global_offset"] = top_off
+    numeric_entries = [
+        (entry, p_int)
+        for entry in entries
+        for p_int, _ in (_parse_printed_page(entry.get("printed_page")),)
+        if p_int is not None
+    ]
+    if len(numeric_entries) > 40:
+        step_b = len(numeric_entries) / 40.0
+        numeric_entries = [numeric_entries[int(i * step_b)] for i in range(40)]
 
-    # Pre-score candidate pages per entry
-    candidates_per_entry: list[list[dict[str, Any]]] = []
-    for entry in entries:
-        printed_int, printed_lbl = _parse_printed_page(entry.get("printed_page"))
-        expected_p: int | None = None
-        is_anchored = False
-        if printed_int is not None:
-            expected_p, is_anchored = _predict_pdf_page_from_offset(printed_int, eff_offset_model, total_pages)
-            if expected_p is not None and not (lo_page <= expected_p <= hi_page):
-                expected_p = None
-
-        # Exact native PDF page label hit (works for chapter-numbered pages like "2-1" too!)
-        label_pdf_p = doc_labels.get(printed_lbl) if printed_lbl else None
-        if label_pdf_p is not None and not (lo_page <= label_pdf_p <= hi_page):
-            label_pdf_p = None
-
-        # Two-stage title search: scan local offset window first; widen to full book only when
-        # no offset prediction exists or the local window lacks a strong heading match (< 0.65).
+    implied_counts: Counter[int] = Counter()
+    for entry, p_int in numeric_entries:
         q_info = _prepare_entry_query(entry)
-        title_hits: list[tuple[float, bool, int]] = []
-        scanned_global = False
-        if expected_p is not None:
-            win_lo = max(lo_page, expected_p - 15)
-            win_hi = min(hi_page, expected_p + 15)
-            for p in range(win_lo, win_hi + 1):
-                if p in toc_pages:
-                    continue
-                ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
-                if ts >= 0.30:
-                    title_hits.append((ts, prom, p))
-            best_local_ts = max((x[0] for x in title_hits), default=0.0)
-            if best_local_ts < 0.65:
-                title_hits.clear()
-                scanned_global = True
-        else:
-            scanned_global = True
+        best_ts = 0.0
+        best_ps: list[int] = []
+        for p in range(lo_page, hi_page + 1):
+            if p in toc_pages:
+                continue
+            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+            if prom and ts >= 0.78:
+                if ts > best_ts + 0.02:
+                    best_ts = ts
+                    best_ps = [p]
+                elif abs(ts - best_ts) <= 0.02:
+                    best_ps.append(p)
+        if len(best_ps) == 1:
+            off_cand = best_ps[0] - p_int
+            implied_counts[off_cand] += 1
+            if implied_counts[off_cand] >= 5:
+                break
 
-        if scanned_global:
-            for p in range(lo_page, hi_page + 1):
-                if p in toc_pages:
-                    continue
-                ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
-                if ts >= 0.30:
-                    title_hits.append((ts, prom, p))
-        elif label_pdf_p is not None and label_pdf_p not in toc_pages and not (win_lo <= label_pdf_p <= win_hi):
-            ts, prom = _score_title_on_page(entry, features[label_pdf_p - 1], body_size, q_info=q_info)
+    if implied_counts:
+        top_off, top_cnt = implied_counts.most_common(1)[0]
+        if top_cnt >= 2:
+            eff_offset_model = dict(offset_model)
+            eff_offset_model["global_offset"] = top_off
+            return eff_offset_model
+    return offset_model
+
+
+def _search_entry_title_hits(
+    entry: dict[str, Any],
+    features: list[dict[str, Any]],
+    body_size: float,
+    eff_offset_model: dict[str, Any],
+    toc_pages: set[int],
+    lo_page: int,
+    hi_page: int,
+    printed_int: int | None,
+    expected_p: int | None,
+    label_pdf_p: int | None,
+    q_info: dict[str, Any],
+) -> tuple[list[tuple[float, bool, int]], int | None]:
+    """Run two-stage title search (local window first, widening globally if < 0.65) and include global_offset safeguard."""
+    title_hits: list[tuple[float, bool, int]] = []
+    scanned_global = False
+    win_lo = lo_page
+    win_hi = hi_page
+    if expected_p is not None:
+        win_lo = max(lo_page, expected_p - 15)
+        win_hi = min(hi_page, expected_p + 15)
+        for p in range(win_lo, win_hi + 1):
+            if p in toc_pages:
+                continue
+            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
             if ts >= 0.30:
-                title_hits.append((ts, prom, label_pdf_p))
+                title_hits.append((ts, prom, p))
+        if max((x[0] for x in title_hits), default=0.0) < 0.65:
+            title_hits.clear()
+            scanned_global = True
+    else:
+        scanned_global = True
 
-        # Safeguard: if global_offset predicts a different page than a local anchor, also score & include it
-        global_cand: int | None = None
-        g_off_val = eff_offset_model.get("global_offset")
-        if printed_int is not None and g_off_val is not None:
-            cand_g = printed_int + int(g_off_val)
-            if cand_g != expected_p and lo_page <= cand_g <= hi_page and cand_g not in toc_pages:
-                global_cand = cand_g
-                if not scanned_global and (expected_p is None or not (win_lo <= cand_g <= win_hi)):
-                    ts, prom = _score_title_on_page(entry, features[cand_g - 1], body_size, q_info=q_info)
+    if scanned_global:
+        for p in range(lo_page, hi_page + 1):
+            if p in toc_pages:
+                continue
+            ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
+            if ts >= 0.30:
+                title_hits.append((ts, prom, p))
+    elif label_pdf_p is not None and label_pdf_p not in toc_pages and not (win_lo <= label_pdf_p <= win_hi):
+        ts, prom = _score_title_on_page(entry, features[label_pdf_p - 1], body_size, q_info=q_info)
+        if ts >= 0.30:
+            title_hits.append((ts, prom, label_pdf_p))
+
+    global_cand: int | None = None
+    g_off_val = eff_offset_model.get("global_offset")
+    if printed_int is not None and g_off_val is not None:
+        cand_g = printed_int + int(g_off_val)
+        if cand_g != expected_p and lo_page <= cand_g <= hi_page and cand_g not in toc_pages:
+            global_cand = cand_g
+            if not scanned_global and (expected_p is None or not (win_lo <= cand_g <= win_hi)):
+                ts, prom = _score_title_on_page(entry, features[cand_g - 1], body_size, q_info=q_info)
+                if ts >= 0.30:
+                    title_hits.append((ts, prom, cand_g))
+
+    title_hits.sort(key=lambda x: (-x[0], x[2]))
+    return title_hits, global_cand
+
+
+def _collect_candidate_pages(
+    entry: dict[str, Any],
+    features: list[dict[str, Any]],
+    body_size: float,
+    toc_pages: set[int],
+    lo_page: int,
+    hi_page: int,
+    expected_p: int | None,
+    global_cand: int | None,
+    label_pdf_p: int | None,
+    printed_lbl: str,
+    title_hits: list[tuple[float, bool, int]],
+    title_score_by_p: dict[int, tuple[float, bool]],
+    q_info: dict[str, Any],
+) -> set[int]:
+    """Assemble the union of offset, label, hf_labels, top title-hit, and emergency fallback candidate pages."""
+    cand_pages: set[int] = set()
+    if expected_p is not None:
+        for p in range(max(lo_page, expected_p - 12), min(hi_page, expected_p + 12) + 1):
+            if p not in toc_pages:
+                cand_pages.add(p)
+    if global_cand is not None:
+        cand_pages.add(global_cand)
+    if label_pdf_p is not None and label_pdf_p not in toc_pages:
+        cand_pages.add(label_pdf_p)
+    if printed_lbl and not printed_lbl.isdigit():
+        for p in range(lo_page, hi_page + 1):
+            if p not in toc_pages and printed_lbl in features[p - 1]["hf_labels"]:
+                cand_pages.add(p)
+                if p not in title_score_by_p:
+                    ts, prom = _score_title_on_page(entry, features[p - 1], body_size, q_info=q_info)
                     if ts >= 0.30:
-                        title_hits.append((ts, prom, cand_g))
-
-        title_hits.sort(key=lambda x: (-x[0], x[2]))
-        title_score_by_p = {p: (ts, prom) for ts, prom, p in title_hits}
-
-        cand_pages: set[int] = set()
-        if expected_p is not None:
-            for p in range(max(lo_page, expected_p - 12), min(hi_page, expected_p + 12) + 1):
-                if p not in toc_pages:
-                    cand_pages.add(p)
-        if global_cand is not None:
-            cand_pages.add(global_cand)
-        if label_pdf_p is not None and label_pdf_p not in toc_pages:
-            cand_pages.add(label_pdf_p)
-        for _, _, p in title_hits[:12]:
-            cand_pages.add(p)
+                        title_score_by_p[p] = (ts, prom)
+    for _, _, p in title_hits[:12]:
+        cand_pages.add(p)
+    if not cand_pages:
+        step = max(1, (hi_page - lo_page + 1) // 20)
+        cand_pages.update(p for p in range(lo_page, hi_page + 1, step) if p not in toc_pages)
         if not cand_pages:
-            # Emergency fallback: sample evenly so DP never starves
-            step = max(1, (hi_page - lo_page + 1) // 20)
-            for p in range(lo_page, hi_page + 1, step):
+            for p in range(lo_page, hi_page + 1):
                 if p not in toc_pages:
                     cand_pages.add(p)
+                    if len(cand_pages) >= 20:
+                        break
+        if not cand_pages:
+            cand_pages.add(lo_page)
+    return cand_pages
 
-        scored_cands: list[dict[str, Any]] = []
-        for p in sorted(cand_pages):
-            feat = features[p - 1]
-            ts, prom = title_score_by_p.get(p, (0.0, False))
-            # Check non-numeric chapter-page label in header/footer (e.g. "2-1")
-            hf_label_hit = bool(printed_lbl and not printed_lbl.isdigit() and printed_lbl in feat["hf_labels"])
-            exact_hf_num = bool(printed_int is not None and printed_int in feat["hf_nums"])
 
-            off_score = 0.0
-            off_diff: int | None = None
-            if expected_p is not None:
-                off_diff = abs(p - expected_p)
-                if off_diff == 0:
-                    off_score = 4.2 if is_anchored else 3.2
-                elif off_diff == 1:
-                    off_score = 2.6 if is_anchored else 2.0
-                elif off_diff <= 3:
-                    off_score = 1.2
-                elif off_diff <= 8:
-                    off_score = 0.3
-                else:
-                    off_score = -0.8
+def _compute_candidate_unary(
+    p: int,
+    feat: dict[str, Any],
+    ts: float,
+    prom: bool,
+    printed_int: int | None,
+    printed_lbl: str,
+    expected_p: int | None,
+    is_anchored: bool,
+    label_pdf_p: int | None,
+) -> dict[str, Any]:
+    """Compute the multi-signal unary score dictionary for one candidate PDF page."""
+    hf_label_hit = bool(printed_lbl and not printed_lbl.isdigit() and printed_lbl in feat["hf_labels"])
+    exact_hf_num = bool(printed_int is not None and printed_int in feat["hf_nums"])
 
-            lbl_score = 2.5 if (label_pdf_p == p or hf_label_hit) else 0.0
-            title_pts = ts * (5.5 if prom else 3.5)
-            opener_pts = 0.45 if feat["has_large_top_heading"] else 0.0
-            hf_bonus = 0.6 if exact_hf_num else 0.0
-            unary = off_score + lbl_score + title_pts + opener_pts + hf_bonus
+    off_score = 0.0
+    off_diff: int | None = None
+    if expected_p is not None:
+        off_diff = abs(p - expected_p)
+        if off_diff == 0:
+            off_score = 4.2 if is_anchored else 3.2
+        elif off_diff == 1:
+            off_score = 2.6 if is_anchored else 2.0
+        elif off_diff <= 3:
+            off_score = 1.2
+        elif off_diff <= 8:
+            off_score = 0.3
+        else:
+            off_score = -0.8
 
-            scored_cands.append(
-                {
-                    "pdf_page": p,
-                    "unary": unary,
-                    "title_score": ts,
-                    "prominent_title": prom,
-                    "off_diff": off_diff,
-                    "is_anchored": is_anchored,
-                    "exact_hf_num": exact_hf_num,
-                    "label_hit": (label_pdf_p == p or hf_label_hit),
-                    "expected_p": expected_p,
-                }
-            )
-        candidates_per_entry.append(scored_cands)
+    lbl_score = (3.2 if expected_p is None else 2.5) if (label_pdf_p == p or hf_label_hit) else 0.0
+    title_pts = ts * (5.5 if prom else 3.5) + (1.8 if (prom and ts >= 0.82) else 0.0)
+    opener_pts = 0.45 if feat["has_large_top_heading"] else 0.0
+    hf_bonus = 0.6 if exact_hf_num else 0.0
+    dense_non_opener_pen = (
+        -1.2 if (ts == 0.0 and not feat["has_large_top_heading"] and len(feat["head_lines"]) >= 10) else 0.0
+    )
+    unary = off_score + lbl_score + title_pts + opener_pts + hf_bonus + dense_non_opener_pen
 
-    # Dynamic Programming over entries (strictly increasing PDF pages)
-    m = len(entries)
-    dp: list[list[float]] = []
-    back: list[list[int]] = []
+    return {
+        "pdf_page": p,
+        "unary": unary,
+        "title_score": ts,
+        "prominent_title": prom,
+        "off_diff": off_diff,
+        "is_anchored": is_anchored,
+        "exact_hf_num": exact_hf_num,
+        "label_hit": (label_pdf_p == p or hf_label_hit),
+        "expected_p": expected_p,
+    }
 
-    dp.append([c["unary"] for c in candidates_per_entry[0]])
-    back.append([-1] * len(candidates_per_entry[0]))
 
-    printed_ints = [_parse_printed_page(e.get("printed_page"))[0] for e in entries]
+def _score_entry_candidates(
+    entry: dict[str, Any],
+    features: list[dict[str, Any]],
+    body_size: float,
+    eff_offset_model: dict[str, Any],
+    toc_pages: set[int],
+    doc_labels: dict[str, int],
+    lo_page: int,
+    hi_page: int,
+) -> list[dict[str, Any]]:
+    """Collect candidate PDF pages for one TOC entry and compute multi-signal unary scores."""
+    total_pages = len(features)
+    printed_int, printed_lbl = _parse_printed_page(entry.get("printed_page"))
+    expected_p: int | None = None
+    is_anchored = False
+    if printed_int is not None:
+        expected_p, is_anchored = _predict_pdf_page_from_offset(printed_int, eff_offset_model, total_pages)
+        if expected_p is not None and not (lo_page <= expected_p <= hi_page):
+            expected_p = None
+
+    label_pdf_p = doc_labels.get(printed_lbl) if printed_lbl else None
+    if label_pdf_p is not None and not (lo_page <= label_pdf_p <= hi_page):
+        label_pdf_p = None
+
+    q_info = _prepare_entry_query(entry)
+    title_hits, global_cand = _search_entry_title_hits(
+        entry, features, body_size, eff_offset_model, toc_pages, lo_page, hi_page,
+        printed_int, expected_p, label_pdf_p, q_info,
+    )
+    title_score_by_p = {p: (ts, prom) for ts, prom, p in title_hits}
+    cand_pages = _collect_candidate_pages(
+        entry, features, body_size, toc_pages, lo_page, hi_page,
+        expected_p, global_cand, label_pdf_p, printed_lbl, title_hits, title_score_by_p, q_info,
+    )
+    return [
+        _compute_candidate_unary(
+            p, features[p - 1], *title_score_by_p.get(p, (0.0, False)),
+            printed_int, printed_lbl, expected_p, is_anchored, label_pdf_p,
+        )
+        for p in sorted(cand_pages)
+    ]
+
+
+def _solve_monotonic_dp(
+    candidates_per_entry: list[list[dict[str, Any]]],
+    expected_delta_fn: Any,
+    toc_pages: set[int],
+    lo_page: int,
+    hi_page: int,
+) -> list[int]:
+    """Run strictly increasing dynamic programming over candidate pages and backtrack optimal indices."""
+    m = len(candidates_per_entry)
+    dp: list[list[float]] = [[c["unary"] for c in candidates_per_entry[0]]]
+    back: list[list[int]] = [[-1] * len(candidates_per_entry[0])]
 
     for i in range(1, m):
         cur_cands = candidates_per_entry[i]
         prev_cands = candidates_per_entry[i - 1]
-        p_prev_printed = printed_ints[i - 1]
-        p_cur_printed = printed_ints[i]
-        expected_delta = (
-            (p_cur_printed - p_prev_printed)
-            if (p_prev_printed is not None and p_cur_printed is not None and p_cur_printed > p_prev_printed)
-            else None
-        )
+        expected_delta = expected_delta_fn(i - 1, i)
 
         # Guarantee at least one strictly forward candidate (> min_prev_p) when pruned title hits all sit
         # at/before the preceding entry's pages, preventing backward-jumping DP alignments.
@@ -577,30 +664,42 @@ def _align_entries_dp(
         dp.append(cur_dp)
         back.append(cur_back)
 
-    # Backtrack optimal alignment
     best_last = max(range(len(dp[-1])), key=lambda idx_: dp[-1][idx_])
     chosen_indices = [0] * m
     chosen_indices[-1] = best_last
     for i in range(m - 1, 0, -1):
         chosen_indices[i - 1] = back[i][chosen_indices[i]]
+    return chosen_indices
 
+
+def _build_resolved_alignment(
+    entries: list[dict[str, Any]],
+    candidates_per_entry: list[list[dict[str, Any]]],
+    chosen_indices: list[int],
+    features: list[dict[str, Any]],
+    expected_delta_fn: Any,
+) -> list[dict[str, Any]]:
+    """Classify alignment confidence (`high`/`medium`/`low`) and format resolved entries."""
+    m = len(entries)
     resolved: list[dict[str, Any]] = []
     for i, entry in enumerate(entries):
         cand = candidates_per_entry[i][chosen_indices[i]]
-        # Pairwise delta check with neighbor(s) for confidence scoring
+        # Pairwise delta check with neighbor(s) for confidence scoring (supports both Arabic and Roman runs)
         delta_ok = False
-        if i > 0 and printed_ints[i] is not None and printed_ints[i - 1] is not None:
-            prev_cand = candidates_per_entry[i - 1][chosen_indices[i - 1]]
-            exp_d = printed_ints[i] - printed_ints[i - 1]
-            act_d = cand["pdf_page"] - prev_cand["pdf_page"]
-            if exp_d > 0 and abs(act_d - exp_d) <= 1:
-                delta_ok = True
-        if i + 1 < m and printed_ints[i] is not None and printed_ints[i + 1] is not None:
-            next_cand = candidates_per_entry[i + 1][chosen_indices[i + 1]]
-            exp_d = printed_ints[i + 1] - printed_ints[i]
-            act_d = next_cand["pdf_page"] - cand["pdf_page"]
-            if exp_d > 0 and abs(act_d - exp_d) <= 1:
-                delta_ok = True
+        if i > 0:
+            exp_d = expected_delta_fn(i - 1, i)
+            if exp_d is not None:
+                prev_cand = candidates_per_entry[i - 1][chosen_indices[i - 1]]
+                act_d = cand["pdf_page"] - prev_cand["pdf_page"]
+                if abs(act_d - exp_d) <= 1:
+                    delta_ok = True
+        if i + 1 < m:
+            exp_d = expected_delta_fn(i, i + 1)
+            if exp_d is not None:
+                next_cand = candidates_per_entry[i + 1][chosen_indices[i + 1]]
+                act_d = next_cand["pdf_page"] - cand["pdf_page"]
+                if abs(act_d - exp_d) <= 1:
+                    delta_ok = True
 
         ts = cand["title_score"]
         prom = cand["prominent_title"]
@@ -608,13 +707,15 @@ def _align_entries_dp(
         anchored = cand["is_anchored"]
         label_hit = cand["label_hit"]
 
-        # Classify confidence strictly
+        # Classify confidence strictly: require either textual title support (`ts >= 0.25`) or a sparse/graphic
+        # opener page (`len(head_lines) <= 3`) before granting `"high"` from pure page-number offset alone.
+        is_sparse_opener = len(features[cand["pdf_page"] - 1]["head_lines"]) <= 3
         if (
             (ts >= 0.70 and off_diff is not None and off_diff <= 2)
             or (ts >= 0.85 and prom)
             or (label_hit and ts >= 0.55)
-            or (off_diff == 0 and anchored and delta_ok)
-            or (off_diff == 0 and cand["exact_hf_num"] and delta_ok)
+            or (off_diff == 0 and anchored and delta_ok and (ts >= 0.25 or is_sparse_opener))
+            or (off_diff == 0 and cand["exact_hf_num"] and delta_ok and (ts >= 0.25 or is_sparse_opener))
         ):
             confidence = "high"
         elif (
@@ -630,24 +731,272 @@ def _align_entries_dp(
         if resolved and cand["pdf_page"] <= resolved[-1]["pdf_page"]:
             confidence = "low"
 
-        res_item = {
-            "label": str(entry.get("label") or "").strip(),
-            "title": str(entry.get("title") or "").strip(),
-            "printed_page": entry.get("printed_page"),
-            "level": int(entry.get("level", 1)),
-            "pdf_page": cand["pdf_page"],
-            "confidence": confidence,
-            "signals": {
-                "title_score": ts,
-                "prominent_title": prom,
-                "offset_diff": off_diff,
-                "anchored_offset": anchored,
-                "delta_consistent": delta_ok,
-            },
-        }
-        resolved.append(res_item)
-
+        resolved.append(
+            {
+                "label": str(entry.get("label") or "").strip(),
+                "title": str(entry.get("title") or "").strip(),
+                "printed_page": entry.get("printed_page"),
+                "level": int(entry.get("level", 1)),
+                "pdf_page": cand["pdf_page"],
+                "confidence": confidence,
+                "signals": {
+                    "title_score": ts,
+                    "prominent_title": prom,
+                    "offset_diff": off_diff,
+                    "anchored_offset": anchored,
+                    "delta_consistent": delta_ok,
+                },
+            }
+        )
     return resolved
+
+
+def _align_entries_dp(
+    entries: list[dict[str, Any]],
+    features: list[dict[str, Any]],
+    body_size: float,
+    offset_model: dict[str, Any],
+    toc_pages: set[int],
+    doc_labels: dict[str, int],
+    *,
+    min_page: int = 1,
+    max_page: int | None = None,
+) -> list[dict[str, Any]]:
+    """Align TOC entries onto strictly increasing PDF pages using multi-signal dynamic programming."""
+    total_pages = len(features)
+    hi_page = min(total_pages, max_page if max_page is not None else total_pages)
+    lo_page = max(1, min_page)
+    if not entries or lo_page > hi_page:
+        return []
+
+    eff_offset_model = _bootstrap_coarse_offset_model(
+        entries, features, body_size, offset_model, toc_pages, lo_page, hi_page
+    )
+    candidates_per_entry = [
+        _score_entry_candidates(entry, features, body_size, eff_offset_model, toc_pages, doc_labels, lo_page, hi_page)
+        for entry in entries
+    ]
+
+    printed_ints = [_parse_printed_page(e.get("printed_page"))[0] for e in entries]
+    printed_romans = [
+        _roman_to_int(_parse_printed_page(e.get("printed_page"))[1], max_val=80)
+        if printed_ints[idx_r] is None
+        else None
+        for idx_r, e in enumerate(entries)
+    ]
+
+    def _expected_printed_delta(idx_a: int, idx_b: int) -> int | None:
+        pa, pb = printed_ints[idx_a], printed_ints[idx_b]
+        if pa is not None and pb is not None and pb > pa:
+            return pb - pa
+        ra, rb = printed_romans[idx_a], printed_romans[idx_b]
+        if ra is not None and rb is not None and rb > ra:
+            return rb - ra
+        return None
+
+    chosen_indices = _solve_monotonic_dp(
+        candidates_per_entry, _expected_printed_delta, toc_pages, lo_page, hi_page
+    )
+    return _build_resolved_alignment(
+        entries, candidates_per_entry, chosen_indices, features, _expected_printed_delta
+    )
+
+
+def _find_front_matter_prefix_len(primary_entries: list[dict[str, Any]]) -> int:
+    """Return length of leading front-matter prefix in `primary_entries` that may live before/within the TOC."""
+    if len(primary_entries) <= 1:
+        return 0
+
+    def _is_body_blocker(idx: int) -> bool:
+        e = primary_entries[idx]
+        if e.get("is_part_divider"):
+            return True
+        ft = _entry_full_title(e)
+        if _EXPLICIT_CHAPTER_OR_PART_RE.match(ft) or (_parse_bare_roman_part(ft) is not None):
+            return True
+        if _BARE_NUMBERED_CH1_RE.match(ft) and any(
+            str(_entry_full_title(nxt)).startswith(("2 ", "2.", "2:"))
+            for nxt in primary_entries[idx + 1 : idx + 4]
+        ):
+            return True
+        return False
+
+    # 1. If a TOC self-entry ("Contents" / "Table of Contents") appears before any body chapter/part,
+    #    everything up through that TOC self-entry is front-matter (e.g. Acknowledgments, Introduction, TOC).
+    fm_end = 0
+    scan_toc_lim = min(len(primary_entries) - 1, 12)
+    for i in range(scan_toc_lim):
+        if _is_body_blocker(i):
+            break
+        if _TOC_SELF_ENTRY_RE.match(_entry_full_title(primary_entries[i])):
+            fm_end = i + 1
+
+    # 2. Continue across any immediately following standard front-matter or Roman-paged entries
+    while fm_end < len(primary_entries) - 1:
+        if _is_body_blocker(fm_end):
+            break
+        e = primary_entries[fm_end]
+        ft = _entry_full_title(e)
+        if _FRONT_MATTER_RE.match(ft) or _TOC_SELF_ENTRY_RE.match(ft):
+            fm_end += 1
+            continue
+        if _is_roman_numeral_page(e.get("printed_page")):
+            has_upcoming_body = any(
+                str(nxt.get("printed_page") or "").strip().isdigit()
+                or bool(_EXPLICIT_CHAPTER_OR_PART_RE.match(_entry_full_title(nxt)))
+                or bool(nxt.get("is_part_divider"))
+                for nxt in primary_entries[fm_end + 1 : fm_end + 13]
+            )
+            if has_upcoming_body:
+                fm_end += 1
+                continue
+        break
+    return fm_end
+
+
+def _make_resolved_front_item(
+    entry: dict[str, Any],
+    pdf_page: int,
+    *,
+    confidence: str = "medium",
+    title_score: float = 0.0,
+) -> dict[str, Any]:
+    return {
+        "label": str(entry.get("label") or "").strip(),
+        "title": str(entry.get("title") or "").strip(),
+        "printed_page": entry.get("printed_page"),
+        "level": int(entry.get("level", 1)),
+        "pdf_page": int(pdf_page),
+        "confidence": confidence,
+        "signals": {
+            "title_score": title_score,
+            "prominent_title": False,
+            "offset_diff": None,
+            "anchored_offset": False,
+            "delta_consistent": False,
+        },
+    }
+
+
+def _align_primary_entries_two_phase(
+    primary_entries: list[dict[str, Any]],
+    features: list[dict[str, Any]],
+    body_size: float,
+    offset_model: dict[str, Any],
+    toc_pages: set[int],
+    doc_labels: dict[str, int],
+    *,
+    min_body_page: int,
+    max_page: int,
+) -> list[dict[str, Any]]:
+    """Two-phase alignment: align body/back entries first after TOC, then scope front-matter entries before body.
+
+    Eliminates pre-TOC front-matter bleed (entries listed in the TOC that actually live before or at the TOC
+    pages, which otherwise got forced into body pages when `min_page = max(toc_pages) + 1`).
+    """
+    fm_end = _find_front_matter_prefix_len(primary_entries)
+    if fm_end <= 0 or min_body_page <= 1:
+        return _align_entries_dp(
+            primary_entries,
+            features,
+            body_size,
+            offset_model,
+            toc_pages,
+            doc_labels,
+            min_page=min_body_page,
+            max_page=max_page,
+        )
+
+    front_entries = primary_entries[:fm_end]
+    body_entries = primary_entries[fm_end:]
+    resolved_body = _align_entries_dp(
+        body_entries,
+        features,
+        body_size,
+        offset_model,
+        toc_pages,
+        doc_labels,
+        min_page=min_body_page,
+        max_page=max_page,
+    )
+    if not resolved_body or int(resolved_body[0]["pdf_page"]) <= 1:
+        return _align_entries_dp(
+            primary_entries,
+            features,
+            body_size,
+            offset_model,
+            toc_pages,
+            doc_labels,
+            min_page=min_body_page,
+            max_page=max_page,
+        )
+
+    fm_hi = int(resolved_body[0]["pdf_page"]) - 1
+    toc_self_idx = -1
+    for i, e in enumerate(front_entries):
+        if _TOC_SELF_ENTRY_RE.match(_entry_full_title(e)):
+            toc_self_idx = i
+
+    resolved_front: list[dict[str, Any]] = []
+    if toc_self_idx >= 0 and toc_pages and 1 <= min(toc_pages) <= fm_hi:
+        toc_min = min(toc_pages)
+        toc_max = max(toc_pages)
+        pre_entries = front_entries[:toc_self_idx]
+        mid_entry = front_entries[toc_self_idx]
+        post_entries = front_entries[toc_self_idx + 1 :]
+
+        if pre_entries:
+            if toc_min > 1:
+                resolved_front.extend(
+                    _align_entries_dp(
+                        pre_entries,
+                        features,
+                        body_size,
+                        offset_model,
+                        toc_pages,
+                        doc_labels,
+                        min_page=1,
+                        max_page=toc_min - 1,
+                    )
+                )
+            else:
+                resolved_front.extend(_make_resolved_front_item(e, 1, confidence="medium") for e in pre_entries)
+
+        resolved_front.append(_make_resolved_front_item(mid_entry, toc_min, confidence="high", title_score=1.0))
+
+        if post_entries:
+            if toc_max < fm_hi:
+                resolved_front.extend(
+                    _align_entries_dp(
+                        post_entries,
+                        features,
+                        body_size,
+                        offset_model,
+                        toc_pages,
+                        doc_labels,
+                        min_page=toc_max + 1,
+                        max_page=fm_hi,
+                    )
+                )
+            else:
+                resolved_front.extend(_make_resolved_front_item(e, fm_hi, confidence="medium") for e in post_entries)
+    else:
+        avail_fm = [p for p in range(1, fm_hi + 1) if p not in toc_pages]
+        if avail_fm:
+            resolved_front = _align_entries_dp(
+                front_entries,
+                features,
+                body_size,
+                offset_model,
+                toc_pages,
+                doc_labels,
+                min_page=1,
+                max_page=fm_hi,
+            )
+        else:
+            resolved_front = [_make_resolved_front_item(e, fm_hi, confidence="medium") for e in front_entries]
+
+    return resolved_front + resolved_body
 
 
 def _build_candidate_snippets(
