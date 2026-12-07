@@ -1968,6 +1968,41 @@ class Page:
         return Pixmap(full_img.convert("RGBA") if alpha else full_img.convert("RGB"))
 
 
+_PDFMINER_DEBUG_MUTED = False
+
+
+def _noop(*_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def _mute_pdfminer_debug() -> None:
+    """Make pdfminer's per-token `log.debug(...)` calls free when DEBUG logging is off.
+
+    pdfminer logs every token it parses at DEBUG level: millions of calls on a dense page. Even when nothing is
+    printed, each call still pays for a method call plus a level check (about 7% of the fallback engine's time).
+    This rebinds `debug` to a no-op on pdfminer's own loggers only, and only on those for which DEBUG is not
+    enabled at that point, so turning on DEBUG logging before the first PDF is opened still shows everything.
+    No output of pdfminer changes: only log calls that would have been discarded are skipped.
+    """
+    global _PDFMINER_DEBUG_MUTED
+    if _PDFMINER_DEBUG_MUTED:
+        return
+    _PDFMINER_DEBUG_MUTED = True
+    import logging
+
+    try:
+        import pdfminer.pdfinterp  # noqa: F401  (imports the parser, page, font and type modules with it)
+        import pdfplumber  # noqa: F401
+    except Exception:
+        return
+    for name in list(logging.root.manager.loggerDict):
+        if name != "pdfminer" and not name.startswith("pdfminer."):
+            continue
+        logger = logging.getLogger(name)
+        if not logger.isEnabledFor(logging.DEBUG):
+            logger.debug = _noop  # type: ignore[method-assign]
+
+
 class Document:
     """pypdf + pdfplumber + pdftoppm backed drop-in replacement for `pymupdf.Document`."""
 
@@ -2024,6 +2059,7 @@ class Document:
                 raise RuntimeError("Cannot read page geometry from an unsaved write-only PDF.")
             import pdfplumber
 
+            _mute_pdfminer_debug()
             self._plumber = pdfplumber.open(str(self._path))
         raw = self._plumber.pages[index]
         cb = getattr(raw, "cropbox", None)
