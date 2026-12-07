@@ -1,4 +1,4 @@
-"""Shared launcher: run Luka-Loop CLI from scripts/luka/ in-process (PyMuPDF or pure-Python fallback)."""
+"""Shared launcher: run Luka-Loop CLI from scripts/luka/ in-process (PyMuPDF or built-in fallback stack)."""
 
 from __future__ import annotations
 
