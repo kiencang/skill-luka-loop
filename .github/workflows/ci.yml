@@ -31,12 +31,19 @@ jobs:
 
   test:
     # Gemini Task runs the skill on a Linux VM, so the suite runs on Ubuntu.
-    name: test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: test (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.11.2', '3.12', '3.13']  # 3.11.2 = Gemini Task server
+        include:
+          # 3.11.2 = the Gemini Task server; GitHub only builds it up to Ubuntu 24.04.
+          - python-version: '3.11.2'
+            os: ubuntu-24.04
+          - python-version: '3.12'
+            os: ubuntu-latest
+          - python-version: '3.13'
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
