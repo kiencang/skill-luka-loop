@@ -52,7 +52,8 @@ Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn s
   <img src="images/04.png" alt="Bước 3">
    <br><em>Bước 4.</em>
 </p>
-Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt.` là nó sẽ tạo trang HTML bản dịch cho bạn.
+
+Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt.` là nó sẽ tạo trang HTML bản dịch cho bạn. 
 
 Để Skill nạp nhanh hơn bạn có thể chỉ đích danh Skill cần dùng (vì một tài khoản có thể có nhiều Skill) bằng cách gõ `@` rồi chọn `skill-luka-loop`.
 
