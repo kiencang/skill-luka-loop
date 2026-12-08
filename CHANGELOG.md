@@ -2,6 +2,12 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.13] - 2026-12-09
+- Bản vá bảo mật cho bước kiểm định HTML (Auto-QA) trước khi xuất bản dịch: từ chối các khối `<![CDATA[ ... ]]>` / `<![if ...]>` (trình duyệt kết thúc chúng sớm hơn bộ kiểm tra, nên thẻ chuyển trang tự động hay liên kết nguy hiểm giấu bên trong từng lọt qua) và các liên kết dạng `/\máy-khác/...` (trên Windows, mở tệp HTML từ máy rồi bấm vào sẽ kết nối tới thư mục chia sẻ của máy lạ và có thể lộ thông tin đăng nhập). Muốn hiển thị `<![CDATA[` thành chữ thì viết `&lt;![CDATA[`.
+- Công thức toán dùng đúng MathJax `3.2.2` (thay cho `mathjax@3` tự nhảy theo bản mới nhất), để một bản MathJax bị chèn mã độc trong tương lai không thể lọt vào các bản dịch. Hiển thị công thức không thay đổi.
+- Bộ dự phòng tách hình không còn giải mã các ảnh nhúng quá lớn (trên 60 triệu điểm ảnh, cùng ngưỡng với PyMuPDF) qua `pdfimages`, tránh PDF độc làm treo hay cạn bộ nhớ.
+- Mỗi bản phát hành kèm tệp `hashes.sha256` (dấu vân tay SHA-256 của `skill-luka-loop.zip`) để kiểm tra tệp tải về còn nguyên vẹn; đường dẫn tải không đổi.
+
 ## [1.0.12] - 2026-12-09
 - Khi dựng bố cục, Agent nhìn lại trang gốc thay vì dựa vào trí nhớ từ lúc dịch: xem các trang tiêu biểu trước khi viết CSS chung, và mở lại ảnh các trang của từng cụm (hoặc render lại ở độ phân giải mặc định) trước khi dựng cụm đó. Danh sách tự kiểm cuối cùng thêm bước so số cột, màu và vị trí của từng trang với ảnh gốc. Thay đổi này sửa lỗi tài liệu dài bị đổi số cột và mất màu bảng.
 - README khuyên chia sách dài thành từng phần khoảng 50 trang trở xuống trước khi dịch.
