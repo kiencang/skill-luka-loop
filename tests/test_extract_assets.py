@@ -1928,6 +1928,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             '<a href="#sec1">Jump</a> '
             '<a href="https://doi.org/10.1000/xyz">DOI</a> '
             '<a href="mailto:author@example.org">Email</a>'
+            '<a href="../chuong-2.html">Prev</a> <a href="./phu-luc/a.html">Next</a> <a href="/tai-lieu/b.html">Root</a>'
             r'<p>\( x = 1 \) and \( x \in \mathbb{R}, \left\|v\right\| \)</p>'
             r'<p>\( \href{https://doi.org/10.1000/1\#sec}{ref} + \style{color:#0369a1}{y} \)</p>'
             r'<p>\( \href{https://example.org/a%20b?q=%7Euser}{ref} + \url{https://example.org/50%} \)</p>'
@@ -1958,6 +1959,32 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 "Windows UNC backslash href",
                 r'<!DOCTYPE html><html><head></head><body><a href="\\evil.example\share\doc.pdf">UNC</a></body></html>',
                 r"Disallowed dangerous URI\(s\)",
+            ),
+            # Browsers read `\` as `/` in http(s)/file URLs: these are `//evil.example/share` network paths too.
+            (
+                "mixed slash-backslash network path href",
+                r'<!DOCTYPE html><html><head></head><body><a href="/\evil.example/share/doc.pdf">UNC</a></body></html>',
+                r"Disallowed dangerous URI\(s\).*//evil\.example/share",
+            ),
+            (
+                "mixed backslash-slash network path href",
+                r'<!DOCTYPE html><html><head></head><body><a href="\/evil.example/share/doc.pdf">UNC</a></body></html>',
+                r"Disallowed dangerous URI\(s\).*//evil\.example/share",
+            ),
+            (
+                "mixed network path hidden by whitespace",
+                '<!DOCTYPE html><html><head></head><body><a href=" /\t\\evil.example/share">UNC</a></body></html>',
+                r"Disallowed dangerous URI\(s\).*//evil\.example/share",
+            ),
+            (
+                "mixed network path img src",
+                r'<!DOCTYPE html><html><head></head><body><img src="/\evil.example/share/px.png" alt="px"></body></html>',
+                r"Disallowed dangerous URI\(s\).*//evil\.example/share",
+            ),
+            (
+                "mixed network path svg use href",
+                r'<!DOCTYPE html><html><head></head><body><svg><use href="\/evil.example/s.svg#x"/></svg></body></html>',
+                r"Disallowed dangerous URI\(s\).*//evil\.example/s\.svg",
             ),
             (
                 "CSS UNC backslash url()",

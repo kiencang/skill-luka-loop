@@ -207,6 +207,16 @@ def _decode_css_escapes(text: str) -> str:
     return _CSS_ESCAPE_RX.sub(_repl, text)
 
 
+def _normalize_uri(raw_uri: str) -> str:
+    """Normalize an HTML URI attribute the way browsers read it before scheme/prefix checks.
+
+    Browsers drop ASCII whitespace/control characters and, for http(s)/file URLs, read `\\` as `/`: `/\\host/share`
+    and `\\/host/share` are network-path references (`//host/share`, an SMB share on Windows when the page is opened
+    from file://), so prefix checks must see them with forward slashes.
+    """
+    return _STRIP_CTRL_WS_RX.sub("", raw_uri).replace("\\", "/")
+
+
 def _is_allowed_css_url(raw_url: str) -> bool:
     """Allowlist-only CSS URL filter: permits empty, #fragment, Base64 raster images, and Google Fonts."""
     cleaned = _STRIP_CTRL_WS_RX.sub("", raw_url)
@@ -589,11 +599,11 @@ class _QADOMScanner(HTMLParser):
                 if not src_val:
                     continue
                 has_nonempty_src = True
-                norm_uri = _STRIP_CTRL_WS_RX.sub("", src_val)
+                norm_uri = _normalize_uri(src_val)
                 if _DATA_IMG_RX.match(norm_uri):
                     self.b64_count += 1
                 elif (
-                    norm_uri.startswith(("//", "\\\\"))
+                    norm_uri.startswith("//")
                     or (_URI_SCHEME_RX.match(norm_uri) and not _EXTERNAL_URL_RX.match(norm_uri))
                 ):
                     pass  # Reported by the URI allowlist in `_check_uri_attr`
@@ -670,10 +680,10 @@ class _QADOMScanner(HTMLParser):
 
     def _check_uri_attr(self, t: str, kl: str, val_str: str, link_rels: set[str]) -> None:
         """Strict URI allowlist by element/attribute role."""
-        norm_uri = _STRIP_CTRL_WS_RX.sub("", val_str)
+        norm_uri = _normalize_uri(val_str)
         if not norm_uri:
             return
-        if norm_uri.startswith(("//", "\\\\")):
+        if norm_uri.startswith("//"):
             self._add_issue(self.dangerous_uris, self._seen_uris, f'<{t} {kl}="{norm_uri[:60]}">')
         elif t in ("a", "area") and kl == "href":
             if _URI_SCHEME_RX.match(norm_uri) and not _SAFE_LINK_SCHEME_RX.match(norm_uri):
