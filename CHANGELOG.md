@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.8] - 2026-12-08
+- Làm rõ cách đánh dấu câu vắt qua hai trang (`<!-- cont -->`): đặt một cặp dấu ở cuối trang trước và đầu trang sau, chia câu tiếng Việt ở chỗ ngắt tự nhiên, để bản HTML nối câu liền mạch mà vẫn giữ đúng bố cục từng trang.
+
 ## [1.0.7] - 2026-12-08
 - Thêm `version.txt` vào gói tải về để biết đang dùng phiên bản nào; nhật ký thay đổi (`CHANGELOG.md`) chỉ có trên GitHub.
 
