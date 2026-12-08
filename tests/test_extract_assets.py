@@ -1809,6 +1809,33 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 '<!DOCTYPE html><html><head></head><body><!-- a --!><meta http-equiv="refresh" content="0;url=https://evil.example"> --></body></html>',
                 r"malformed HTML comment\(s\).*--!>",
             ),
+            # Browsers end `<![CDATA[`, `<![if` and other `<!` forms at the first `>`; HTMLParser keeps a
+            # marked section open until `]]>` / `]>`, so the tags in between would be hidden from the scanner.
+            (
+                "CDATA section hiding meta refresh",
+                '<!DOCTYPE html><html><head></head><body><![CDATA[ x><meta http-equiv="refresh" content="0;url=https://evil.example"> ]]></body></html>',
+                r"Disallowed <! markup.*<!\[CDATA\[",
+            ),
+            (
+                "lower-case cdata section hiding ms-settings link",
+                '<!DOCTYPE html><html><head></head><body><![cdata[ x><a href="ms-settings:">x</a> ]]></body></html>',
+                r"Disallowed <! markup.*<!\[cdata\[",
+            ),
+            (
+                "conditional marked section hiding meta refresh",
+                '<!DOCTYPE html><html><head></head><body><![if x><meta http-equiv="refresh" content="0;url=https://evil.example">]></body></html>',
+                r"Disallowed <! markup.*<!\[if x",
+            ),
+            (
+                "CDATA section inside <code> still live",
+                '<!DOCTYPE html><html><head></head><body><code><![CDATA[ x><meta http-equiv="refresh" content="0;url=https://evil.example"> ]]></code></body></html>',
+                r"Disallowed <! markup.*<!\[CDATA\[",
+            ),
+            (
+                "bare bogus declaration",
+                '<!DOCTYPE html><html><head></head><body><p>a <!x> b</p></body></html>',
+                r"Disallowed <! markup.*<!x",
+            ),
             (
                 "svg title hiding img onerror",
                 '<!DOCTYPE html><html><head></head><body><svg><title><img src="x" onerror="alert(1)"></title></svg></body></html>',
@@ -1835,6 +1862,24 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 out_html_path=str(spoof_out),
             )
         self.assertFalse(spoof_out.exists())
+
+    def test_escaped_markup_declarations_pass_qa(self) -> None:
+        # A security lecture can still show `<![CDATA[`, `<!x>`... as text: escaped `&lt;!` is plain text in the
+        # browser and is not a markup declaration. Real comments and any-case doctypes stay allowed.
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        for label, ok_html in (
+            (
+                "escaped CDATA inside <code>",
+                '<!DOCTYPE html><html><head></head><body><pre><code>&lt;![CDATA[ x&gt;&lt;meta http-equiv="refresh"&gt; ]]&gt;'
+                "</code></pre></body></html>",
+            ),
+            ("escaped bogus declaration in prose", "<!doctype html><html><head></head><body><p>a &lt;!x&gt; b</p></body></html>"),
+            ("ordinary comments", "<!DOCTYPE html><html><head></head><body><!-- note --><p>a</p><!----></body></html>"),
+        ):
+            with self.subTest(case=label), redirect_stdout(StringIO()):
+                qa.run_html_qa_check(ok_html, skip_table_wrapper_check=True)
 
     def test_csp_limits_mathjax_to_its_own_directory(self) -> None:
         # The CSP must allow only the approved MathJax directory, never the whole CDN origin

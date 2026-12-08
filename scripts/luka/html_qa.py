@@ -49,6 +49,11 @@ _FORBIDDEN_META_HTTP_EQUIV = frozenset({"refresh", "set-cookie"})
 # keeps reading until the next `-->`. Tags placed after these forms (e.g. <meta http-equiv="refresh">)
 # would be live in the browser yet hidden from this scanner, so the forms are rejected outright.
 _MALFORMED_COMMENT_RX = re.compile(r"<!---?>|--!>")
+# Outside <svg>/<math>, browsers read any `<!` that is neither `<!--` nor `<!DOCTYPE` (e.g. `<![CDATA[`, `<![if`,
+# `<!x`) as a bogus comment ending at the first `>`, while HTMLParser keeps a marked section open until `]]>`/`]>`:
+# tags in between would be live in the browser yet hidden from this scanner. `<code>`/`<pre>` do not make markup
+# inert, so these forms are rejected everywhere; text that shows them is written escaped (`&lt;![CDATA[`).
+_BOGUS_DECLARATION_RX = re.compile(r"<!(?!--|doctype)[^>\n]{0,16}", re.IGNORECASE)
 # Intermediate markers the translation workflow writes into `work/translated.md` / `work/draft.html` and must
 # convert or remove before packaging: page wrappers `<!-- p:N -->`/`<!-- /p:N -->`, the cross-page sentence marker
 # `<!-- cont -->`, the batch-append marker `<!-- LUKA-CONTINUE -->`, and the bracket tags of the layout mode.
@@ -849,6 +854,13 @@ def run_html_qa_check(
         issues.append(
             "Disallowed malformed HTML comment(s) (browsers end the comment early; "
             f"write comments as <!-- ... -->): {_format_sample_items(malformed_comments)}"
+        )
+    bogus_declarations = sorted({m.group(0).strip() for m in _BOGUS_DECLARATION_RX.finditer(html_text)})
+    if bogus_declarations:
+        issues.append(
+            "Disallowed <! markup other than <!-- comments --> and <!DOCTYPE> (browsers end <![CDATA[, <![if ... at "
+            "the first >, so tags after it would be live; to show such text, even inside <code>/<pre>, write it "
+            f"escaped as &lt;![CDATA[ ...): {_format_sample_items(bogus_declarations)}"
         )
     if scanner.leftover_markers:
         issues.append(
