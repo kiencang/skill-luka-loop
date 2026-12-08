@@ -10,3 +10,6 @@ artifacts/
 
 # DocLayNet evaluation caches (dev/eval_doclaynet.py)
 .eval-cache/
+
+# Third-party copyrighted books used only for local testing: must never be uploaded
+no-upload-dev/
