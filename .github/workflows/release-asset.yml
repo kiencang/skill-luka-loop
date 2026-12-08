@@ -1,4 +1,4 @@
-# Publishes each release and attaches skill-luka-loop.zip to it, so that
+# Publishes each release and attaches skill-luka-loop.zip (plus hashes.sha256, its SHA-256 checksum) to it, so that
 #   https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip
 # always serves the skill as of the latest release (not the tip of main).
 # Pushing a version tag (e.g. 1.0.9) is enough: if the tag has no GitHub Release yet, this
@@ -85,7 +85,7 @@ jobs:
           cat notes.md
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
 
-      - name: Build skill-luka-loop.zip
+      - name: Build skill-luka-loop.zip and its SHA-256 checksum
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
@@ -95,8 +95,11 @@ jobs:
           if unzip -l skill-luka-loop.zip | grep -qE "skill-luka-loop/(tests|demo|images|dev|\.github)/"; then
             echo "::error::Development files leaked into the skill zip"; exit 1
           fi
+          # SHA-256 fingerprint next to the zip, in the same "<hash>  <file>" format as Luka-Loop's hashes.sha256
+          sha256sum skill-luka-loop.zip > hashes.sha256
+          cat hashes.sha256
 
       - name: Upload to the release
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: gh release upload "$TAG" skill-luka-loop.zip --clobber
+        run: gh release upload "$TAG" skill-luka-loop.zip hashes.sha256 --clobber
