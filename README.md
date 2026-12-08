@@ -67,7 +67,17 @@ Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task
 Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói tải về; các thay đổi của từng phiên bản xem ở [CHANGELOG.md trên GitHub](https://github.com/kiencang/skill-luka-loop/blob/main/CHANGELOG.md).
 
 ## Về bộ tách hình
-Công cụ sẽ tìm cách sử dụng PyMuPDF trước vì nó vốn là thư viện gốc bên Luka-Loop (và đã được tối ưu tỷ lệ tách hình chính xác cao), nếu máy chủ ảo không kết nối được để cài, ứng dụng dự phòng bằng các thư viện mặc định có sẵn để tách hình, mức độ tối ưu hiện tại cho các thư viện dự phòng chưa bằng PyMuPDF nhưng trên nhiều tài liệu nó vẫn cho kết quả tương đương. 
+Công cụ dùng PyMuPDF trước, vì đó là thư viện gốc bên Luka-Loop và đã được tối ưu để tách hình chính xác. Nếu máy ảo không cài được PyMuPDF, công cụ tự chuyển sang **bộ dự phòng** (pypdf + pdfplumber + Pillow + pdftoppm) mà bạn không phải làm gì thêm.
+
+Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), chất lượng **tương đương**, bộ dự phòng chỉ **chậm hơn khoảng 5 lần**:
+
+| | PyMuPDF | Bộ dự phòng |
+|---|---|---|
+| Hình tách đúng | 89,1% | 89,7% |
+| Trang có lỗi nặng | 149 | 154 |
+| Thời gian trung vị mỗi trang | ~0,1 giây | ~0,6 giây |
+
+Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
 
 ## Giấy phép & Thành phần bên thứ ba
 Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE). Kho này không chứa mã của thư viện bên thứ ba nào; các thư viện chỉ được cài hoặc gọi khi chạy và thuộc giấy phép riêng của chúng:

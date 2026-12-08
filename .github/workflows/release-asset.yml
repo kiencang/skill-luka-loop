@@ -92,7 +92,7 @@ jobs:
           git archive --format=zip --prefix=skill-luka-loop/ -o skill-luka-loop.zip "refs/tags/$TAG"
           unzip -l skill-luka-loop.zip
           unzip -l skill-luka-loop.zip | grep -q "skill-luka-loop/SKILL.md"
-          if unzip -l skill-luka-loop.zip | grep -qE "skill-luka-loop/(tests|demo|images|\.github)/"; then
+          if unzip -l skill-luka-loop.zip | grep -qE "skill-luka-loop/(tests|demo|images|dev|\.github)/"; then
             echo "::error::Development files leaked into the skill zip"; exit 1
           fi
 

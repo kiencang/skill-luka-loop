@@ -40,5 +40,7 @@ tests/** export-ignore
 .github/** export-ignore
 .gitignore export-ignore
 ruff.toml export-ignore
+dev export-ignore
+dev/** export-ignore
 # The full changelog lives on GitHub; the skill zip carries only version.txt.
 CHANGELOG.md export-ignore

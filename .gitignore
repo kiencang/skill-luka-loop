@@ -7,3 +7,6 @@ artifacts/
 
 # Local virtual environment for running the tests
 .venv/
+
+# DocLayNet evaluation caches (dev/eval_doclaynet.py)
+.eval-cache/
