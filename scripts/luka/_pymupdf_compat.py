@@ -622,7 +622,7 @@ class _CompatTableFinder:
 _CID_RE = re.compile(r"\(cid:\d+\)")
 
 def _with_clean_cid(ch: dict) -> dict:
-    """A glyph pdfminer cannot map to Unicode ("(cid:169)", e.g. a TeX brace) reads as "?", as in get_text("words").
+    """A glyph pdfminer cannot map to Unicode ("(cid:169)", e.g. a TeX brace) reads as U+FFFD, as in get_text("words").
 
     Left as is, the placeholder made a label such as "{a,b,c}" a 24-letter word, so the detector took it for prose
     and did not attach it to the figure (Book of Proof p25).
@@ -638,7 +638,9 @@ def _with_clean_cid(ch: dict) -> dict:
 def _clean_cid(text: str) -> str:
     if "(cid:" not in text:
         return text
-    return _CID_RE.sub("?", text)
+    # U+FFFD, the replacement character PyMuPDF gives such glyphs: the book splitter counts it as broken text when it
+    # looks for a garbled page beside the table of contents ("?" was read as ordinary punctuation).
+    return _CID_RE.sub("\ufffd", text)
 
 def _norm_color(val: Any) -> tuple[float, ...] | None:
     if val is None:
@@ -2545,7 +2547,9 @@ class Document:
         return out
 
     def _render_page_pil(self, index: int, zoom: float) -> Image.Image:
-        dpi_int = max(36, int(round(zoom * 72.0)))
+        # Round the resolution down (pdftoppm takes whole dpi): a zoom clamped to the render-size limit (image_ops.
+        # compute_safe_render_zoom) rounded up rendered past that limit. Whole-dpi zooms (150, 180, 300) are unchanged.
+        dpi_int = max(36, int(zoom * 72.0 + 1e-6))
         key = (index, dpi_int)
         if key in self._render_cache:
             return self._render_cache[key]

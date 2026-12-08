@@ -27,6 +27,14 @@ if str(SRC_DIR) not in sys.path:
 
 import figure_detector as fd  # noqa: E402
 
+
+def setUpModule() -> None:
+    # PyMuPDF tests: they build and read pages with PyMuPDF, and the golden files were made with it. Under
+    # LUKA_FORCE_COMPAT=1 they would check the fallback engine against PyMuPDF's exact output, so they are skipped;
+    # the fallback engine has its own tests (test_compat_*, test_skill_cli).
+    if os.environ.get("LUKA_FORCE_COMPAT", "").strip().lower() in ("1", "true", "yes"):
+        raise unittest.SkipTest("PyMuPDF test, skipped under LUKA_FORCE_COMPAT=1")
+
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 SAMPLE_PDFS = sorted(
     [

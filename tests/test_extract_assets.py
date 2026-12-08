@@ -657,6 +657,12 @@ class TestExtractAssetsPdfExtraction(unittest.TestCase):
         for idx, prefix in enumerate(("Figure 1:", "Figure 2:", "Figure 3:")):
             self.assertIn(prefix, d_meta["figures"][idx]["caption"] or "")
 
+    # PyMuPDF test: it hands PyMuPDF pages straight to the detector, which LUKA_FORCE_COMPAT=1 has set up for the
+    # fallback engine's page objects.
+    @unittest.skipIf(
+        os.environ.get("LUKA_FORCE_COMPAT", "").strip().lower() in ("1", "true", "yes"),
+        "PyMuPDF test, skipped under LUKA_FORCE_COMPAT=1",
+    )
     def test_six_phase_pipeline_features_and_debug_trace(self) -> None:
         pdf_path = self.tmp_dir / "six_phase_features.pdf"
         with pymupdf.open() as doc:
@@ -1155,7 +1161,8 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
             sample_pix.clear_with(140)
             p.insert_image(pymupdf.Rect(100, 320, 300, 480), stream=sample_pix.tobytes("png"))
             doc.save(vec_bomb_pdf)
-        with pymupdf.open(vec_bomb_pdf) as doc:
+        # Open it with the engine the detector runs on (the fallback one under LUKA_FORCE_COMPAT=1), not PyMuPDF.
+        with iops.ensure_pymupdf().open(str(vec_bomb_pdf)) as doc:
             tight_cfg = fd.DetectorConfig(max_page_drawings=20)
             cands, _, trace = fd.detect_page_figures_debug(doc[0], cfg=tight_cfg)
             self.assertTrue(any("vector:skip excessive_drawings" in t for t in trace))
