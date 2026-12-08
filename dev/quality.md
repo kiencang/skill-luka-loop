@@ -15,18 +15,18 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 | test | 943 | 359 | bộ tách hình (bên Luka-Loop) từng được tinh chỉnh trên tập này |
 | val | 944 | 388 | như trên |
 
-## Kết quả (mã tại commit `e24ae9c`, bản 1.0.7)
+## Kết quả (bản 1.0.9 cùng các sửa lỗi đọc chữ dọc của bộ dự phòng)
 
 **Hình đúng**: hình được cắt trọn, không mất chữ trên trục, chú thích trong hình, và không lẫn chữ ngoài hình. **Trang lỗi nặng**: trang có ít nhất một hình bị cắt nặng, bỏ sót, dính chữ ngoài hoặc gộp sai.
 
 | Chỉ số | holdout: PyMuPDF | holdout: dự phòng | test: PyMuPDF | test: dự phòng | val: PyMuPDF | val: dự phòng |
 |---|---|---|---|---|---|---|
-| Hình đúng | 842 (88,2%) | **847 (88,7%)** | 324 (90,2%) | **337 (93,9%)** | **351 (90,5%)** | 342 (88,1%) |
-| Trang lỗi nặng | 102 | **101** | 30 | **28** | **17** | 25 |
-| Hình bị cắt nặng | 81 | **77** | 17 | **9** | **12** | 17 |
-| Hình bị cắt nhẹ | 14 | **13** | 15 | **9** | **25** | 29 |
-| Hình bỏ sót | 18 | 18 | **3** | 4 | 0 | 0 |
-| Ảnh dính chữ ngoài hình | **14** | 15 | **18** | 20 | **7** | 10 |
+| Hình đúng | 842 (88,2%) | **853 (89,3%)** | 324 (90,2%) | **337 (93,9%)** | 351 (90,5%) | **353 (91,0%)** |
+| Trang lỗi nặng | 102 | **98** | 30 | **28** | **17** | 23 |
+| Hình bị cắt nặng | 81 | **75** | 17 | **9** | **12** | 15 |
+| Hình bị cắt nhẹ | 14 | **10** | 15 | **9** | 25 | **20** |
+| Hình bỏ sót | 18 | **17** | **3** | 4 | 0 | 0 |
+| Ảnh dính chữ ngoài hình | 14 | 14 | **18** | 20 | **7** | 10 |
 | Ảnh gộp sai | 3 | 3 | 0 | 0 | **0** | 1 |
 | F1 (IoU ≥ 0,5) | 0,833 | **0,845** | 0,916 | **0,931** | **0,991** | 0,966 |
 
@@ -34,17 +34,21 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 
 | | PyMuPDF | Bộ dự phòng |
 |---|---|---|
-| Hình đúng | 1.517 (89,1%) | **1.526 (89,7%)** |
-| Trang lỗi nặng | **149** | 154 |
-| Hình bị cắt nặng | 110 | **103** |
-| Hình bỏ sót | **21** | 22 |
-| Ảnh dính chữ ngoài hình | **39** | 45 |
+| Hình đúng | 1.517 (89,1%) | **1.543 (90,7%)** |
+| Trang lỗi nặng | 149 | 149 |
+| Hình bị cắt nặng | 110 | **99** |
+| Hình bị cắt nhẹ | 54 | **39** |
+| Hình bỏ sót | 21 | 21 |
+| Ảnh dính chữ ngoài hình | **39** | 44 |
 
 **Nhận xét**
-- Hai bộ xử lý **tương đương** về chất lượng. Bộ dự phòng nhỉnh hơn trên holdout và test (cắt hình trọn hơn, ít mảnh vụn hơn), nhưng kém hơn trên val. Trên val, PyMuPDF đạt mức rất cao (F1 0,991) vì bộ tách hình đã được tinh chỉnh chính trên tập này bằng PyMuPDF.
-- Bộ dự phòng hơi hay để lẫn chữ ngoài hình vào ảnh hơn (45 so với 39 ảnh trên cả 3 tập).
+- Bộ dự phòng **không kém** PyMuPDF: tách đúng nhiều hình hơn, ít hình bị cắt hơn, số trang lỗi nặng bằng nhau. Trên holdout (tập khách quan nhất) nó nhỉnh hơn ở mọi chỉ số.
+- Trên val, PyMuPDF vẫn ít trang lỗi nặng hơn (17 so với 23) và đạt F1 rất cao (0,991), vì bộ tách hình đã được tinh chỉnh chính trên tập này bằng PyMuPDF.
+- Bộ dự phòng hơi hay để lẫn chữ ngoài hình vào ảnh hơn (44 so với 39 ảnh trên cả 3 tập).
 
-## Tốc độ (giây/trang, 7 tiến trình chạy song song)
+**Lịch sử bộ dự phòng** (hình đúng / trang lỗi nặng, cộng 3 tập): bản 1.0.7: 1.526 / 154. Sau khi đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF, cùng sửa ký tự không có độ rộng (font Symbol không nhúng): 1.543 / 149. Không trang nào kém đi.
+
+## Tốc độ (giây/trang, 7 tiến trình chạy song song, đo ở bản 1.0.7)
 
 | Tập | PyMuPDF: trung vị / p99 | Bộ dự phòng: trung vị / p99 | Trang > 30 giây (dự phòng) |
 |---|---|---|---|

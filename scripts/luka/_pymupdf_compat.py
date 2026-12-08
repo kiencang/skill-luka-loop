@@ -563,6 +563,46 @@ def _font_flags(fontname: str) -> int:
     return flags
 
 
+_FALLBACK_ADVANCE_EM = 0.5
+
+
+def _with_fallback_advance(ch: dict) -> dict:
+    """Give a character with no advance width a box of half its font size along the writing direction.
+
+    pdfminer reports `adv = 0` for glyphs whose font carries no width table (non-embedded Symbol fonts in older
+    papers, e.g. a rotated λ axis title). Its box then has no extent along the writing direction: a vertical label
+    becomes zero-height, which the figure detector discards as empty. PyMuPDF falls back to built-in font metrics
+    instead (λ = 0.55 em). The extent across the writing direction is still right and gives the font size.
+    """
+    try:
+        x0, x1 = float(ch["x0"]), float(ch["x1"])
+        top, bottom = float(ch["top"]), float(ch["bottom"])
+    except (KeyError, TypeError, ValueError):
+        return ch
+    dx, dy = _char_dir(ch)
+    if abs(dx) >= 0.995:  # horizontal: the advance runs along x
+        along, across = x1 - x0, bottom - top
+    elif abs(dy) >= 0.995:  # vertical
+        along, across = bottom - top, x1 - x0
+    else:
+        return ch  # slanted glyphs keep pdfminer's box
+    if along > 0.01 or across <= 0.5:
+        return ch
+    ext = _FALLBACK_ADVANCE_EM * across
+    out = dict(ch)
+    if dx > 0.5:
+        out["x1"] = x0 + ext
+    elif dx < -0.5:
+        out["x0"] = x1 - ext
+    elif dy < 0:  # written bottom to top: the glyph rises above its origin
+        out["top"] = bottom - ext
+    else:
+        out["bottom"] = top + ext
+    if not float(ch.get("size") or 0.0) > 0.0:
+        out["size"] = across
+    return out
+
+
 def _char_dir(ch: dict) -> tuple[float, float]:
     """Return unit text-flow direction vector in top-down page coords (matching PyMuPDF `line['dir']`)."""
     mat = ch.get("matrix")
@@ -602,6 +642,7 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
     """
     if not chars:
         return {"width": pw, "height": ph, "blocks": []}
+    chars = [_with_fallback_advance(ch) for ch in chars]
 
     raw_lines: list[tuple[tuple[float, float], list[dict]]] = []
     cur_line: list[dict] = []
@@ -1553,7 +1594,11 @@ class Page:
                     continue
                 for _ln in _blk.get("lines", ()):
                     _d = _ln.get("dir", (1.0, 0.0))
-                    if abs(_d[0]) > 0.05 and abs(_d[1]) > 0.05:
+                    # Every non-horizontal line (vertical axis titles as well as slanted text) is taken from the
+                    # dict, which reads it in writing order, and becomes its own block. pdfplumber's word grouping
+                    # assumes horizontal text: it would reverse bottom-to-top text and merge a tall vertical word
+                    # into the rows of tick labels beside it, so the figure detector lost rotated axis titles.
+                    if abs(_d[1]) > 0.05:
                         oblique_lines.append(_ln)
                     else:
                         non_oblique_bboxes.append(tuple(_ln.get("bbox", (0.0, 0.0, 0.0, 0.0))))
@@ -1577,6 +1622,7 @@ class Page:
                     filtered_rw.append(_w)
                 raw_words = filtered_rw
             out: list[tuple] = []
+            blocks_w: list[dict[str, Any]] = []
             if raw_words:
                 # 1) Group words into horizontal bands by vertical overlap
                 w_sorted = sorted(raw_words, key=lambda w: (float(w["top"]), float(w["x0"])))
@@ -1632,7 +1678,6 @@ class Page:
 
                 # 3) Group line segments into blocks (matching PyMuPDF block_no / line_no semantics)
                 line_segs.sort(key=lambda item: (item[0][1], item[0][0]))
-                blocks_w: list[dict[str, Any]] = []
                 for bbox, seg_words in line_segs:
                     lx0, ly0, lx1, ly1 = bbox
                     lh = max(4.0, ly1 - ly0)
@@ -1650,30 +1695,36 @@ class Page:
                     if not attached:
                         blocks_w.append({"bbox": bbox, "lines": [seg_words]})
 
-                for bno, blk in enumerate(blocks_w):
-                    for lno, seg_words in enumerate(blk["lines"]):
-                        for wno, w in enumerate(seg_words):
-                            out.append((
-                                float(w["x0"]) - dx,
-                                float(w["top"]) - dy,
-                                float(w["x1"]) - dx,
-                                float(w["bottom"]) - dy,
-                                _clean_cid(str(w.get("text", ""))),
-                                bno,
-                                lno,
-                                wno,
-                            ))
-            if oblique_lines:
-                next_bno = (out[-1][5] + 1) if out else 0
-                for _ln in oblique_lines:
-                    _txt = _clean_cid("".join(str(sp.get("text", "")) for sp in _ln.get("spans", ()))).strip()
-                    _toks = _txt.split()
-                    if not _toks:
-                        continue
+            # Each non-horizontal line is a block of its own, placed among the others by position (top, then left)
+            # as PyMuPDF orders them. The detector grows a figure label by label in block order: a rotated axis
+            # title listed last was only reached after the tick labels beside it had widened the box over it, when
+            # it no longer sat beside the box (DocLayNet 1002.1987 p8).
+            for _ln in oblique_lines:
+                _txt = _clean_cid("".join(str(sp.get("text", "")) for sp in _ln.get("spans", ()))).strip()
+                if _txt:
                     _bb = _ln.get("bbox", (0.0, 0.0, 0.0, 0.0))
-                    for wno, tok in enumerate(_toks):
-                        out.append((float(_bb[0]), float(_bb[1]), float(_bb[2]), float(_bb[3]), tok, next_bno, 0, wno))
-                    next_bno += 1
+                    ob_box = (float(_bb[0]) + dx, float(_bb[1]) + dy, float(_bb[2]) + dx, float(_bb[3]) + dy)
+                    blocks_w.append({"bbox": ob_box, "oblique": _txt})
+            # stable: horizontal blocks are already in this order
+            blocks_w.sort(key=lambda blk: (blk["bbox"][1], blk["bbox"][0]))
+            for bno, blk in enumerate(blocks_w):
+                if "oblique" in blk:
+                    x0, y0, x1, y1 = blk["bbox"]
+                    for wno, tok in enumerate(blk["oblique"].split()):
+                        out.append((x0 - dx, y0 - dy, x1 - dx, y1 - dy, tok, bno, 0, wno))
+                    continue
+                for lno, seg_words in enumerate(blk["lines"]):
+                    for wno, w in enumerate(seg_words):
+                        out.append((
+                            float(w["x0"]) - dx,
+                            float(w["top"]) - dy,
+                            float(w["x1"]) - dx,
+                            float(w["bottom"]) - dy,
+                            _clean_cid(str(w.get("text", ""))),
+                            bno,
+                            lno,
+                            wno,
+                        ))
             if clip is None:
                 self._words_cache = out
             return out

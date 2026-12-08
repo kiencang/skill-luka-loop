@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [Unreleased]
+- Bộ dự phòng tách hình chính xác hơn trên biểu đồ có tiêu đề trục dọc: đọc chữ dọc đúng chiều, không còn dính vào các số trên trục, và không bỏ qua ký hiệu của font Symbol không nhúng. Đo trên 4.236 trang DocLayNet: 1.543 hình đúng (trước đó 1.526; PyMuPDF 1.517), không trang nào kém đi.
+
 ## [1.0.9] - 2026-12-08
 - Bản phát hành mới được tạo tự động ngay khi đẩy tag phiên bản lên GitHub (kèm ghi chú lấy từ nhật ký thay đổi và tệp `skill-luka-loop.zip`), không cần tạo tay trên web nữa.
 

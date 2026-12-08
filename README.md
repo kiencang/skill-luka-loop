@@ -69,12 +69,12 @@ Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói t�
 ## Về bộ tách hình
 Công cụ dùng PyMuPDF trước, vì đó là thư viện gốc bên Luka-Loop và đã được tối ưu để tách hình chính xác. Nếu máy ảo không cài được PyMuPDF, công cụ tự chuyển sang **bộ dự phòng** (pypdf + pdfplumber + Pillow + pdftoppm) mà bạn không phải làm gì thêm.
 
-Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), chất lượng **tương đương**, bộ dự phòng chỉ **chậm hơn khoảng 5 lần**:
+Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), bộ dự phòng **không kém** PyMuPDF, chỉ **chậm hơn khoảng 5 lần**:
 
 | | PyMuPDF | Bộ dự phòng |
 |---|---|---|
-| Hình tách đúng | 89,1% | 89,7% |
-| Trang có lỗi nặng | 149 | 154 |
+| Hình tách đúng | 89,1% | 90,7% |
+| Trang có lỗi nặng | 149 | 149 |
 | Thời gian trung vị mỗi trang | ~0,1 giây | ~0,6 giây |
 
 Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
