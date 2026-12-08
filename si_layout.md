@@ -231,7 +231,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 6. **MathJax & Công thức Toán học (An toàn tuyệt đối):**
    - Khi tài liệu có công thức `\( \)` / `\[ \]`, nhúng vào `<head>`:
      ```html
-     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
      ```
    - Block math không đánh số đặt trong `<div class="eq-main" style="margin: 12px 0; break-inside: avoid;">\[ ... \]</div>`; với phương trình có đánh số `(1)`, `(4.3)`, **BẮT BUỘC** tách số hiệu bằng `<div class="eq-row"><div class="eq-main">\[ ... \]</div><span class="eq-num">(1)</span></div>` (không nhồi `\qquad (1)` vào trong LaTeX để số phương trình luôn thẳng hàng sát mép phải và không đội thừa bề rộng công thức). Chừa khoảng trắng quanh `<` và `>` trong LaTeX (`\( x < y \)`); **không** bọc LaTeX trong `<code>` hay `<pre>`.
    - **KHÔNG** định nghĩa macro LaTeX (`\newcommand`, `\renewcommand`, `\def`, `\let`, `\newenvironment`...): viết công thức đầy đủ (vd `\mathbb{R}`, không đặt `\R`) — Auto-QA từ chối mọi định nghĩa macro, cùng các lệnh riêng của MathJax `\mmlToken`, `\bbox` (đóng khung công thức dùng `\boxed{...}`) và `\require`; khi câu văn nhắc tên một lệnh LaTeX (vd `\url`), đặt tên lệnh đó trong `<code>`.

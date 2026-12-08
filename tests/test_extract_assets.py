@@ -1607,7 +1607,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             "/* url(https://evil.example/commented) */"
             "body { color: #222; }"
             "</style>"
-            '<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>'
+            '<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>'
             "</head><body>"
             '<p>Formula \\(x &lt; y\\) and <a href="https://doi.org/10.1016/j.buildenv.2006.11.016">DOI</a></p>'
             '<p><a href="mailto:test@example.org">Email</a></p>'
@@ -1624,7 +1624,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
 
         # PreserveLayout mode allows cdnjs MathJax v3 CDN without reader_shell, but forbids reader_shell inline script
         safe_pl = safe_html.replace(
-            "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js",
+            "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js",
             "https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js",
         )
         with redirect_stdout(StringIO()):
@@ -1647,7 +1647,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ),
             (
                 "spoofed MathJax inline body",
-                '<!DOCTYPE html><html><head><script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js">alert(1)</script></head><body></body></html>',
+                '<!DOCTYPE html><html><head><script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js">alert(1)</script></head><body></body></html>',
                 r"Disallowed <script> tag\(s\)",
             ),
             (
@@ -1655,9 +1655,26 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 '<!DOCTYPE html><html><head><script id="MathJax-script" src="https://evil.example/mathjax@3/es5/tex-mml-chtml.js"></script></head><body></body></html>',
                 r"Disallowed <script> tag\(s\)",
             ),
+            # MathJax is pinned to 3.2.2: a version range follows whatever is published next.
+            *[
+                (
+                    f"unpinned MathJax {src}",
+                    f'<!DOCTYPE html><html><head><script id="MathJax-script" async src="{src}"></script></head><body></body></html>',
+                    r"Disallowed <script> tag\(s\) \(only MathJax 3\.2\.2 .*mathjax@3\.2\.2/es5/tex-mml-chtml\.js",
+                )
+                for src in (
+                    "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js",
+                    "https://cdn.jsdelivr.net/npm/mathjax@3.2/es5/tex-mml-chtml.js",
+                    "https://cdn.jsdelivr.net/npm/mathjax@3.2.1/es5/tex-mml-chtml.js",
+                    "https://cdn.jsdelivr.net/npm/mathjax@3.2.22/es5/tex-mml-chtml.js",
+                    "https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js",
+                    "https://cdn.jsdelivr.net/npm/mathjax/es5/tex-mml-chtml.js",
+                    "https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.0/es5/tex-mml-chtml.min.js",
+                )
+            ],
             (
                 "duplicate script src attribute",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" src="https://evil.example/pwn.js"></script></head><body></body></html>',
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" src="https://evil.example/pwn.js"></script></head><body></body></html>',
                 r"Disallowed <script> tag\(s\)",
             ),
             (
@@ -1667,7 +1684,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ),
             (
                 "self-closing script tag",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"/></head><body></body></html>',
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"/></head><body></body></html>',
                 r"Disallowed <script> tag\(s\)",
             ),
             (
@@ -1889,7 +1906,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         from io import StringIO
 
         for src, expected in (
-            ("https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js", "https://cdn.jsdelivr.net/npm/mathjax@3/es5/"),
+            ("https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js", "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/"),
             (
                 "https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js",
                 "https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/",
@@ -1916,13 +1933,22 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         )
         self.assertIn("script-src 'none';", no_math)
         with self.assertRaises(ValueError):
-            shell.mathjax_csp_sources(['https://cdn.jsdelivr.net/npm/mathjax@3/es5/x.js" onload="'])
+            shell.mathjax_csp_sources(['https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/x.js" onload="'])
+
+    def test_si_layout_mathjax_tag_matches_qa_pin(self) -> None:
+        # The agent copies the MathJax <script> from si_layout.md: it must be exactly the address Auto-QA accepts.
+        import re
+
+        layout = (REPO_ROOT / "si_layout.md").read_text(encoding="utf-8")
+        srcs = re.findall(r'<script id="MathJax-script"[^>]*\bsrc="([^"]+)"', layout)
+        self.assertEqual(srcs, [qa.MATHJAX_SRC])
+        self.assertIn(f"mathjax@{qa.MATHJAX_VERSION}/", qa.MATHJAX_SRC)
 
     def test_security_allowlist_latex_svg_and_csp(self) -> None:
         # 1. Legitimate links, safe LaTeX \href{https://...}, safe SVG internal <use href="#icon"> must pass
         good_html = (
             "<!DOCTYPE html><html><head>"
-            '<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>'
+            '<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>'
             "</head><body>"
             '<h1 id="sec1">Title</h1>'
             '<a href="#sec1">Jump</a> '
@@ -2023,80 +2049,80 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ),
             (
                 "LaTeX \\href javascript AFTER earlier valid equation",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( a + b \)</p><p>\( \href{javascript:alert(1)}{click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href",
             ),
             (
                 "LaTeX \\href Windows protocol handler",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \href{ms-appinstaller:?source=evil}{click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href",
             ),
             (
                 "LaTeX \\style CSS url exfiltration",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \style{background:url(https://evil.example/leak)}{x} \)</p></body></html>',
                 r"Disallowed external resource reference\(s\).*LaTeX \\style",
             ),
             (
                 "LaTeX \\href nested braces Windows protocol bypass",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \href{ms-settings:display#{a}}{Click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href\{ms-settings:display#\{a\}\}",
             ),
             (
                 "LaTeX \\def alias for \\href",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\h{\href} \h{search-ms:query=secret}{Click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href",
             ),
             (
                 "LaTeX \\let alias for \\href",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \let\h=\href \h{search-ms:query=secret}{Click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href",
             ),
             (
                 "LaTeX \\let alias with trailing decoy https brace",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \let\h=\href{https://example.org}{ok} \h{search-ms:query=secret}{Click} \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX unbraced \\newcommand alias with decoy https brace",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \newcommand{\h}\href{https://example.org}{ok} \h{search-ms:query=secret}{Click} \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX \\def parameterized wrapper around \\href{#1}",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\h#1{\href{#1}} \h{search-ms:query=secret}{Click} \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX \\href with macro-expanded URL \\u",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\u{search-ms:query=secret} \href{\u}{Click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href\{\\u\}",
             ),
             (
                 "LaTeX \\href with TeX % comment before brace",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 "<body><p>\\( \\href % comment\n {search-ms:query=secret}{Click} \\)</p></body></html>",
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href\{search-ms:query=secret\}",
             ),
             (
                 "LaTeX \\href argument split into the next HTML text node",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \href <span>{search-ms:query=secret}{Click}</span> \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href \(missing or unbraced argument\)",
             ),
             *[
                 (
                     f"LaTeX \\href with invisible U+{ord(ch):04X} before the brace",
-                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                     + r"<body><p>\( \href" + ch + r"{search-ms:query=secret}{Click} \)</p></body></html>",
                     r"Disallowed dangerous URI\(s\).*LaTeX \\href",
                 )
@@ -2104,44 +2130,44 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ],
             (
                 "LaTeX \\href passed into #1 of a wrapper, plain trailing character",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\foo#1{#1{search-ms:query=secret}{Click}} \foo\href x \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX #1{...} wrapper defined in an earlier paragraph",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\foo#1{#1{search-ms:query=secret}{Click}} \)</p><p>\( \foo\href x \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX #1{...} wrapper fed a braced decoy https URL",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\foo#1{#1{search-ms:query=secret}{Click}} \foo\href{https://ok.example}{x} \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX ##1{...} in a nested definition after an escaped line break",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\a{\def\b##1{\\##1{search-ms:q}{C}}} \a \b\href x \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX \\let alias hidden behind U+FEFF",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 + r"<body><p>\( \let\h=" + "﻿" + r"\href x \h{search-ms:query=secret}{Click} \)</p></body></html>",
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX unbraced \\newcommand alias hidden behind U+FEFF",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 + r"<body><p>\( \newcommand{\h}" + "﻿" + r"\href x \h{search-ms:query=secret}{Click} \)</p></body></html>",
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             *[
                 (
                     f"LaTeX \\href name split by {label}",
-                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                     + r"<body><p>\( \hr" + splitter + r"ef{search-ms:query=secret}{Click} \)</p></body></html>",
                     r"Disallowed dangerous URI\(s\).*LaTeX \\href\{search-ms:query=secret\}",
                 )
@@ -2154,14 +2180,14 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ],
             (
                 "LaTeX #1{...} wrapper split by an HTML comment",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\foo#1{#<!-- -->1{search-ms:query=secret}{Click}} \foo\href x \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             *[
                 (
                     f"LaTeX parameter swap feeding a double-braced URL ({label})",
-                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                     + r"<body><p>\( " + definition + r" \foo{{search-ms:query=secret}}\href{https://ok.example}{y} \)</p></body></html>",
                     r"Disallowed LaTeX macro definition\(s\)",
                 )
@@ -2172,26 +2198,26 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ],
             (
                 "LaTeX #1% comment hides the rest of the line",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 "<body><p>\\( \\def\\foo#1{#1%} \\foo\\href{https://ok.example}{y}\n{search-ms:query=secret}{C} \\)</p></body></html>",
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX \\newenvironment begin code applying #1{...}",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r"<body><p>\( \newenvironment{e}[1]{#1{search-ms:query=secret}{C}}{} \begin{e}\href{https://ok.example}{y}\end{e} \)</p></body></html>",
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             (
                 "LaTeX \\def with a delimited template before the body",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r"<body><p>\( \def\foo#1\x{#1{search-ms:query=secret}{C}} \foo\href{https://ok.example}\x \)</p></body></html>",
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             *[
                 (
                     f"LaTeX \\href{{#1}} wrapper behind a {label} template delimiter",
-                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                     + r"<body><p>\( \def\h#1" + delim + r"{\href{#1}} \h{search-ms:query=secret}" + delim + r"{Click} \)</p></body></html>",
                     r"Disallowed LaTeX macro definition\(s\)",
                 )
@@ -2199,14 +2225,14 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ],
             (
                 "LaTeX unbraced \\newcommand name and body",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r"<body><p>\( \newcommand\h\href \h{search-ms:query=secret}{Click} \)</p></body></html>",
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
             *[
                 (
                     f"LaTeX macro definition {label} is rejected",
-                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                     + r"<body><p>\( " + tex + r" \)</p></body></html>",
                     r"Disallowed LaTeX macro definition\(s\).*" + expected,
                 )
@@ -2228,7 +2254,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             *[
                 (
                     f"MathJax-only command {label} is rejected",
-                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                    '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                     + r"<body><p>\( " + tex + r" \)</p></body></html>",
                     r"Disallowed MathJax-only LaTeX command\(s\).*" + expected,
                 )
@@ -2242,25 +2268,25 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             ],
             (
                 "LaTeX bare \\url in prose outside <code>",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>Lệnh \url dùng để chèn liên kết.</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\url \(missing or unbraced argument\)",
             ),
             (
                 "LaTeX \\href with control-sequence argument",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \def\u{search-ms:query=secret} \href\u{Click} \)</p></body></html>',
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href \(missing or unbraced argument\)",
             ),
             (
                 "LaTeX \\href whose % is literal inside the URL braces",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 "<body><p>\\( \\href{https://ok.example/%\n}{Click} \\href{search-ms:y}{Click} \\)</p></body></html>",
                 r"Disallowed dangerous URI\(s\).*LaTeX \\href\{search-ms:y\}",
             ),
             (
                 "LaTeX \\newcommand wrapper around \\style{#1}",
-                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script></head>'
+                '<!DOCTYPE html><html><head><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script></head>'
                 r'<body><p>\( \newcommand{\s}[1]{\style{#1}{x}} \s{background:url(https://evil.example/a)} \)</p></body></html>',
                 r"Disallowed LaTeX macro definition\(s\)",
             ),
@@ -2312,7 +2338,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
 
 
 class TestMathJaxLinkGuard(unittest.TestCase):
-    MJ = '<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>'
+    MJ = '<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>'
 
     def setUp(self) -> None:
         self._tmp_ctx = tempfile.TemporaryDirectory()
@@ -2325,7 +2351,7 @@ class TestMathJaxLinkGuard(unittest.TestCase):
         return f"<!DOCTYPE html><html><head><title>T</title>{head}</head><body><p>\\( \\href{{https://example.org}}{{x}} \\)</p></body></html>"
 
     def test_inject_places_guard_once_before_mathjax(self) -> None:
-        commented = '<!-- <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script> -->'
+        commented = '<!-- <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"></script> -->'
         html, injected = mjg.inject_mathjax_link_guard(self._page(commented + self.MJ))
         self.assertTrue(injected)
         self.assertEqual(html.count(mjg.MATHJAX_LINK_GUARD_TAG), 1)

@@ -11,10 +11,15 @@ from reader_shell import extract_trusted_shell_scripts, normalize_script_body
 
 _DATA_IMG_RX = re.compile(r"^data:image/(?:png|jpeg|jpg|webp|gif);base64,", re.IGNORECASE)
 _EXTERNAL_URL_RX = re.compile(r"^(?:https?:)?//", re.IGNORECASE)
+# MathJax is pinned to one exact release: a published npm version can never be republished with other content, while
+# a range such as `mathjax@3` follows whatever 3.x is released next, into every translation already delivered (the
+# CSP trusts the MathJax directory). 3.2.2 is the last 3.x release; si_layout.md gives the jsDelivr address.
+MATHJAX_VERSION = "3.2.2"
+MATHJAX_SRC = f"https://cdn.jsdelivr.net/npm/mathjax@{MATHJAX_VERSION}/es5/tex-mml-chtml.js"
 _ALLOWED_MATHJAX_SRC_RX = re.compile(
     r"^https://(?:"
-    r"cdn\.jsdelivr\.net/npm/mathjax@3(?:\.\d+){0,2}/es5/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.js"
-    r"|cdnjs\.cloudflare\.com/ajax/libs/mathjax/3(?:\.\d+){1,2}/es5/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.js"
+    rf"cdn\.jsdelivr\.net/npm/mathjax@{re.escape(MATHJAX_VERSION)}/es5/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.js"
+    rf"|cdnjs\.cloudflare\.com/ajax/libs/mathjax/{re.escape(MATHJAX_VERSION)}/es5/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.js"
     r")$",
     re.IGNORECASE,
 )
@@ -854,7 +859,8 @@ def run_html_qa_check(
 
     if scanner.disallowed_scripts:
         issues.append(
-            f"Disallowed <script> tag(s) (only trusted MathJax CDN in <head> is permitted): "
+            f"Disallowed <script> tag(s) (only MathJax {MATHJAX_VERSION} from the trusted CDN in <head> is permitted, "
+            f'e.g. <script id="MathJax-script" async src="{MATHJAX_SRC}"></script>): '
             f"{_format_sample_items(scanner.disallowed_scripts)}"
         )
     if scanner.disallowed_tags:
