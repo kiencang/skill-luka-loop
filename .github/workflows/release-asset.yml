@@ -1,6 +1,8 @@
-# Attaches skill-luka-loop.zip to each release, so that
+# Publishes each release and attaches skill-luka-loop.zip to it, so that
 #   https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip
 # always serves the skill as of the latest release (not the tip of main).
+# Pushing a version tag (e.g. 1.0.9) is enough: if the tag has no GitHub Release yet, this
+# workflow creates one, using the tag's CHANGELOG.md section as the release notes.
 # The zip is built with `git archive`, which honours the export-ignore rules in .gitattributes.
 name: Release asset
 
@@ -8,9 +10,11 @@ on:
   release:
     types: [published]
   # Rebuild the asset of the latest release when this workflow itself changes.
+  # A pushed version tag creates its release (path filters do not apply to tag pushes).
   push:
     branches: [main]
     paths: [.github/workflows/release-asset.yml]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       tag:
@@ -35,8 +39,13 @@ jobs:
         id: tag
         env:
           EVENT_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           tag="$EVENT_TAG"
+          if [ -z "$tag" ] && [ "$REF_TYPE" = "tag" ]; then
+            tag="$REF_NAME"
+          fi
           if [ -z "$tag" ]; then
             tag=$(gh release view --json tagName -q .tagName)
           fi
@@ -57,6 +66,24 @@ jobs:
           else
             echo "::notice::$TAG predates version.txt; not checked"
           fi
+
+      - name: Create the release if the tag has none
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
+          # Release notes = the "## [TAG]" section of CHANGELOG.md at the tag.
+          git show "refs/tags/$TAG:CHANGELOG.md" \
+            | awk -v h="## [$TAG]" 'index($0, h) == 1 {on = 1; next} on && /^## \[/ {exit} on {print}' \
+            > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no '## [$TAG]' section at tag $TAG"; exit 1
+          fi
+          cat notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
 
       - name: Build skill-luka-loop.zip
         env:
