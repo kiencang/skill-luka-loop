@@ -49,7 +49,7 @@ Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn s
 
 ## Bước 4: Dịch với Skill đã nạp
 <p align="center">
-  <img src="images/04.png" alt="Bước 3">
+  <img src="images/04.png" alt="Bước 4">
    <br><em>Bước 4.</em>
 </p>
 
