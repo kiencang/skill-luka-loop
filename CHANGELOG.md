@@ -2,7 +2,8 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
-## [Unreleased]
+## [1.0.11] - 2026-12-08
+- Kiểm thử thêm trên 5 cuốn sách điển hình cần dịch: bộ dự phòng tách hình không kém PyMuPDF; các trang hai bộ khác nhau nhiều đều đã được đối chiếu bằng mắt.
 - Bộ dự phòng tách hình tốt hơn trên sách: đọc được ảnh nén CCITT, JBIG2, JPX (qua `pdfimages` của Poppler, cài cùng `pdftoppm`) và ảnh dùng bảng màu, tính nền tô chuyển màu của sơ đồ là ảnh như PyMuPDF, tách dòng và đoạn văn chính xác hơn nên khung hình sát hơn. Đo trên 4.236 trang DocLayNet: 1.549 hình đúng (trước đó 1.543; PyMuPDF 1.517), 146 trang lỗi nặng (PyMuPDF 149).
 - Bộ dự phòng: ảnh render không còn vượt giới hạn an toàn 25 triệu điểm ảnh (trước đây vượt khoảng 0,3% do làm tròn dpi lên); trang chữ bị mã hóa hỏng cạnh mục lục được nhận ra như ở PyMuPDF.
 
