@@ -316,6 +316,103 @@ def _pil_to_mode(img: Image.Image) -> Image.Image:
     return img.convert("RGB")
 
 
+def _pdf_colorspace(cs: Any) -> tuple[str, int, Any]:
+    """(kind, components, palette) of a pypdf colour space; kind is gray, rgb, cmyk, indexed, tint or devicen."""
+    cs = cs.get_object() if hasattr(cs, "get_object") else cs
+    if isinstance(cs, list) and cs:
+        head = str(cs[0])
+        if head == "/ICCBased":
+            n = int(cs[1].get_object().get("/N", 3))
+            return ({1: "gray", 4: "cmyk"}.get(n, "rgb"), n, None)
+        if head in ("/Indexed", "/I"):
+            base = _pdf_colorspace(cs[1])
+            lut = cs[3].get_object() if hasattr(cs[3], "get_object") else cs[3]
+            if hasattr(lut, "get_data"):
+                table = lut.get_data()
+            elif isinstance(lut, bytes):
+                table = bytes(lut)
+            else:
+                table = getattr(lut, "original_bytes", None) or str(lut).encode("latin-1")
+            return ("indexed", 1, (base, int(cs[2]), table))
+        if head in ("/CalGray",):
+            return ("gray", 1, None)
+        if head in ("/CalRGB", "/Lab"):
+            return ("rgb", 3, None)
+        if head == "/Separation":
+            return ("tint", 1, None)
+        if head == "/DeviceN":
+            n = len(cs[1].get_object() if hasattr(cs[1], "get_object") else cs[1])
+            return ("cmyk", 4, None) if n == 4 else ("devicen", n, None)
+        return _pdf_colorspace(cs[0])
+    name = str(cs)
+    if name in ("/DeviceGray", "/G", "/CalGray"):
+        return ("gray", 1, None)
+    if name in ("/DeviceCMYK", "/CMYK"):
+        return ("cmyk", 4, None)
+    return ("rgb", 3, None)
+
+
+def _raw_pdf_image(obj: Any, raw: bytes, w: int, h: int) -> Image.Image:
+    """Decode the unfiltered samples of a PDF image XObject (any bit depth, gray/RGB/CMYK/indexed/tint).
+
+    Used when the stream is not a file Pillow can open (Flate/LZW data are raw samples). A wrong guess at the layout
+    would turn bytes into noise (the figure detector then sees ink everywhere), so a size mismatch raises instead.
+    """
+    bpc = int(obj.get("/BitsPerComponent", 1 if obj.get("/ImageMask") else 8))
+    if obj.get("/ImageMask"):
+        kind, ncomp, extra = "gray", 1, None
+    else:
+        kind, ncomp, extra = _pdf_colorspace(obj.get("/ColorSpace", "/DeviceRGB"))
+    if bpc == 16:  # keep the high byte of each sample
+        raw = raw[0::2]
+        bpc = 8
+    row = (w * ncomp * bpc + 7) // 8
+    if bpc not in (1, 2, 4, 8) or len(raw) < row * h:
+        raise ValueError(f"image samples do not match {w}x{h}, {ncomp} x {bpc} bit")
+    raw = raw[: row * h]
+    sub = {1: ";1", 2: ";2", 4: ";4", 8: ""}[bpc]
+    if kind == "indexed":
+        (bkind, bn, _), hival, table = extra
+        colors = []
+        for i in range(hival + 1):
+            e = table[i * bn:(i + 1) * bn]
+            if len(e) < bn:
+                e = bytes(bn)
+            if bkind == "gray":
+                colors += [e[0]] * 3
+            elif bkind == "cmyk":
+                k = e[3]
+                colors += [(255 - c) * (255 - k) // 255 for c in e[:3]]
+            else:
+                colors += list(e[:3]) + [0] * (3 - len(e[:3]))
+        im = Image.frombytes("P", (w, h), raw, "raw", "P" + sub)
+        im.putpalette(colors + [0] * (768 - len(colors)))
+        return im.convert("RGB")
+    if ncomp == 1:
+        if bpc == 1:
+            im = Image.frombytes("1", (w, h), raw).convert("L")
+        else:
+            im = Image.frombytes("L", (w, h), raw, "raw", "L" + sub)
+            if bpc < 8:
+                im = im.point(lambda v, m=(1 << bpc) - 1: v * 255 // m if v <= m else v)
+        decode = obj.get("/Decode")
+        try:
+            inverted = decode is not None and float(decode[0]) > float(decode[1])
+        except (TypeError, ValueError, IndexError):
+            inverted = False
+        if kind == "tint" or inverted:  # tint 1 = full ink, drawn dark
+            im = im.point(lambda v: 255 - v)
+        return im
+    if bpc != 8:
+        raise ValueError(f"{bpc}-bit {kind} images are not decoded")
+    if kind == "cmyk":
+        return Image.frombytes("CMYK", (w, h), raw).convert("RGB")
+    if kind == "rgb":
+        return Image.frombytes("RGB", (w, h), raw)
+    # DeviceN with other than 4 inks: darkness of the first ink
+    return Image.frombytes("L", (w, h), raw[0::ncomp]).point(lambda v: 255 - v)
+
+
 def _premultiply_rgba_py(img: Image.Image) -> bytes:
     """Reference implementation: premultiplied-alpha bytes, channel = (channel * alpha + 127) // 255."""
     raw = bytearray(img.tobytes())
@@ -338,6 +435,12 @@ def _premultiply_rgba_py(img: Image.Image) -> bytes:
 # limit only stops a malformed or hostile PDF from hanging the fallback engine (the figure detector's per-page
 # time budget is checked between stages and cannot interrupt a child process).
 PDFTOPPM_TIMEOUT_S = 120.0
+
+# Image codecs Pillow cannot decode from a PDF stream as pypdf hands it over: CCITT G3/G4 with options the TIFF
+# wrapper drops (EncodedByteAlign, as in scanned books), JBIG2, and JPEG 2000 without OpenJPEG. Such an image is
+# decoded by Poppler's `pdfimages` (shipped with pdftoppm) instead of having its raw bytes read as pixels.
+_POPPLER_ONLY_FILTERS = ("/CCITTFaxDecode", "/JBIG2Decode", "/JPXDecode")
+PDFIMAGES_TIMEOUT_S = 60.0
 
 _PREMULTIPLIED_MODE = {"RGBA": "RGBa", "LA": "La"}
 _PIL_PREMULTIPLY_OK: dict[str, bool] = {}
@@ -518,6 +621,20 @@ class _CompatTableFinder:
 
 _CID_RE = re.compile(r"\(cid:\d+\)")
 
+def _with_clean_cid(ch: dict) -> dict:
+    """A glyph pdfminer cannot map to Unicode ("(cid:169)", e.g. a TeX brace) reads as "?", as in get_text("words").
+
+    Left as is, the placeholder made a label such as "{a,b,c}" a 24-letter word, so the detector took it for prose
+    and did not attach it to the figure (Book of Proof p25).
+    """
+    t = ch.get("text")
+    if not isinstance(t, str) or "(cid:" not in t:
+        return ch
+    out = dict(ch)
+    out["text"] = _clean_cid(t)
+    return out
+
+
 def _clean_cid(text: str) -> str:
     if "(cid:" not in text:
         return text
@@ -561,6 +678,36 @@ def _font_flags(fontname: str) -> int:
     if any(k in low for k in ("mono", "courier", "consolas", "typewriter")):
         flags |= 8
     return flags
+
+
+def _rows_of(seg: list[dict[str, Any]]) -> list[tuple[tuple[float, float, float, float], list[dict[str, Any]]]]:
+    """Split a run of words into the text rows it holds: (bbox, words left to right) per row, top to bottom.
+
+    A horizontal band grows with every word put into it, so a column of closely set body lines can chain two label
+    rows 18 pt apart beside it into one band; read left to right they interleaved into one "line" spanning both
+    rows (Surgical Atlas p127). A word joins a row when it overlaps the row's first word vertically by half the
+    smaller height; the row's extent does not grow, so rows cannot chain either (Surgical Atlas p266).
+    """
+    rows: list[list[Any]] = []  # [top, bottom of the first word, words]
+    for w in sorted(seg, key=lambda x: (float(x["top"]), float(x["x0"]))):
+        wt, wb = float(w["top"]), float(w["bottom"])
+        for row in rows:
+            if min(row[1], wb) - max(row[0], wt) >= 0.5 * max(0.5, min(row[1] - row[0], wb - wt)):
+                row[2].append(w)
+                break
+        else:
+            rows.append([wt, wb, [w]])
+    out = []
+    for _, _, ws in sorted(rows, key=lambda r: r[0]):
+        ws.sort(key=lambda x: float(x["x0"]))
+        bbox = (
+            min(float(x["x0"]) for x in ws),
+            min(float(x["top"]) for x in ws),
+            max(float(x["x1"]) for x in ws),
+            max(float(x["bottom"]) for x in ws),
+        )
+        out.append((bbox, ws))
+    return out
 
 
 _FALLBACK_ADVANCE_EM = 0.5
@@ -642,7 +789,7 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
     """
     if not chars:
         return {"width": pw, "height": ph, "blocks": []}
-    chars = [_with_fallback_advance(ch) for ch in chars]
+    chars = [_with_fallback_advance(_with_clean_cid(ch)) for ch in chars]
 
     raw_lines: list[tuple[tuple[float, float], list[dict]]] = []
     cur_line: list[dict] = []
@@ -905,7 +1052,22 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
                 vgap = ly0 - py1
                 horiz_ov = min(lx1, bx1) - max(lx0, bx0)
                 min_w = max(1.0, min(lx1 - lx0, bx1 - bx0))
-                if -0.25 * ref_h <= vgap <= 0.55 * ref_h and (horiz_ov > 0.25 * min_w or abs(lx0 - bx0) <= 18.0):
+                # A first-line indent opens a paragraph, as MuPDF splits it into its own block: the line starts
+                # 0.6-6 line heights right of the block's left edge yet runs to its right edge (justified text, so
+                # not a centred heading), after a line set flush left. Without it a page of prose was one block,
+                # and the detector missed a scanned page under its OCR text (Getty Maiolica p11).
+                indent = lx0 - bx0
+                new_paragraph = (
+                    len(blk["lines"]) >= 2
+                    and 0.6 * ref_h <= indent <= 6.0 * ref_h
+                    and abs(lx1 - bx1) <= max(2.0, 0.5 * ref_h)
+                    and abs(px0 - bx0) <= 0.3 * ref_h
+                )
+                if (
+                    -0.25 * ref_h <= vgap <= 0.55 * ref_h
+                    and (horiz_ov > 0.25 * min_w or abs(lx0 - bx0) <= 18.0)
+                    and not new_paragraph
+                ):
                     blk["lines"].append(ln)
                     blk["bbox"] = (min(bx0, lx0), min(by0, ly0), max(bx1, lx1), max(by1, ly1))
                     attached = True
@@ -919,8 +1081,14 @@ def _chars_to_dict(chars: list[dict], pw: float, ph: float) -> dict[str, Any]:
     return {"width": pw, "height": ph, "blocks": blocks}
 
 
-def _extract_drawings_with_clips(pp) -> list[tuple[dict[str, Any], Rect | None]] | None:
-    """Extract PDF vector drawings with PDF 1.7 clipping path (W/W*, q/Q, Form BBox) via pdfminer.six."""
+def _extract_drawings_with_clips(
+    pp, shadings_out: list[Rect] | None = None
+) -> list[tuple[dict[str, Any], Rect | None]] | None:
+    """Extract PDF vector drawings with PDF 1.7 clipping path (W/W*, q/Q, Form BBox) via pdfminer.six.
+
+    The area each shading operator (`sh`) paints is appended to `shadings_out`: MuPDF reports a shading as an
+    image, so a gradient panel behind a chart counts as part of the figure (ESC guideline flowcharts).
+    """
     try:
         from pdfminer.pdfdevice import PDFDevice
         from pdfminer.pdfinterp import LITERAL_FORM, PDFPageInterpreter, PDFResourceManager
@@ -972,6 +1140,7 @@ def _extract_drawings_with_clips(pp) -> list[tuple[dict[str, Any], Rect | None]]
             super().__init__(rsrcmgr)
             self.entries: list[tuple[dict[str, Any], Rect | None]] = []
             self.current_clip: Rect | None = None
+            self.shadings: list[Rect] = []
 
         def _path_td_pts(self, path) -> list[tuple[float, float]]:
             pts: list[tuple[float, float]] = []
@@ -1147,6 +1316,28 @@ def _extract_drawings_with_clips(pp) -> list[tuple[dict[str, Any], Rect | None]]
             self.do_h()
             self.do_B_a()
 
+        def do_sh(self, name) -> None:
+            # A shading paints the whole current clip (a page without clip: the page), limited by its /BBox.
+            area = self.device.current_clip
+            try:
+                sh = dict_value(self.resources.get("Shading", {})).get(literal_name(name))
+                sh_bbox = list_value(dict_value(stream_value(sh) if hasattr(sh, "get_data") else sh).get("BBox", []))
+                sh_bbox = [float(v) for v in sh_bbox]
+            except Exception:
+                sh_bbox = []
+            if len(sh_bbox) == 4:
+                corners = [
+                    _to_td(apply_matrix_pt(self.ctm, (sh_bbox[0], sh_bbox[1]))),
+                    _to_td(apply_matrix_pt(self.ctm, (sh_bbox[2], sh_bbox[1]))),
+                    _to_td(apply_matrix_pt(self.ctm, (sh_bbox[2], sh_bbox[3]))),
+                    _to_td(apply_matrix_pt(self.ctm, (sh_bbox[0], sh_bbox[3]))),
+                ]
+                area = _intersect_clip(area, _bbox_from_td_pts(corners))
+            if area is None:
+                area = Rect(0.0, 0.0, float(pp.width), float(pp.height))
+            if area.width > 0.5 and area.height > 0.5:
+                self.device.shadings.append(Rect(area))
+
         def do_Do(self, xobjid_arg) -> None:
             xobjid = literal_name(xobjid_arg)
             xobj = self.xobjmap.get(xobjid)
@@ -1187,6 +1378,8 @@ def _extract_drawings_with_clips(pp) -> list[tuple[dict[str, Any], Rect | None]]
         dev = _DrawClipDevice(rsrc)
         interp = _DrawClipInterpreter(rsrc, dev)
         interp.process_page(page_obj)
+        if shadings_out is not None:
+            shadings_out.extend(dev.shadings)
         return dev.entries
     except Exception:
         return None
@@ -1452,6 +1645,7 @@ class Page:
         self._dict_cache: dict[str, Any] | None = None
         self._words_cache: list[tuple] | None = None
         self._drawings_cache: list[dict[str, Any]] | None = None
+        self._shadings_cache: list[Rect] | None = None  # filled together with _drawings_cache
         self._filtered_pp_cache: Any = None
         self._rotation_override: int | None = None
 
@@ -1648,33 +1842,22 @@ class Page:
                         y_bands.append([w])
                         band_bounds.append([wy0, wy1])
 
-                # 2) Split each horizontal band into column/label line segments on large x-gaps
+                # 2) Split each horizontal band into its text rows, then each row into column/label line segments on
+                # large x-gaps (rows first: a label between two rows must not bridge the gap of either)
                 line_segs: list[tuple[tuple[float, float, float, float], list[dict[str, Any]]]] = []
                 for band in y_bands:
-                    band.sort(key=lambda w: float(w["x0"]))
-                    cur: list[dict[str, Any]] = [band[0]]
-                    for w in band[1:]:
-                        prev = cur[-1]
-                        lh = max(4.0, max(float(w["bottom"]) - float(w["top"]), float(prev["bottom"]) - float(prev["top"])))
-                        gap = float(w["x0"]) - float(prev["x1"])
-                        if gap > max(9.5, 1.3 * lh):
-                            bbox = (
-                                min(float(x["x0"]) for x in cur),
-                                min(float(x["top"]) for x in cur),
-                                max(float(x["x1"]) for x in cur),
-                                max(float(x["bottom"]) for x in cur),
-                            )
-                            line_segs.append((bbox, cur))
-                            cur = [w]
-                        else:
-                            cur.append(w)
-                    bbox = (
-                        min(float(x["x0"]) for x in cur),
-                        min(float(x["top"]) for x in cur),
-                        max(float(x["x1"]) for x in cur),
-                        max(float(x["bottom"]) for x in cur),
-                    )
-                    line_segs.append((bbox, cur))
+                    for _, row in _rows_of(band):
+                        cur: list[dict[str, Any]] = [row[0]]
+                        for w in row[1:]:
+                            prev = cur[-1]
+                            lh = max(4.0, max(float(w["bottom"]) - float(w["top"]), float(prev["bottom"]) - float(prev["top"])))
+                            gap = float(w["x0"]) - float(prev["x1"])
+                            if gap > max(9.5, 1.3 * lh):
+                                line_segs.extend(_rows_of(cur))
+                                cur = [w]
+                            else:
+                                cur.append(w)
+                        line_segs.extend(_rows_of(cur))
 
                 # 3) Group line segments into blocks (matching PyMuPDF block_no / line_no semantics)
                 line_segs.sort(key=lambda item: (item[0][1], item[0][0]))
@@ -1753,7 +1936,10 @@ class Page:
     def get_drawings(self, *, extended: bool = False) -> list[dict[str, Any]]:
         if self._drawings_cache is None:
             pp = self._pp()
-            clipped_entries = _extract_drawings_with_clips(pp)
+            shadings: list[Rect] = []
+            clipped_entries = _extract_drawings_with_clips(pp, shadings)
+            pr = self.rect
+            self._shadings_cache = [r & pr for r in shadings if not (r & pr).is_empty]
             if clipped_entries is not None:
                 pr = self.rect
                 dx, dy = self._crop_offset(pp)
@@ -2022,6 +2208,8 @@ class Page:
                     xref = objid
                 else:
                     xref = xmap.get(name, 0)
+                if xref:
+                    self.parent._xref_page.setdefault(xref, self.number)
             out.append({
                 "number": len(out),
                 "bbox": (x0, y0, x1, y1),
@@ -2029,6 +2217,18 @@ class Page:
                 "height": h,
                 "xref": xref,
                 "transform": (x1 - x0, 0.0, 0.0, y1 - y0, x0, y0),
+            })
+        # Shadings, as MuPDF lists them: an image with no xref covering the painted area
+        if self._shadings_cache is None:
+            self.get_drawings()
+        for r in self._shadings_cache or ():
+            out.append({
+                "number": len(out),
+                "bbox": (r.x0, r.y0, r.x1, r.y1),
+                "width": max(1, int(round(r.width))),
+                "height": max(1, int(round(r.height))),
+                "xref": 0,
+                "transform": (r.width, 0.0, 0.0, r.height, r.x0, r.y0),
             })
         return out
 
@@ -2104,6 +2304,9 @@ class Document:
         self._plumber: Any = None
         self._pages_cache: dict[int, Page] = {}
         self._render_cache: dict[tuple[int, int], Image.Image] = {}
+        # xref -> index of a page that shows the image (filled by get_image_info), for decoding with pdfimages
+        self._xref_page: dict[int, int] = {}
+        self._pdfimages_cache: dict[int, dict[int, Image.Image]] = {}
         self._page_labels_cache: list[str] | None = None
         self._toc_to_write: list[list[Any]] = []
 
@@ -2254,6 +2457,14 @@ class Document:
         from pypdf.generic import IndirectObject
 
         obj = self._reader.get_object(IndirectObject(xref, 0, self._reader))
+        filters = obj.get("/Filter")
+        filters = [str(f) for f in filters] if isinstance(filters, list) else [str(filters)]
+        poppler_only = any(f in _POPPLER_ONLY_FILTERS for f in filters)
+        if poppler_only:
+            # Pillow may "succeed" on these with a corrupt image (libtiff only warns), so Poppler goes first.
+            decoded = self._decode_with_pdfimages(xref)
+            if decoded is not None:
+                return _pil_to_mode(decoded)
         raw = obj.get_data()
         try:
             with Image.open(io.BytesIO(raw)) as im:
@@ -2277,13 +2488,61 @@ class Document:
                 return _pil_to_mode(im_copy)
         except Exception:
             pass
+        if poppler_only:
+            raise ValueError(f"Cannot decode image xref={xref} ({', '.join(filters)}) without pdfimages")
         w = int(obj.get("/Width", 0))
         h = int(obj.get("/Height", 0))
         if w <= 0 or h <= 0:
             raise ValueError(f"Cannot decode image xref={xref}")
-        cs = str(obj.get("/ColorSpace", "/DeviceRGB"))
-        mode = "L" if "Gray" in cs else "RGB"
-        return Image.frombytes(mode, (w, h), raw)
+        return _pil_to_mode(_raw_pdf_image(obj, raw, w, h))
+
+    def _decode_with_pdfimages(self, xref: int) -> Image.Image | None:
+        """Decode image `xref` with Poppler's pdfimages, on the page get_image_info last saw it on (None if unknown)."""
+        index = self._xref_page.get(xref)
+        pdfimages = shutil.which("pdfimages")
+        if index is None or pdfimages is None or self._path is None:
+            return None
+        if index not in self._pdfimages_cache:
+            if len(self._pdfimages_cache) >= 2:
+                self._pdfimages_cache.pop(next(iter(self._pdfimages_cache)))
+            self._pdfimages_cache[index] = self._pdfimages_page(pdfimages, index + 1)
+        return self._pdfimages_cache[index].get(xref)
+
+    def _pdfimages_page(self, pdfimages: str, pno: int) -> dict[int, Image.Image]:
+        """Every image XObject of page `pno` that Pillow cannot decode itself, by xref, decoded by pdfimages."""
+        page_args = ["-f", str(pno), "-l", str(pno)]
+        try:
+            listing = subprocess.run(
+                [pdfimages, "-list", *page_args, str(self._path)],
+                check=True, capture_output=True, text=True, timeout=PDFIMAGES_TIMEOUT_S,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        # columns: page num type width height color comp bpc enc interp object ID ...; num = output file number
+        wanted: dict[int, int] = {}
+        for row in listing.splitlines()[2:]:
+            cols = row.split()
+            if len(cols) >= 11 and cols[2] == "image" and cols[8] in ("ccitt", "jbig2", "jpx"):
+                if cols[1].isdigit() and cols[10].isdigit():
+                    wanted.setdefault(int(cols[10]), int(cols[1]))
+        if not wanted:
+            return {}
+        out: dict[int, Image.Image] = {}
+        with tempfile.TemporaryDirectory(prefix="luka_pim_") as td:
+            prefix = str(Path(td) / "img")
+            try:
+                subprocess.run(
+                    [pdfimages, "-png", "-j", *page_args, str(self._path), prefix],  # -j: JPEGs copied, not re-encoded
+                    check=True, capture_output=True, timeout=PDFIMAGES_TIMEOUT_S,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return {}
+            for obj_id, num in wanted.items():
+                png = Path(f"{prefix}-{num:03d}.png")
+                if png.is_file():
+                    with Image.open(png) as im:
+                        out[obj_id] = im.copy()
+        return out
 
     def _render_page_pil(self, index: int, zoom: float) -> Image.Image:
         dpi_int = max(36, int(round(zoom * 72.0)))

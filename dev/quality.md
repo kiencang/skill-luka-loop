@@ -21,32 +21,33 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 
 | Chỉ số | holdout: PyMuPDF | holdout: dự phòng | test: PyMuPDF | test: dự phòng | val: PyMuPDF | val: dự phòng |
 |---|---|---|---|---|---|---|
-| Hình đúng | 842 (88,2%) | **853 (89,3%)** | 324 (90,2%) | **337 (93,9%)** | 351 (90,5%) | **353 (91,0%)** |
-| Trang lỗi nặng | 102 | **98** | 30 | **28** | **17** | 23 |
-| Hình bị cắt nặng | 81 | **75** | 17 | **9** | **12** | 15 |
-| Hình bị cắt nhẹ | 14 | **10** | 15 | **9** | 25 | **20** |
+| Hình đúng | 842 (88,2%) | **856 (89,6%)** | 324 (90,2%) | **337 (93,9%)** | 351 (90,5%) | **356 (91,8%)** |
+| Trang lỗi nặng | 102 | **97** | **30** | 31 | **17** | 18 |
+| Hình bị cắt nặng | 81 | **73** | 17 | **11** | 12 | 12 |
+| Hình bị cắt nhẹ | 14 | **9** | 15 | **7** | 25 | **20** |
 | Hình bỏ sót | 18 | **17** | **3** | 4 | 0 | 0 |
-| Ảnh dính chữ ngoài hình | 14 | 14 | **18** | 20 | **7** | 10 |
-| Ảnh gộp sai | 3 | 3 | 0 | 0 | **0** | 1 |
-| F1 (IoU ≥ 0,5) | 0,833 | **0,845** | 0,916 | **0,931** | **0,991** | 0,966 |
+| Ảnh dính chữ ngoài hình | **14** | 15 | **18** | 21 | **7** | 8 |
+| Ảnh gộp sai | 3 | 3 | 0 | 0 | 0 | 0 |
+| F1 (IoU ≥ 0,5) | 0,833 | **0,844** | **0,916** | 0,913 | **0,991** | 0,972 |
 
 **Cộng cả 3 tập** (4.236 trang, 1.702 hình):
 
 | | PyMuPDF | Bộ dự phòng |
 |---|---|---|
-| Hình đúng | 1.517 (89,1%) | **1.543 (90,7%)** |
-| Trang lỗi nặng | 149 | 149 |
-| Hình bị cắt nặng | 110 | **99** |
-| Hình bị cắt nhẹ | 54 | **39** |
+| Hình đúng | 1.517 (89,1%) | **1.549 (91,0%)** |
+| Trang lỗi nặng | 149 | **146** |
+| Hình bị cắt nặng | 110 | **96** |
+| Hình bị cắt nhẹ | 54 | **36** |
 | Hình bỏ sót | 21 | 21 |
 | Ảnh dính chữ ngoài hình | **39** | 44 |
 
 **Nhận xét**
-- Bộ dự phòng **không kém** PyMuPDF: tách đúng nhiều hình hơn, ít hình bị cắt hơn, số trang lỗi nặng bằng nhau. Trên holdout (tập khách quan nhất) nó nhỉnh hơn ở mọi chỉ số.
-- Trên val, PyMuPDF vẫn ít trang lỗi nặng hơn (17 so với 23) và đạt F1 rất cao (0,991), vì bộ tách hình đã được tinh chỉnh chính trên tập này bằng PyMuPDF.
+- Bộ dự phòng **không kém** PyMuPDF: tách đúng nhiều hình hơn, ít hình bị cắt hơn, ít trang lỗi nặng hơn. Trên holdout (tập khách quan nhất) nó nhỉnh hơn ở hầu hết chỉ số.
+- Trên test, bộ dự phòng có 31 trang lỗi nặng so với 30 của PyMuPDF, F1 cũng thấp hơn chút: một số hình ghép từ nhiều mảnh giờ được tách y như PyMuPDF (cả hai cùng bị tính là tách rời mảnh).
+- Trên val, PyMuPDF vẫn ít trang lỗi nặng hơn một chút (17 so với 18) và đạt F1 rất cao (0,991), vì bộ tách hình đã được tinh chỉnh chính trên tập này bằng PyMuPDF.
 - Bộ dự phòng hơi hay để lẫn chữ ngoài hình vào ảnh hơn (44 so với 39 ảnh trên cả 3 tập).
 
-**Lịch sử bộ dự phòng** (hình đúng / trang lỗi nặng, cộng 3 tập): bản 1.0.7: 1.526 / 154. Sau khi đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF, cùng sửa ký tự không có độ rộng (font Symbol không nhúng): 1.543 / 149. Không trang nào kém đi.
+**Lịch sử bộ dự phòng** (hình đúng / trang lỗi nặng, cộng 3 tập): bản 1.0.7: 1.526 / 154. Sau khi đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF, cùng sửa ký tự không có độ rộng (font Symbol không nhúng): 1.543 / 149. Không trang nào kém đi. Sau khi đọc được ảnh nén CCITT/JBIG2/JPX (qua `pdfimages` của Poppler), ảnh dùng bảng màu (Indexed), tính nền tô chuyển màu (shading) là ảnh như PyMuPDF, và tách dòng, tách đoạn văn chính xác hơn: 1.549 / 146. Ba trang test bị tính là kém đi đều đã xem lại: hai trang nay cho kết quả y hệt PyMuPDF, trang còn lại khung ảnh gần đúng hơn trước nhưng vẫn lấn vào công thức phía trên (PyMuPDF cũng vậy).
 
 ## Tốc độ (giây/trang, 7 tiến trình chạy song song, đo ở bản 1.0.7)
 

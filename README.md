@@ -73,8 +73,8 @@ Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa
 
 | | PyMuPDF | Bộ dự phòng |
 |---|---|---|
-| Hình tách đúng | 89,1% | 90,7% |
-| Trang có lỗi nặng | 149 | 149 |
+| Hình tách đúng | 89,1% | 91,0% |
+| Trang có lỗi nặng | 149 | 146 |
 | Thời gian trung vị mỗi trang | ~0,1 giây | ~0,6 giây |
 
 Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
@@ -83,7 +83,7 @@ Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng khô
 Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE). Kho này không chứa mã của thư viện bên thứ ba nào; các thư viện chỉ được cài hoặc gọi khi chạy và thuộc giấy phép riêng của chúng:
 
 - **PyMuPDF** (bộ xử lý PDF chính): **GNU AGPL-3.0** hoặc giấy phép thương mại của Artifex. Khi chạy cùng PyMuPDF, việc sử dụng tuân theo điều khoản AGPL-3.0.
-- Bộ dự phòng: pypdf (BSD-3-Clause), pdfplumber và pdfminer.six (MIT), Pillow (MIT-CMU), Poppler `pdftoppm` (GPL, gọi như chương trình độc lập).
+- Bộ dự phòng: pypdf (BSD-3-Clause), pdfplumber và pdfminer.six (MIT), Pillow (MIT-CMU), Poppler `pdftoppm` và `pdfimages` (GPL, gọi như chương trình độc lập).
 - Trang HTML bản dịch tải MathJax (Apache-2.0) từ jsDelivr và phông chữ từ Google Fonts.
 
 Chi tiết xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

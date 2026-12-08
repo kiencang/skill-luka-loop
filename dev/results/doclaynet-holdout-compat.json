@@ -4,65 +4,66 @@
  ],
  "limit": 0,
  "seed": 0,
- "detector_fingerprint": "aa3fd3738d3ac803",
+ "detector_fingerprint": "c103582558a57200",
  "disabled_rules": [],
  "pages": 2349,
  "page_errors": 0,
- "pages_over_budget": 20,
+ "pages_over_budget": 15,
  "pages_with_pictures": 660,
  "severity": {
-  "pages_with_severe_error": 98,
+  "pages_with_severe_error": 97,
   "figures": 955,
-  "figures_ok": 853,
-  "figures_ok_rate": 0.8932,
-  "figures_acceptable_rate": 0.9037,
-  "figures_clipped": 85,
-  "figures_clipped_major": 75,
-  "figures_clipped_minor": 10,
-  "figures_clipped_labels_cut": 35,
-  "figure_text_cells_cut": 1590,
+  "figures_ok": 856,
+  "figures_ok_rate": 0.8963,
+  "figures_acceptable_rate": 0.9058,
+  "figures_clipped": 82,
+  "figures_clipped_major": 73,
+  "figures_clipped_minor": 9,
+  "figures_clipped_labels_cut": 32,
+  "figure_text_cells_cut": 1550,
   "figures_missed": 17,
   "images": 927,
-  "images_clean_rate": 0.9849,
-  "images_with_text_intrusion": 14,
+  "images_clean_rate": 0.9838,
+  "images_with_text_intrusion": 15,
   "images_bad_merge": 3,
   "images_merge_ok": 26,
   "images_orphan": 0,
   "intruded_boxes_by_class": {
    "Page-header": 6,
+   "Text": 5,
    "List-item": 4,
    "Caption": 3,
-   "Text": 3,
+   "Formula": 3,
    "Page-footer": 1,
    "Table": 1
   },
-  "intruded_text_cells": 55
+  "intruded_text_cells": 101
  },
  "matching": {
   "gt_pictures": 955,
   "predictions": 927,
   "strict_iou50": {
-   "precision": 0.8576,
-   "recall": 0.8325,
-   "f1": 0.8448
+   "precision": 0.8565,
+   "recall": 0.8314,
+   "f1": 0.8438
   },
   "lenient": {
-   "precision": 0.8608,
-   "recall": 0.8356,
-   "f1": 0.848
+   "precision": 0.8598,
+   "recall": 0.8346,
+   "f1": 0.847
   },
-  "matched_iou_mean": 0.93,
-  "matched_iou_below_0_8": 67,
+  "matched_iou_mean": 0.9311,
+  "matched_iou_below_0_8": 64,
   "unmatched_gt": {
    "merged": 106,
    "split": 29,
-   "partial": 11,
+   "partial": 12,
    "missed": 11
   },
   "unmatched_pred": {
    "fragment": 102,
    "merge": 25,
-   "fp_unlabeled": 2
+   "fp_unlabeled": 3
   },
   "precision_by_source": {
    "hybrid": {
@@ -92,8 +93,8 @@
    },
    "vector+caption": {
     "pred": 629,
-    "tp": 590,
-    "precision": 0.938
+    "tp": 589,
+    "precision": 0.9364
    }
   }
  },

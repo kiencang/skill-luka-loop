@@ -17,7 +17,7 @@ Kho này **không chứa mã nguồn** của bất kỳ thư viện hay phần m
 | pdfplumber | Bộ dự phòng khi không có PyMuPDF | MIT | https://github.com/jsvine/pdfplumber |
 | pdfminer.six | Thư viện nền của pdfplumber, được gọi trực tiếp ở bộ dự phòng | MIT | https://github.com/pdfminer/pdfminer.six |
 | Pillow | Xử lý ảnh | MIT-CMU (HPND) | https://github.com/python-pillow/Pillow |
-| Poppler (`pdftoppm`) | Kết xuất trang PDF ra ảnh ở bộ dự phòng; được gọi như một **chương trình độc lập** (tiến trình riêng), không liên kết vào mã | GPL-2.0 / GPL-3.0 | https://poppler.freedesktop.org/ |
+| Poppler (`pdftoppm`, `pdfimages`) | Kết xuất trang PDF ra ảnh ở bộ dự phòng, và giải mã ảnh nén CCITT, JBIG2, JPX (khi có `pdfimages`); được gọi như một **chương trình độc lập** (tiến trình riêng), không liên kết vào mã | GPL-2.0 / GPL-3.0 | https://poppler.freedesktop.org/ |
 
 ### Tài nguyên được trang HTML bản dịch tải từ Internet
 
