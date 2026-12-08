@@ -15,7 +15,7 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 | test | 943 | 359 | bộ tách hình (bên Luka-Loop) từng được tinh chỉnh trên tập này |
 | val | 944 | 388 | như trên |
 
-## Kết quả (bản 1.0.10)
+## Kết quả (bản 1.0.11)
 
 **Hình đúng**: hình được cắt trọn, không mất chữ trên trục, chú thích trong hình, và không lẫn chữ ngoài hình. **Trang lỗi nặng**: trang có ít nhất một hình bị cắt nặng, bỏ sót, dính chữ ngoài hoặc gộp sai.
 
@@ -47,7 +47,7 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 - Trên val, PyMuPDF vẫn ít trang lỗi nặng hơn một chút (17 so với 18) và đạt F1 rất cao (0,991), vì bộ tách hình đã được tinh chỉnh chính trên tập này bằng PyMuPDF.
 - Bộ dự phòng hơi hay để lẫn chữ ngoài hình vào ảnh hơn (44 so với 39 ảnh trên cả 3 tập).
 
-**Lịch sử bộ dự phòng** (hình đúng / trang lỗi nặng, cộng 3 tập): bản 1.0.7: 1.526 / 154. Sau khi đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF, cùng sửa ký tự không có độ rộng (font Symbol không nhúng): 1.543 / 149. Không trang nào kém đi. Sau khi đọc được ảnh nén CCITT/JBIG2/JPX (qua `pdfimages` của Poppler), ảnh dùng bảng màu (Indexed), tính nền tô chuyển màu (shading) là ảnh như PyMuPDF, và tách dòng, tách đoạn văn chính xác hơn: 1.549 / 146. Ba trang test bị tính là kém đi đều đã xem lại: hai trang nay cho kết quả y hệt PyMuPDF, trang còn lại khung ảnh gần đúng hơn trước nhưng vẫn lấn vào công thức phía trên (PyMuPDF cũng vậy).
+**Lịch sử bộ dự phòng** (hình đúng / trang lỗi nặng, cộng 3 tập): bản 1.0.7: 1.526 / 154. Sau khi đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF, cùng sửa ký tự không có độ rộng (font Symbol không nhúng), bản 1.0.10: 1.543 / 149. Không trang nào kém đi. Sau khi đọc được ảnh nén CCITT/JBIG2/JPX (qua `pdfimages` của Poppler), ảnh dùng bảng màu (Indexed), tính nền tô chuyển màu (shading) là ảnh như PyMuPDF, và tách dòng, tách đoạn văn chính xác hơn, bản 1.0.11: 1.549 / 146. Ba trang test bị tính là kém đi đều đã xem lại: hai trang nay cho kết quả y hệt PyMuPDF, trang còn lại khung ảnh gần đúng hơn trước nhưng vẫn lấn vào công thức phía trên (PyMuPDF cũng vậy).
 
 ## Tốc độ (giây/trang, 7 tiến trình chạy song song, đo ở bản 1.0.7)
 
