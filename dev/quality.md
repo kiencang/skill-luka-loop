@@ -15,7 +15,7 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 | test | 943 | 359 | bộ tách hình (bên Luka-Loop) từng được tinh chỉnh trên tập này |
 | val | 944 | 388 | như trên |
 
-## Kết quả (bản 1.0.9 cùng các sửa lỗi đọc chữ dọc của bộ dự phòng)
+## Kết quả (bản 1.0.10)
 
 **Hình đúng**: hình được cắt trọn, không mất chữ trên trục, chú thích trong hình, và không lẫn chữ ngoài hình. **Trang lỗi nặng**: trang có ít nhất một hình bị cắt nặng, bỏ sót, dính chữ ngoài hoặc gộp sai.
 
