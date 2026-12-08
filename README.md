@@ -47,7 +47,7 @@ Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
 
 Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn sẽ thấy skill đã được cài đặt.
 
-## Bước 3: Dịch với Skill đã nạp
+## Bước 4: Dịch với Skill đã nạp
 <p align="center">
   <img src="images/04.png" alt="Bước 3">
    <br><em>Bước 4.</em>
