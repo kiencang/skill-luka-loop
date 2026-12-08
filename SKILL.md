@@ -66,7 +66,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
        python3 -B scripts/extract_pdf_assets.py render --pdf '<input.pdf>' --out-dir 'work/pages' --pages '1-8'
        ```
 
-       Dịch xong cụm này mới render cụm tiếp theo. Giữ nguyên các ảnh trang đã render: pha dựng bố cục và lệnh `crop` dùng lại chúng (không render lại); chúng được dọn cùng `work/` ở Bước 4.
+       Dịch xong cụm này mới render cụm tiếp theo. Giữ nguyên các ảnh trang đã render (không xóa, không render lại); chúng được dọn cùng `work/` ở Bước 4. Lệnh `crop` dùng lại chúng, và ở Bước 3, trước khi dựng mỗi cụm trang, **bắt buộc mở xem lại** đúng các ảnh của cụm đó để nhìn trực tiếp trang gốc (xem Bước 3 › Độ dài tài liệu & nhìn lại trang gốc).
    - **Sàng lọc trước khi cắt (`Triage before Crop`):** Khi gặp trang scan hoặc hình bị tách sót, **KHÔNG cắt ảnh cho sơ đồ đơn giản (Nhóm A)** — giữ để dựng HTML/CSS ở Bước 3 *(chỉ `render` trang đó nếu chữ bị mờ)*. Chỉ chạy `render` + `crop` cho hình/ảnh chụp phức tạp (**Nhóm B**).
    - **Bắt buộc mở xem song song ảnh đã tách:** Khi có ảnh trong `figures[]` hoặc vừa cắt bằng `crop`, mở xem **song song trong 1 lượt** từng tệp ảnh theo đường dẫn cụ thể (`work/assets/<figures[].file>` / `work/assets/<out_name>`, không dùng ký tự đại diện `*`) để kiểm chứng chất lượng cắt, đối chiếu 1–1 với PDF gốc + `manifest.json`, và biết rõ nội dung hình để dịch chú thích/nhãn chính xác.
 
@@ -88,8 +88,17 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
    - **Global CSS + Cô lập Từng Trang:** Định nghĩa **Global CSS** ở `<head>` (font `'Inter'` + fallback, cỡ thân bài `18px`, `--page-width` và `--page-pad-x` chọn theo 3 bậc của `si_layout.md` — `760px–780px` cho 1 cột chuẩn, `920px–1000px` cho 2–3 cột / slide ngang — bảng màu trích từ PDF gốc, `.pdf-page` khung trang (page container) chiều cao `height: auto`, `.multi-column-flow` cho văn bản dàn nhiều cột liên tục (continuous multi-column flow), bảng biểu, callout, `@media print`). Bên trong `<body>`, bọc mỗi trang bằng `<section id="pdf-page-N" class="pdf-page" data-page="N">...</section>`, dùng `id` scoped `#pdf-page-N ...`, `class` và `style="..."` nội tuyến cho khác biệt cục bộ từng trang.
    - **Ảnh & Sơ đồ:** `pack_html.py` phân giải đường dẫn `src` tương đối **theo thư mục cha của `--html`** (tức `work/`). Vì vậy trong `work/draft.html` **BẮT BUỘC viết `src="assets/<tên_file>.png"`** *(không viết `work/assets/...`)*, chỉ dùng `.png`/`.jpg`/`.jpeg`, đủ `alt` tiếng Việt, toàn văn `<figcaption>`. Đối chiếu `manifest.json` (`box` `0.0–1.0`, `placement`, `source`/`drawings`) + ảnh cắt bằng `crop` để đặt đúng ảnh Nhóm B / ảnh ô `<td>`, và tái tạo trọn vẹn sơ đồ Nhóm A bằng HTML/CSS.
    - **Comment HTML:** chỉ viết comment dạng chuẩn `<!-- nội dung -->`. Không viết comment rỗng dạng `<!-->` hay `<!--->`, và không đóng bằng `--!>` (Auto-QA ở Bước 4 sẽ từ chối).
-   - **Độ dài tài liệu:** Nếu `<= 6 trang`, ghi trọn 1 lần vào `work/draft.html`. Nếu `> 6 trang`, ghi `<head>` + Global CSS trước rồi nối dần từng cụm `3–4 trang` (`<section id="pdf-page-...">`) vào `work/draft.html` (đóng `</body></html>` ở lô cuối) — **chạy liên tục hết mọi cụm trang rồi chạy luôn Bước 4; KHÔNG dừng giữa chừng để báo tiến độ hay hỏi có làm tiếp không.**
-   - Rà soát 5 điểm ở **Mục 5** của [si_layout.md](./si_layout.md) trước khi đóng gói.
+   - **Độ dài tài liệu & nhìn lại trang gốc:** Dựng bố cục bằng cách **nhìn trực tiếp trang gốc, không dựa vào trí nhớ từ Bước 2**, kể cả khi PDF đã được đính kèm sẵn trong ngữ cảnh. Áp dụng cho mọi độ dài tài liệu.
+     - **Trước khi viết Global CSS:** mở xem ảnh các trang tiêu biểu (trang đầu, trang có bảng, trang có hình) để lấy đúng bảng màu và chọn `--page-width`. Thành phần lặp lại nhiều trang (ô màu, nhãn, kiểu bảng) được định nghĩa thành lớp chung để mọi cụm dùng lại.
+     - **Trước khi viết mỗi cụm:** nếu `work/pages/page_<p>.png` của các trang trong cụm đã có thì mở xem song song đúng các tệp đó. Nếu chưa có thì render cụm đó với `--scale` mặc định:
+
+       ```bash
+       python3 -B scripts/extract_pdf_assets.py render --pdf '<input.pdf>' --out-dir 'work/pages' --pages '<p1>-<p2>'
+       ```
+
+       rồi mở xem song song. Đối chiếu từng trang với ảnh vừa mở (số cột, bảng/hình vắt ngang trang, màu nền/chữ/ô bảng, đường kẻ, vị trí) rồi mới viết các `<section id="pdf-page-...">` của cụm đó.
+     - Nếu `<= 6 trang`: mở xem toàn bộ các trang rồi ghi trọn 1 lần vào `work/draft.html`. Nếu `> 6 trang`: ghi `<head>` + Global CSS trước, rồi nối dần từng cụm `3–4 trang`, mỗi cụm đều xem lại trang gốc như trên (đóng `</body></html>` ở lô cuối). **Chạy liên tục hết mọi cụm trang rồi chạy luôn Bước 4; KHÔNG dừng giữa chừng để báo tiến độ hay hỏi có làm tiếp không.**
+   - Rà soát 6 điểm ở **Mục 5** của [si_layout.md](./si_layout.md) trước khi đóng gói.
 
 ### Bước 4: Đóng gói HTML, Auto-QA & Tự Dọn `work/` (`scripts/pack_html.py`)
 

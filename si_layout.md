@@ -259,13 +259,14 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 ---
 
 ## 5. Chốt Chặn Mã nguồn & Kiểm định Nội bộ (Trước khi Đóng gói)
-*(Các lỗi kỹ thuật cơ học như ảnh chưa nhúng, thiếu `alt`, quên MathJax `<script>` hay link `#id` gãy sẽ được `scripts/pack_html.py` kiểm tra tự động; trước khi chạy Bước 4, rà lại 5 điểm mà máy không tự bắt được dưới đây:)*
+*(Các lỗi kỹ thuật cơ học như ảnh chưa nhúng, thiếu `alt`, quên MathJax `<script>` hay link `#id` gãy sẽ được `scripts/pack_html.py` kiểm tra tự động; trước khi chạy Bước 4, rà lại 6 điểm mà máy không tự bắt được dưới đây:)*
 
 - **Thuần HTML + CSS (ZERO Script ngoài MathJax):**
   - **TUYỆT ĐỐI KHÔNG** chèn thanh công cụ đọc, lightbox JS, nút chuyển Dark/Light hay bất kỳ `<script>` tự viết nào (chỉ duy nhất thẻ `<script id="MathJax-script" ...>` nếu bài có LaTeX). Không dùng `<iframe>`, `<form>`, `onclick`, `onload`.
 - **Rà lại `work/draft.html` trước khi chạy `python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'`:**
   1. Đã hoàn chỉnh cấu trúc `<!DOCTYPE html><html><head>...</head><body>...</body></html>`, dùng font `'Inter'` (cỡ thân bài `18px`), mỗi trang nằm gọn trong `<section id="pdf-page-N" class="pdf-page">` có chiều cao `auto` (không bị `overflow: hidden` cắt chữ), và `--page-width` / `--page-pad-x` khớp đúng bố cục chủ đạo theo Mục 2.2 (`760px–780px` cho 1 cột chuẩn, không kéo `>= 840px` vì vài bảng ngắn; `920px–1000px` cho 2–3 cột / slide ngang)?
-  2. Luồng chữ 2–3 cột liên tục đã dùng `.multi-column-flow` (không chặt đôi khiến cột 1 hụt chân)? Không dùng `<table>` để chia cột trang?
+  2. Số cột của **từng trang** khớp ảnh trang gốc: luồng chữ 2–3 cột liên tục dùng `.multi-column-flow` (không chặt đôi khiến cột 1 hụt chân); trang hoặc vùng 1 cột, cùng bảng/hình vắt ngang toàn trang, nằm ngoài khối cột (hoặc dùng `.span-all`), không bị nhốt vào một cột? Không dùng `<table>` để chia cột trang?
   3. Đã chuyển **đủ 100%** nội dung từ `work/translated.md` (không sót câu/trang, nối mượt những câu vắt trang (`<!-- cont -->`), chú thích chân trang đặt đúng trang, không lọt tạp âm scan) và **không còn sót bất kỳ thẻ mở hay thẻ đóng trung gian thô nào** (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `[TBL-IMG:]`, `<!-- p:... -->`, `<!-- cont -->`...)? Auto-QA trong `scripts/pack_html.py` sẽ từ chối bản còn sót các tag này.
   4. Mọi minh họa trong PDF gốc đều có mặt đúng vùng `box` và **đúng thứ tự trên–dưới trong từng cột như bản gốc** (đối chiếu nhãn/số in trên hình nếu có, không xếp theo tên tệp) (ảnh Nhóm B dùng `src="assets/..."` + toàn văn `<figcaption>` + dòng nhãn `fig-labels` in nghiêng nếu hình có nhãn chữ cần dịch, không có chữ nào đè lên ảnh, ảnh ô bảng nằm đúng `<td>`, sơ đồ Nhóm A dựng đẹp bằng HTML/CSS, link DOI/URL trong `References` bấm được)?
   5. Đã chừa khoảng trắng quanh `<` / `>` trong LaTeX (`\( x < y \)`) và không bọc LaTeX trong `<code>`/`<pre>`?
+  6. Mỗi trang được dựng ngay sau khi mở xem lại ảnh trang gốc của cụm đó (không dựng theo trí nhớ), và khớp ảnh về số cột, màu nền, màu chữ, màu ô bảng, đường kẻ, vị trí hình–bảng–hộp?
