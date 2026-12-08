@@ -5,7 +5,7 @@
 - **PyMuPDF**: bộ xử lý chính.
 - **Bộ dự phòng** (fallback, `--engine compat`): pypdf + pdfplumber + Pillow + pdftoppm, dùng khi máy không cài được PyMuPDF.
 
-Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](results/).
+Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](results/), mỗi phiên bản một thư mục.
 
 ## Các tập dữ liệu
 
@@ -47,7 +47,17 @@ Kết quả tóm tắt của từng lượt đo nằm trong [`dev/results/`](res
 - Trên val, PyMuPDF vẫn ít trang lỗi nặng hơn một chút (17 so với 18) và đạt F1 rất cao (0,991), vì bộ tách hình đã được tinh chỉnh chính trên tập này bằng PyMuPDF.
 - Bộ dự phòng hơi hay để lẫn chữ ngoài hình vào ảnh hơn (44 so với 39 ảnh trên cả 3 tập).
 
-**Lịch sử bộ dự phòng** (hình đúng / trang lỗi nặng, cộng 3 tập): bản 1.0.7: 1.526 / 154. Sau khi đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF, cùng sửa ký tự không có độ rộng (font Symbol không nhúng), bản 1.0.10: 1.543 / 149. Không trang nào kém đi. Sau khi đọc được ảnh nén CCITT/JBIG2/JPX (qua `pdfimages` của Poppler), ảnh dùng bảng màu (Indexed), tính nền tô chuyển màu (shading) là ảnh như PyMuPDF, và tách dòng, tách đoạn văn chính xác hơn, bản 1.0.11: 1.549 / 146. Ba trang test bị tính là kém đi đều đã xem lại: hai trang nay cho kết quả y hệt PyMuPDF, trang còn lại khung ảnh gần đúng hơn trước nhưng vẫn lấn vào công thức phía trên (PyMuPDF cũng vậy).
+**Lịch sử bộ dự phòng** (cộng 3 tập, 1.702 hình; số liệu từng tập ở [`dev/results/<phiên bản>/`](results/)):
+
+| Phiên bản | Hình đúng | Trang lỗi nặng | Hình bị cắt nặng | Hình bị cắt nhẹ | Hình bỏ sót | Ảnh dính chữ ngoài hình | Ảnh gộp sai |
+|---|---|---|---|---|---|---|---|
+| PyMuPDF (để so) | 1.517 | 149 | 110 | 54 | 21 | 39 | 3 |
+| 1.0.7 (cả 1.0.8, 1.0.9) | 1.526 | 154 | 103 | 51 | 22 | 45 | 4 |
+| 1.0.10 | 1.543 | 149 | 99 | 39 | 21 | 44 | 4 |
+| 1.0.11 | **1.549** | **146** | **96** | **36** | 21 | 44 | 3 |
+
+- **1.0.10**: đọc chữ dọc (tiêu đề trục y) đúng chiều, thành khối riêng và xếp theo vị trí như PyMuPDF; sửa ký tự không có độ rộng (font Symbol không nhúng). Không trang nào kém đi.
+- **1.0.11**: đọc được ảnh nén CCITT/JBIG2/JPX (qua `pdfimages` của Poppler) và ảnh dùng bảng màu (Indexed); tính nền tô chuyển màu (shading) là ảnh như PyMuPDF; tách dòng, tách đoạn văn chính xác hơn. Ba trang test bị tính là kém đi đều đã xem lại: hai trang nay cho kết quả y hệt PyMuPDF, trang còn lại khung ảnh gần đúng hơn trước nhưng vẫn lấn vào công thức phía trên (PyMuPDF cũng vậy). Kiểm thử thêm trên 5 cuốn sách điển hình: bộ dự phòng không kém PyMuPDF.
 
 ## Tốc độ (giây/trang, 7 tiến trình chạy song song, đo ở bản 1.0.7)
 
@@ -68,4 +78,4 @@ python dev/eval_doclaynet.py --data D:/PdfSamples --subset holdout --engine pymu
 python dev/eval_doclaynet.py --data D:/PdfSamples --subset holdout --engine compat
 ```
 
-Kết quả từng trang được lưu trong `.eval-cache/<engine>/` (git bỏ qua). Lần chạy sau chỉ tính lại những gì đã đổi: thay mã tách hình hoặc mã bộ dự phòng sẽ đổi mã nhận dạng (fingerprint) và chạy lại từ đầu. Mã nhận dạng của PyMuPDF trùng với Luka-Loop khi mã tách hình giống nhau, nên số liệu PyMuPDF so được trực tiếp với `dev/quality_history.md` bên Luka-Loop (holdout bản v1.1.76: 842 hình đúng · 102 trang lỗi nặng, trùng khớp).
+Kết quả từng trang được lưu trong `.eval-cache/<engine>/` (git bỏ qua). Khi ra phiên bản mới có đổi kết quả, chép `summary.json` của từng tập vào thư mục mới `dev/results/<phiên bản>/` (không ghi đè thư mục cũ) và thêm một dòng vào bảng lịch sử ở trên. Lần chạy sau chỉ tính lại những gì đã đổi: thay mã tách hình hoặc mã bộ dự phòng sẽ đổi mã nhận dạng (fingerprint) và chạy lại từ đầu. Mã nhận dạng của PyMuPDF trùng với Luka-Loop khi mã tách hình giống nhau, nên số liệu PyMuPDF so được trực tiếp với `dev/quality_history.md` bên Luka-Loop (holdout bản v1.1.76: 842 hình đúng · 102 trang lỗi nặng, trùng khớp).

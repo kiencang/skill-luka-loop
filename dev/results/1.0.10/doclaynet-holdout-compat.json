@@ -1,0 +1,101 @@
+{
+ "subsets": [
+  "holdout"
+ ],
+ "limit": 0,
+ "seed": 0,
+ "detector_fingerprint": "aa3fd3738d3ac803",
+ "disabled_rules": [],
+ "pages": 2349,
+ "page_errors": 0,
+ "pages_over_budget": 20,
+ "pages_with_pictures": 660,
+ "severity": {
+  "pages_with_severe_error": 98,
+  "figures": 955,
+  "figures_ok": 853,
+  "figures_ok_rate": 0.8932,
+  "figures_acceptable_rate": 0.9037,
+  "figures_clipped": 85,
+  "figures_clipped_major": 75,
+  "figures_clipped_minor": 10,
+  "figures_clipped_labels_cut": 35,
+  "figure_text_cells_cut": 1590,
+  "figures_missed": 17,
+  "images": 927,
+  "images_clean_rate": 0.9849,
+  "images_with_text_intrusion": 14,
+  "images_bad_merge": 3,
+  "images_merge_ok": 26,
+  "images_orphan": 0,
+  "intruded_boxes_by_class": {
+   "Page-header": 6,
+   "List-item": 4,
+   "Caption": 3,
+   "Text": 3,
+   "Page-footer": 1,
+   "Table": 1
+  },
+  "intruded_text_cells": 55
+ },
+ "matching": {
+  "gt_pictures": 955,
+  "predictions": 927,
+  "strict_iou50": {
+   "precision": 0.8576,
+   "recall": 0.8325,
+   "f1": 0.8448
+  },
+  "lenient": {
+   "precision": 0.8608,
+   "recall": 0.8356,
+   "f1": 0.848
+  },
+  "matched_iou_mean": 0.93,
+  "matched_iou_below_0_8": 67,
+  "unmatched_gt": {
+   "merged": 106,
+   "split": 29,
+   "partial": 11,
+   "missed": 11
+  },
+  "unmatched_pred": {
+   "fragment": 102,
+   "merge": 25,
+   "fp_unlabeled": 2
+  },
+  "precision_by_source": {
+   "hybrid": {
+    "pred": 1,
+    "tp": 1,
+    "precision": 1.0
+   },
+   "hybrid+caption": {
+    "pred": 30,
+    "tp": 29,
+    "precision": 0.9667
+   },
+   "raster": {
+    "pred": 11,
+    "tp": 11,
+    "precision": 1.0
+   },
+   "raster+caption": {
+    "pred": 148,
+    "tp": 140,
+    "precision": 0.9459
+   },
+   "vector": {
+    "pred": 108,
+    "tp": 27,
+    "precision": 0.25
+   },
+   "vector+caption": {
+    "pred": 629,
+    "tp": 590,
+    "precision": 0.938
+   }
+  }
+ },
+ "seconds_per_page": 1.782
+}
