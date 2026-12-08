@@ -47,7 +47,14 @@ Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
 
 Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn sẽ thấy skill đã được cài đặt.
 
-Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt, giữ định dạng.` là nó sẽ tạo trang HTML bản dịch cho bạn.
+## Bước 3: Dịch với Skill đã nạp
+<p align="center">
+  <img src="images/04.png" alt="Bước 3">
+   <br><em>Bước 4.</em>
+</p>
+Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt.` là nó sẽ tạo trang HTML bản dịch cho bạn.
+
+Để Skill nạp nhanh hơn bạn có thể chỉ đích danh Skill cần dùng (vì một tài khoản có thể có nhiều Skill) bằng cách gõ `@` rồi chọn `skill-luka-loop`.
 
 Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy yêu cầu: `Chia cuốn sách này ra các chương`.
 
