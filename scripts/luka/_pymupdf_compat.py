@@ -441,6 +441,11 @@ PDFTOPPM_TIMEOUT_S = 120.0
 # decoded by Poppler's `pdfimages` (shipped with pdftoppm) instead of having its raw bytes read as pixels.
 _POPPLER_ONLY_FILTERS = ("/CCITTFaxDecode", "/JBIG2Decode", "/JPXDecode")
 PDFIMAGES_TIMEOUT_S = 60.0
+# Largest image (width x height) pdfimages may be asked to decode: the same ceiling as the figure detector's
+# `DetectorConfig.raster_trim_max_pixels`, above which the PyMuPDF path does not decode an image either.
+# pdfimages cannot export one image alone (it decodes every image of the page), so one oversized image anywhere on
+# the page leaves the whole page undecoded here; a JBIG2/CCITT image of a few KB can declare billions of pixels.
+PDFIMAGES_MAX_PIXELS = 60_000_000
 
 _PREMULTIPLIED_MODE = {"RGBA": "RGBa", "LA": "La"}
 _PIL_PREMULTIPLY_OK: dict[str, bool] = {}
@@ -2524,6 +2529,11 @@ class Document:
         wanted: dict[int, int] = {}
         for row in listing.splitlines()[2:]:
             cols = row.split()
+            if len(cols) < 5 or not cols[0].isdigit():
+                continue
+            # Every listed image (masks too) is decoded by the export below: refuse the page if any is oversized.
+            if not (cols[3].isdigit() and cols[4].isdigit()) or int(cols[3]) * int(cols[4]) > PDFIMAGES_MAX_PIXELS:
+                return {}
             if len(cols) >= 11 and cols[2] == "image" and cols[8] in ("ccitt", "jbig2", "jpx"):
                 if cols[1].isdigit() and cols[10].isdigit():
                     wanted.setdefault(int(cols[10]), int(cols[1]))
