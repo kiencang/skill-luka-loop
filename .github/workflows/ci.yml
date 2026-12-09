@@ -6,7 +6,10 @@ on:
     paths:
       - 'scripts/**'
       - 'tests/**'
-      - '*.md'
+      # Only the agent's instruction docs: the tests read them (commands, links, front matter).
+      # README, CHANGELOG and THIRD_PARTY_NOTICES are for people, so editing them alone skips CI.
+      - 'SKILL.md'
+      - 'si_*.md'
       - 'version.txt'
       - 'ruff.toml'
       - '.github/workflows/ci.yml'

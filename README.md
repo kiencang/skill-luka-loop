@@ -22,6 +22,16 @@ Các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch c
 
 Trước hết bạn hãy tải bản phát hành mới nhất của Skill: [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
+## Video hướng dẫn
+Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn từng bước bên dưới.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=Wzdwne1zf5I">
+    <img src="https://img.youtube.com/vi/Wzdwne1zf5I/maxresdefault.jpg" alt="Video hướng dẫn cài và dùng skill-luka-loop" width="640">
+  </a>
+   <br><em>Bấm vào ảnh để xem video hướng dẫn trên YouTube.</em>
+</p>
+
 ## Bước 1: Truy cập trang chính thức
 Địa chỉ: [https://gemini.google.com/](https://gemini.google.com/)
 
