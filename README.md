@@ -5,7 +5,7 @@
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
 </p>
 
-Ngày 4/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản, mà trước đây chỉ gói Gemini Pro (20$/tháng) mới có.
+Ngày 04/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản (bao gồm cả miễn phí), mà trước đây chỉ gói từ Gemini Pro (20$/tháng) trở lên mới có.
 
 Và một việc mà bạn có thể làm với Task (Nhiệm vụ) đó là dịch.
 
@@ -16,11 +16,11 @@ Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luk
 - Người dùng cần tải phần mềm 30MB về máy và phải có thêm Antigravity;
 - Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web;
 
-Vậy là tôi viết SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
+Vậy là tôi tạo SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
 
-Các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
+Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
 
-Trước hết bạn hãy tải bản phát hành mới nhất của Skill: [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+Trước hết bạn hãy tải bản phát hành mới nhất của Skill (rất nhỏ gọn, chỉ khoảng 250KB): [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
 ## Video hướng dẫn
 Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn từng bước bên dưới.
@@ -79,6 +79,17 @@ Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn 
 Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là 45MB. 
 
 **Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
+
+## Xóa SKILL
+Nếu muốn xóa SKILL, bạn vào mục Tùy chỉnh > Kỹ năng và xóa nó đi.
+
+<p align="center">
+  <img src="images/06.png" alt="Xóa SKILL">
+   <br><em>Xóa SKILL.</em>
+</p>
+
+## Cập nhật SKILL 
+SKILL không tự động cập nhật, nếu bạn muốn cập nhật lên phiên bản mới nhất của `skill-luka-loop`, đầu tiên bạn hãy xóa phiên bản cũ trước, rồi tải lên phiên bản mới là được.
 
 ## Phiên bản
 Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói tải về; các thay đổi của từng phiên bản xem ở [CHANGELOG.md trên GitHub](https://github.com/kiencang/skill-luka-loop/blob/main/CHANGELOG.md).
