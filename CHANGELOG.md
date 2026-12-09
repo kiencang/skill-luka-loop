@@ -2,7 +2,7 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
-## [Unreleased]
+## [1.0.15] - 2026-12-09
 - Sơ đồ nhiều chữ lưu trong PDF dưới dạng ảnh (lưu đồ, cây quyết định, sơ đồ bậc, chu trình, sơ đồ tổ chức) nay được dựng lại bằng HTML/CSS thay vì giữ ảnh kèm khối nhãn dịch dài: chọn giữ ảnh hay dựng lại theo nội dung hình, không theo cách hình được lưu; khối `[DIAGRAM-A]` ghi vị trí hàng–cột từng ô và liệt kê đủ mọi đường nối. Port từ Luka-Loop.
 - Luật dựng sơ đồ chung cho mọi loại: giữ lưới hàng–cột của bản gốc; mọi đường nối phải là đường vẽ thật, không thay bằng chữ mô tả; đường gấp khúc, quay lui, hợp/rẽ nhánh hoặc nối xa vẽ bằng một lớp `<svg>`; điểm đầu–điểm cuối trung thành với bản gốc và độ dài co giãn theo bố cục. Trang có sơ đồ cần thêm bề ngang được nới riêng bằng lớp `.page-wide` (960px, tối đa 1000px); mọi trang khác giữ bề rộng chung.
 
