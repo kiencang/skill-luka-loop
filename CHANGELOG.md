@@ -2,7 +2,7 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
-## [Unreleased]
+## [1.0.14] - 2026-12-09
 - Chia cột theo từng dải khi dựng bố cục: dải chỉ có chữ phải dùng một khối cột liên tục (`.multi-column-flow`) để trình duyệt tự cân hai cột, thay vì giữ chỗ ngắt cột của bản gốc khiến bản tiếng Việt dài hơn làm một cột dài hẳn ra; lớp lưới chuẩn mới `.col-grid` chỉ dành cho dải có hình hoặc bảng nằm gọn trong một cột (hình đứng yên đúng chỗ như bản gốc, đoạn văn vắt cột được cắt đúng chỗ bản gốc cắt). Port từ Luka-Loop.
 - Auto-QA trong `scripts/pack_html.py` từ chối khối `.col-grid` không có hình hay bảng nào và liệt kê các trang `pdf-page-N` cần viết lại thành cột liên tục.
 
