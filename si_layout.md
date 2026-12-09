@@ -40,8 +40,8 @@ Bạn là **Kỹ sư Dàn trang & Typographer Cao cấp**. Với bản dịch đ
 - **Chiều cao linh hoạt (`height: auto`):** Dùng `min-height` nhẹ hoặc để `height: auto` tự giãn theo chữ tiếng Việt; **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`.
 
 ### 2.3 Chiến lược CSS 2 Tầng (Chống Lặp CSS — Tiết Kiệm Token & Cô Lập Trang)
-1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>`, `.cjk` và `@media print`.
-2. **Tầng 2 — Scoped CSS từng trang (`#pdf-page-N ...` hoặc `style="..."` nội tuyến):** Trong từng trang `<section id="pdf-page-N">`, tái sử dụng tối đa class Global CSS ở trên, **chỉ dùng bộ chọn `#pdf-page-N ...` hoặc `style="..."` nội tuyến** cho bố cục/màu sắc đặc thù riêng của trang đó (như trang bìa, banner màu, lưới bất đối xứng `grid-template-columns`, vị trí ảnh/hộp đặc biệt) — đảm bảo trang này hoàn toàn không ghi đè làm hỏng trang khác.
+1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.col-grid`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>`, `.cjk` và `@media print`.
+2. **Tầng 2 — Scoped CSS từng trang (`#pdf-page-N ...` hoặc `style="..."` nội tuyến):** Trong từng trang `<section id="pdf-page-N">`, tái sử dụng tối đa class Global CSS ở trên, **chỉ dùng bộ chọn `#pdf-page-N ...` hoặc `style="..."` nội tuyến** cho bố cục/màu sắc đặc thù riêng của trang đó (như trang bìa, banner màu, lưới bất đối xứng `grid-template-columns`, vị trí ảnh/hộp đặc biệt) — đảm bảo trang này hoàn toàn không ghi đè làm hỏng trang khác. Lưới 2 cột đều cho dải có hình/bảng trong cột thì dùng lại `.col-grid` của Tầng 1, không tự đặt thêm class lưới dùng chung khác.
 
 ### 2.4 Bộ CSS Nền Khởi tạo (Tùy biến biến màu & `--page-width` theo PDF gốc)
 ```css
@@ -123,6 +123,10 @@ p { margin: 0 0 0.85em; }
 .cols-3 { columns: 3; }
 .col-rule { column-rule: 1px solid var(--doc-border); }
 .span-all { column-span: all; }
+
+/* Lưới 2 cột cố định — CHỈ cho dải có hình/bảng nằm gọn trong một cột (Mục 3.1) */
+.col-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: start; }
+.col-grid > * { min-width: 0; }
 
 /* Hình ảnh & Chú thích */
 img, svg { max-width: 100%; height: auto; object-fit: contain; display: block; margin: 0 auto; border-radius: 4px; }
@@ -209,9 +213,12 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 
 ## 3. Quy tắc Dàn Trang Theo Cấu Trúc Gốc
 
-1. **Văn bản Đa cột Liên tục vs. Hai luồng Độc lập:**
-   - **Văn bản liên tục chảy từ đáy cột 1 lên đỉnh cột 2 (bài báo 2–3 cột, tạp chí):** **BẮT BUỘC** bọc chung vào 1 khối **CSS Multi-Columns** (`.multi-column-flow.cols-2` hoặc `.cols-3`, thêm `.col-rule` nếu bản gốc có đường kẻ dọc ngăn cột). Trình duyệt sẽ tự cân bằng độ cao hai cột mà không bị hụt chân cột 1! Dùng `.span-all` nếu có tiêu đề hoặc hình lớn vắt ngang 2 cột; gắn `break-inside: avoid` cho hình/bảng/callout bên trong để không bị cắt làm đôi.
-   - **Hai khối nội dung độc lập đặt cạnh nhau (sidebar + thân bài, 2 card so sánh, 2 cột metadata, bố cục trang bìa/brochure):** Dùng **`CSS Grid` / `Flexbox`** (`display: grid; grid-template-columns: ...; gap: ...; align-items: start;`). Thêm `min-width: 0;` cho item bên trong Grid để bảng/ảnh không phá rộng cột.
+1. **Chia cột: Cột liên tục hay Lưới — xét xem trong cột có hình/bảng hay không:**
+   - **Tách dải trước:** Hình, bảng hoặc tiêu đề **vắt ngang toàn bộ bề rộng các cột** nằm ngoài khối cột (hoặc dùng `.span-all` bên trong cột liên tục). Một trang có thể gồm nhiều dải chồng lên nhau (vd dải trên chữ 2 cột có hình trong cột, giữa là hình vắt ngang, dải dưới chỉ có chữ) — **áp hai luật dưới đây riêng cho từng dải**, không quyết theo cả trang.
+   - **Dải chỉ có chữ (không có hình/bảng nằm gọn trong một cột) → BẮT BUỘC cột liên tục:** Viết toàn bộ nội dung dải theo đúng thứ tự đọc vào **1 khối** `.multi-column-flow.cols-2` (hoặc `.cols-3`; thêm `.col-rule` nếu bản gốc có đường kẻ dọc ngăn cột) để trình duyệt tự ngắt cột và cân bằng chiều cao. **Không** giữ chỗ ngắt cột của bản gốc — chữ tiếng Việt dài hơn nên chỗ ngắt luôn dịch đi; tiêu đề mục trôi nhẹ lên/xuống so với bản gốc là chấp nhận được. **TUYỆT ĐỐI KHÔNG** dùng lưới cho dải chỉ có chữ: lưới không tự cân, một cột sẽ dài hẳn ra còn cột kia bỏ trống. Gắn `break-inside: avoid` cho callout/khối trích bên trong để không bị cắt làm đôi.
+   - **Dải có hình hoặc bảng (có chú thích) nằm gọn trong một cột → lưới `.col-grid`:** Hình và bảng là **mốc cố định**, phải đứng đúng cột và đúng thứ tự trên–dưới như bản gốc (cột liên tục sẽ làm hình trôi theo chữ). Mỗi ô của lưới chứa đúng nội dung cột tương ứng của bản gốc. Nếu một đoạn văn vắt từ đáy cột trái sang đầu cột phải, **cắt đoạn văn đúng chỗ bản gốc cắt**: nửa đầu ở cuối ô trái, nửa sau là một `<p>` không thụt đầu dòng (`text-indent: 0`) ở đầu ô phải — **không** dời chỗ ngắt về đầu câu, đầu đoạn hay đầu mục để khỏi phải cắt. Hai cột lệch nhau phía dưới do tiếng Việt dài hơn là chấp nhận được.
+   - Biểu tượng, logo, thẻ số chương bên lề và hình nhỏ không có chú thích **không** tính là hình khi áp hai luật trên.
+   - **Khối độc lập đặt cạnh nhau (sidebar + thân bài, 2 card so sánh, 2 cột metadata, bố cục trang bìa/brochure, cột lệch tỷ lệ như 1/3–2/3):** Dùng **`CSS Grid` / `Flexbox`** viết riêng cho trang bằng `#pdf-page-N ...` hoặc `style="..."` (`display: grid; grid-template-columns: ...; gap: ...; align-items: start;`). Thêm `min-width: 0;` cho item bên trong Grid để bảng/ảnh không phá rộng cột.
    - **TUYỆT ĐỐI KHÔNG** dùng `<table>` để giả lập chia cột dàn trang.
 2. **Câu văn nối từ trang nọ sang trang kia (`<!-- cont -->`):**
    - Cặp dấu `<!-- cont -->` (cuối Trang `N` và đầu Trang `N+1`) đánh dấu một câu bị ngắt qua ranh giới giữa Trang `N` và Trang `N+1` trong bản gốc (không chèn tag này vào HTML đầu ra).
@@ -265,7 +272,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
   - **TUYỆT ĐỐI KHÔNG** chèn thanh công cụ đọc, lightbox JS, nút chuyển Dark/Light hay bất kỳ `<script>` tự viết nào (chỉ duy nhất thẻ `<script id="MathJax-script" ...>` nếu bài có LaTeX). Không dùng `<iframe>`, `<form>`, `onclick`, `onload`.
 - **Rà lại `work/draft.html` trước khi chạy `python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'`:**
   1. Đã hoàn chỉnh cấu trúc `<!DOCTYPE html><html><head>...</head><body>...</body></html>`, dùng font `'Inter'` (cỡ thân bài `18px`), mỗi trang nằm gọn trong `<section id="pdf-page-N" class="pdf-page">` có chiều cao `auto` (không bị `overflow: hidden` cắt chữ), và `--page-width` / `--page-pad-x` khớp đúng bố cục chủ đạo theo Mục 2.2 (`760px–780px` cho 1 cột chuẩn, không kéo `>= 840px` vì vài bảng ngắn; `920px–1000px` cho 2–3 cột / slide ngang)?
-  2. Số cột của **từng trang** khớp ảnh trang gốc: luồng chữ 2–3 cột liên tục dùng `.multi-column-flow` (không chặt đôi khiến cột 1 hụt chân); trang hoặc vùng 1 cột, cùng bảng/hình vắt ngang toàn trang, nằm ngoài khối cột (hoặc dùng `.span-all`), không bị nhốt vào một cột? Không dùng `<table>` để chia cột trang?
+  2. Số cột của **từng trang** khớp ảnh trang gốc và mỗi dải chọn đúng cách chia theo Mục 3.1: dải **chỉ có chữ** dùng `.multi-column-flow` (không dùng lưới); dải có **hình/bảng nằm gọn trong một cột** dùng `.col-grid`, đoạn văn vắt cột được cắt đúng chỗ bản gốc cắt (không dời về đầu câu/đầu mục); vùng 1 cột cùng hình/bảng/tiêu đề vắt ngang nằm ngoài khối cột (hoặc dùng `.span-all`), không bị nhốt vào một cột? Không dùng `<table>` để chia cột trang?
   3. Đã chuyển **đủ 100%** nội dung từ `work/translated.md` (không sót câu/trang, nối mượt những câu vắt trang (`<!-- cont -->`), chú thích chân trang đặt đúng trang, không lọt tạp âm scan) và **không còn sót bất kỳ thẻ mở hay thẻ đóng trung gian thô nào** (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `[TBL-IMG:]`, `<!-- p:... -->`, `<!-- cont -->`...)? Auto-QA trong `scripts/pack_html.py` sẽ từ chối bản còn sót các tag này.
   4. Mọi minh họa trong PDF gốc đều có mặt đúng vùng `box` và **đúng thứ tự trên–dưới trong từng cột như bản gốc** (đối chiếu nhãn/số in trên hình nếu có, không xếp theo tên tệp) (ảnh Nhóm B dùng `src="assets/..."` + toàn văn `<figcaption>` + dòng nhãn `fig-labels` in nghiêng nếu hình có nhãn chữ cần dịch, không có chữ nào đè lên ảnh, ảnh ô bảng nằm đúng `<td>`, sơ đồ Nhóm A dựng đẹp bằng HTML/CSS, link DOI/URL trong `References` bấm được)?
   5. Đã chừa khoảng trắng quanh `<` / `>` trong LaTeX (`\( x < y \)`) và không bọc LaTeX trong `<code>`/`<pre>`?

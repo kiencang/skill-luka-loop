@@ -817,6 +817,78 @@ class _QADOMScanner(HTMLParser):
         super().close()
 
 
+_COL_GRID_CLASS = "col-grid"
+# Elements that make a .col-grid band legitimate: a figure or table pinned inside one column (si_layout §3.1).
+_COL_GRID_ANCHOR_TAGS = frozenset({"img", "svg", "table", "figure", "picture", "canvas", "video"})
+_HTML_VOID_TAGS = frozenset(
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+)
+
+
+class _ColumnGridScanner(HTMLParser):
+    """Find `.col-grid` blocks whose cells hold no figure or table (text-only bands must use .multi-column-flow).
+
+    Elements are matched by name on their end tag, so implicitly closed <p>/<li> inside a column do not
+    shift the nesting the way a plain depth counter would.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._stack: list[tuple[str, dict[str, object] | None]] = []
+        self._section = ""
+        self._grids: list[dict[str, object]] = []
+        self.text_only_grids: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr = {k: (v or "") for k, v in attrs}
+        if tag == "section" and attr.get("id", "").startswith("pdf-page-"):
+            self._section = attr["id"]
+        if tag in _COL_GRID_ANCHOR_TAGS:
+            for grid in self._grids:
+                grid["anchored"] = True
+        if tag in _HTML_VOID_TAGS:
+            return
+        frame = None
+        if _COL_GRID_CLASS in attr.get("class", "").split():
+            frame = {"section": self._section or "(no pdf-page section)", "anchored": False}
+            self._grids.append(frame)
+        self._stack.append((tag, frame))
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag not in _HTML_VOID_TAGS and self._stack and self._stack[-1][0] == tag:
+            self._close_to(len(self._stack) - 1)
+
+    def handle_endtag(self, tag: str) -> None:
+        for i in range(len(self._stack) - 1, -1, -1):
+            if self._stack[i][0] == tag:
+                self._close_to(i)
+                return
+
+    def _close_to(self, index: int) -> None:
+        for _tag, frame in self._stack[index:]:
+            if frame is not None:
+                self._finish(frame)
+        del self._stack[index:]
+
+    def _finish(self, frame: dict[str, object]) -> None:
+        self._grids.remove(frame)
+        if not frame["anchored"]:
+            self.text_only_grids.append(str(frame["section"]))
+
+    def close(self) -> None:
+        super().close()
+        self._close_to(0)
+
+
+def find_text_only_column_grids(html_text: str) -> list[str]:
+    """Return the pdf-page section id of every `.col-grid` block without a figure or table, in document order."""
+    scanner = _ColumnGridScanner()
+    scanner.feed(html_text)
+    scanner.close()
+    return scanner.text_only_grids
+
+
 def run_html_qa_check(
     html_text: str,
     skip_table_wrapper_check: bool = False,
@@ -825,11 +897,13 @@ def run_html_qa_check(
     shell_path: Path | None = None,
     allow_external_images: bool = False,
     require_mathjax_guard: bool = False,
+    check_column_grids: bool = False,
 ) -> _QADOMScanner:
     """Validate structure, security policy, Base64 images, alt tags, .table-wrapper nesting, MathJax, and anchors.
 
     The fixed MathJax link guard script is always allowed; `require_mathjax_guard` (set by the packager, which
-    injects it) also demands that it precedes every MathJax <script>.
+    injects it) also demands that it precedes every MathJax <script>. `check_column_grids` (layout mode)
+    rejects `.col-grid` blocks that hold no figure or table.
     """
     if allowed_inline_scripts is None:
         allowed_scripts = (
@@ -938,6 +1012,17 @@ def run_html_qa_check(
             broken_anchors.append(f"#{anchor}")
     if broken_anchors:
         issues.append(f"Broken internal anchor(s): {', '.join(broken_anchors)}")
+
+    if check_column_grids:
+        text_only = find_text_only_column_grids(html_text)
+        if text_only:
+            pages = list(dict.fromkeys(text_only))
+            issues.append(
+                f"Found {len(text_only)} text-only .col-grid block(s) with no figure or table in any column "
+                "(a text-only band must be one .multi-column-flow block so the browser balances the columns; "
+                ".col-grid is only for bands with a figure/table inside one column): "
+                f"{_format_sample_items(pages, limit=40)}"
+            )
 
     if issues:
         raise ValueError("HTML Auto-QA FAILED:\n - " + "\n - ".join(issues))

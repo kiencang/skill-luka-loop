@@ -1592,6 +1592,44 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, r"Leftover intermediate translation marker.*" + expected_rx):
                     qa.run_html_qa_check(_doc(body), skip_table_wrapper_check=True)
 
+    def test_qa_rejects_text_only_col_grid_in_layout_mode(self) -> None:
+        from io import StringIO
+        from contextlib import redirect_stdout
+
+        def _doc(body: str) -> str:
+            return f"<!DOCTYPE html><html><head><title>G</title></head><body>{body}</body></html>"
+
+        img = '<img src="data:image/png;base64,iVBORw0KGgo=" alt="x">'
+        ok_bodies = [
+            # figure in one column; <p> left unclosed must not hide it
+            f'<section id="pdf-page-1"><div class="col-grid"><div><p>A<p>B</div><div>{img}<p>C</div></div></section>',
+            '<section id="pdf-page-2"><div class="col-grid"><div><table><tr><td>T</td></tr></table></div>'
+            "<div><p>D</p></div></div></section>",
+            '<section id="pdf-page-3"><div class="col-grid"><div><figure class="diagram"><div>Sơ đồ</div>'
+            "</figure></div><div><p>E</p></div></div></section>",
+            # text-only bands written as flow, and a page-scoped independent grid without the shared class
+            '<section id="pdf-page-4"><div class="multi-column-flow cols-2"><p>F</p><p>G</p></div>'
+            '<div style="display:grid;grid-template-columns:1fr 2fr"><aside>H</aside><p>I</p></div></section>',
+            # the class name only mentioned in CSS or a comment
+            "<style>.col-grid{display:grid}</style><!-- <div class=\"col-grid\"></div> --><p>J</p>",
+        ]
+        for body in ok_bodies:
+            with self.subTest(ok=body):
+                with redirect_stdout(StringIO()):
+                    qa.run_html_qa_check(_doc(body), skip_table_wrapper_check=True, check_column_grids=True)
+
+        bad = (
+            f'<section id="pdf-page-5"><div class="col-grid"><div>{img}</div><div><p>K</p></div></div>'
+            '<div class="col-grid band"><div><p>L<p>M</div><div><p>N</p></div></div></section>'
+            '<section id="pdf-page-7"><div class="x col-grid"><div><h3>O</h3></div><div><ul><li>P<li>Q</ul></div>'
+            "</div></section>"
+        )
+        with self.assertRaisesRegex(ValueError, r"Found 2 text-only \.col-grid block.*pdf-page-5, pdf-page-7"):
+            qa.run_html_qa_check(_doc(bad), skip_table_wrapper_check=True, check_column_grids=True)
+        # off by default (reader mode and standalone PDF export do not apply the layout rule)
+        with redirect_stdout(StringIO()):
+            qa.run_html_qa_check(_doc(bad), skip_table_wrapper_check=True)
+
     def test_qa_security_whitelist_and_injection_blocks(self) -> None:
         from io import StringIO
         from contextlib import redirect_stdout
