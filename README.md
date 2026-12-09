@@ -59,6 +59,11 @@ Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một 
 
 Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy yêu cầu: `Chia cuốn sách này ra các chương`.
 
+<p align="center">
+  <img src="images/05.png" alt="Cuốn Algorithms của Giáo sư Jeff Erickson">
+   <br><em>Ví dụ chia cuốn Algorithms của Giáo sư Jeff Erickson thành các chương.</em>
+</p>
+
 **Lời khuyên**: Với sách dài, bạn rất nên chia sách thành từng chương trước khi dịch. Mỗi phần khoảng 50 trang trở xuống sẽ giúp AI Agent dịch và giữ bố cục tốt hơn, vì với tài liệu quá dài, Agent dễ mất tập trung và bỏ sót chi tiết.
 
 Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là 45MB. 
