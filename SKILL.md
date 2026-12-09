@@ -20,7 +20,7 @@ Phiên bản Luka-Loop cho máy chủ Linux: dùng chung bộ tách hình (figur
 
 ## Bước 0: Nạp tài nguyên, gắn `scripts/` & Kiểm tra bộ xử lý PDF (PDF engine) (một lần mỗi phiên)
 
-1. **Nạp đủ tệp `scripts/` trong 1 lượt:** Nếu `skills/user/skill-luka-loop/scripts/` chưa tồn tại hoặc chưa đủ tệp trên đĩa, gọi **`get_skill_resources`** trong **đúng 1 lượt** với **toàn bộ các tệp `scripts/...` có trong `file_names`** của skill — kèm `si_translation.md` (nếu chạy Luồng B) hoặc `si_split.md` (nếu chạy Luồng A) để tiết kiệm lượt. *(Chưa nạp `si_layout.md` ở bước này — giữ nguyên cơ chế nạp theo pha.)*
+1. **Nạp đủ tệp `scripts/` trong 1 lượt:** Nếu `skills/user/skill-luka-loop/scripts/` chưa tồn tại hoặc chưa đủ tệp trên đĩa, gọi **`get_skill_resources`** trong **đúng 1 lượt** (turn) với **toàn bộ các tệp `scripts/...` có trong `file_names`** của skill — kèm `si_translation.md` (nếu chạy Luồng B) hoặc `si_split.md` (nếu chạy Luồng A) để tiết kiệm lượt. *(Chưa nạp `si_layout.md` ở bước này — giữ nguyên cơ chế nạp theo pha.)*
 2. **Gắn liên kết `scripts` & kiểm tra bộ xử lý PDF:** Có thể chạy gộp lệnh dưới đây cùng lệnh Bước 1 (Luồng B) hoặc A1 (Luồng A) trong cùng 1 lệnh bash để tiết kiệm thêm 1 lượt:
 
 ```bash
@@ -60,7 +60,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
    - **PDF thuần văn bản (`0` hình):** Nếu Bước 1 báo `Extracted 0 figures` (`"figures": []`, `"scanned_pages": []` và `"manual_crop_pages": []`) và kiểm tra PDF xác nhận không sót hình minh họa → bỏ qua bước xem ảnh và fallback, dịch thẳng sang `work/translated.md`.
    - **Dùng `manifest.json` trên stdout:** Nếu Bước 1 đã in khối `=== MANIFEST JSON START === ... === MANIFEST JSON END ===`, dùng ngay (không đọc lại `work/assets/manifest.json`; chỉ đọc tệp đó theo từng đoạn khi stdout báo vượt ngưỡng 16 KB). **CẢNH BÁO:** chuỗi `caption`/`context` rút gọn 20 từ (`...`) trên stdout chỉ dùng định vị — khi dịch phải lấy toàn văn từ PDF gốc.
    - **Đọc PDF:** Nếu nội dung và ảnh từng trang PDF đã có sẵn trong ngữ cảnh (môi trường tự đính kèm) — **không đọc lại tệp PDF lần 2**; chỉ đọc `<input.pdf>` khi nội dung tài liệu chưa có trong ngữ cảnh.
-     - **Không đọc trực tiếp được PDF** (công cụ đọc tệp không mở được `.pdf`, chỉ xem được ảnh): **không tự tìm công cụ render khác và không cài phần mềm khác** — render từng cụm `5–8` trang bằng `render` (cụm cuối không vượt `total_pages` ở Bước 1 — vd tài liệu 12 trang: `'1-8'` rồi `'9-12'`; vượt quá sẽ báo `out of valid range`), rồi mở xem song song các ảnh `work/pages/page_<p>.png` theo đường dẫn cụ thể:
+     - **Không đọc trực tiếp được PDF** (công cụ đọc tệp không mở được `.pdf`, chỉ xem được ảnh): **không tự tìm công cụ render khác và không cài phần mềm khác** — render từng cụm `5–8` trang bằng `render` (cụm cuối không vượt `total_pages` ở Bước 1 — vd tài liệu 12 trang: `'1-8'` rồi `'9-12'`; vượt quá sẽ báo `out of valid range`), rồi mở xem song song (parallel tool calls trong 1 lượt) các ảnh `work/pages/page_<p>.png` theo đường dẫn cụ thể:
 
        ```bash
        python3 -B scripts/extract_pdf_assets.py render --pdf '<input.pdf>' --out-dir 'work/pages' --pages '1-8'
@@ -74,7 +74,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
    - Chỉ viết **nội dung tiếng Việt đã dịch đầy đủ**, bọc từng trang bằng thẻ ngắn `<!-- p:1 --> ... <!-- /p:1 -->`.
    - Đánh dấu vị trí các thành phần bằng tag siêu gọn: mọi thẻ bọc nội dung đều **bắt buộc dùng cặp mở–đóng** (`[HEADER]...[/HEADER]`, `[FOOTER]...[/FOOTER]`, `[FIG: fig_pX_Y.png]...[/FIG]` kèm `[FIG-LABELS]...[/FIG-LABELS]` lồng bên trong nếu ảnh có nhãn chữ, `[DIAGRAM-A]...[/DIAGRAM-A]`, `[CALLOUT]...[/CALLOUT]`, `[FN]...[/FN]`), riêng `[TBL-IMG: fig_pX_Y.png]` và `<!-- cont -->` là thẻ đơn, cùng bảng Markdown. **KHÔNG viết mô tả CSS, màu sắc hay pixel vào `work/translated.md`** (Bước 3 nhìn thẳng PDF gốc + `box` `0..1`).
    - Áp dụng nghiêm ngặt quy tắc **dịch đầy đủ 100% nội dung** (mọi đoạn văn, phụ lục, bảng biểu và trọn vẹn `References` kèm DOI/URL — **không tóm tắt hay rút gọn `...`**), xử lý **câu vắt qua ranh giới hai trang** (thẻ `<!-- cont -->`) và **dịch súc tích cho các hộp/ô hẹp**.
-   - **Độ dài tài liệu & Bảng thuật ngữ lũy tiến (`work/glossary.md`):** Nếu `<= 6 trang`, ghi trọn 1 lần vào `work/translated.md` (bỏ qua `work/glossary.md`). Nếu `> 6 trang`, chia từng cụm `5–6` trang ghi nối dần vào `work/translated.md` kết hợp bảng thuật ngữ lũy tiến:
+   - **Độ dài tài liệu & Bảng thuật ngữ lũy tiến (`work/glossary.md`):** Nếu `<= 6 trang`, ghi trọn 1 lần vào `work/translated.md` (bỏ qua `work/glossary.md`). Nếu `> 6 trang`, chia từng lô (batch) `5–6` trang ghi nối dần vào `work/translated.md` kết hợp bảng thuật ngữ lũy tiến:
      - *Lô 1:* Đọc lướt nội dung Lô 1 → tạo `work/glossary.md` theo đúng tiêu chí & định dạng ở Mục 3 của [si_translation.md](./si_translation.md) → bám sát bảng đó để dịch trọn Lô 1.
      - *Từ Lô 2 trở đi:* Luôn **đọc lại `work/glossary.md`** → đọc lướt lô sắp dịch và **ghi nối dần** thuật ngữ cốt lõi/viết tắt mới (không sửa đè mục cũ) → bám sát bảng vừa cập nhật để dịch trọn lô (không mở ngoặc chú thích lại các mục đã đánh dấu `[đã chú thích lần đầu]`).
      - **Chạy liên tục đủ mọi lô tới hết tài liệu rồi chuyển thẳng sang Bước 3; KHÔNG dừng giữa chừng để hỏi xác nhận làm tiếp.**
@@ -97,7 +97,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
        ```
 
        rồi mở xem song song. Đối chiếu từng trang với ảnh vừa mở (số cột, bảng/hình vắt ngang trang, màu nền/chữ/ô bảng, đường kẻ, vị trí) rồi mới viết các `<section id="pdf-page-...">` của cụm đó.
-     - Nếu `<= 6 trang`: mở xem toàn bộ các trang rồi ghi trọn 1 lần vào `work/draft.html`. Nếu `> 6 trang`: ghi `<head>` + Global CSS trước, rồi nối dần từng cụm `3–4 trang`, mỗi cụm đều xem lại trang gốc như trên (đóng `</body></html>` ở lô cuối). **Chạy liên tục hết mọi cụm trang rồi chạy luôn Bước 4; KHÔNG dừng giữa chừng để báo tiến độ hay hỏi có làm tiếp không.**
+     - Nếu `<= 6 trang`: mở xem toàn bộ các trang rồi ghi trọn 1 lần vào `work/draft.html`. Nếu `> 6 trang`: ghi `<head>` + Global CSS trước, rồi nối dần từng cụm `3–4 trang`, mỗi cụm đều xem lại trang gốc như trên (đóng `</body></html>` ở cụm cuối). **Chạy liên tục hết mọi cụm trang rồi chạy luôn Bước 4; KHÔNG dừng giữa chừng để báo tiến độ hay hỏi có làm tiếp không.**
    - Rà soát 6 điểm ở **Mục 5** của [si_layout.md](./si_layout.md) trước khi đóng gói.
 
 ### Bước 4: Đóng gói HTML, Auto-QA & Tự Dọn `work/` (`scripts/pack_html.py`)
