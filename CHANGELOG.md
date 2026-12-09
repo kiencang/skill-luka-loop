@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.16] - 2026-12-10
+- Chỉ dẫn cho Agent rõ nghĩa hơn ở những từ tiếng Việt có nhiều nghĩa, bằng cách thêm thuật ngữ tiếng Anh trong ngoặc: "lượt" (turn), "mở xem song song" (gọi cùng lúc trong 1 lượt, không phải đặt ảnh cạnh nhau), "chú thích hình" (caption), "ô" trong sơ đồ (node), "đường nối" (connector), "dải" ngang (horizontal band) và "vắt ngang các cột" (span all columns). Quy tắc không đổi.
+- Thống nhất tên gọi nhóm trang: "lô" chỉ dùng cho nhóm trang khi dịch (5–6 trang), "cụm" cho nhóm trang khi render và dựng bố cục (3–4 trang), để Agent không nhầm hai kích thước.
+
 ## [1.0.15] - 2026-12-09
 - Sơ đồ nhiều chữ lưu trong PDF dưới dạng ảnh (lưu đồ, cây quyết định, sơ đồ bậc, chu trình, sơ đồ tổ chức) nay được dựng lại bằng HTML/CSS thay vì giữ ảnh kèm khối nhãn dịch dài: chọn giữ ảnh hay dựng lại theo nội dung hình, không theo cách hình được lưu; khối `[DIAGRAM-A]` ghi vị trí hàng–cột từng ô và liệt kê đủ mọi đường nối. Port từ Luka-Loop.
 - Luật dựng sơ đồ chung cho mọi loại: giữ lưới hàng–cột của bản gốc; mọi đường nối phải là đường vẽ thật, không thay bằng chữ mô tả; đường gấp khúc, quay lui, hợp/rẽ nhánh hoặc nối xa vẽ bằng một lớp `<svg>`; điểm đầu–điểm cuối trung thành với bản gốc và độ dài co giãn theo bố cục. Trang có sơ đồ cần thêm bề ngang được nới riêng bằng lớp `.page-wide` (960px, tối đa 1000px); mọi trang khác giữ bề rộng chung.
