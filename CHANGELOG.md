@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [Unreleased]
+- Sơ đồ nhiều chữ lưu trong PDF dưới dạng ảnh (lưu đồ, cây quyết định, sơ đồ bậc, chu trình, sơ đồ tổ chức) nay được dựng lại bằng HTML/CSS thay vì giữ ảnh kèm khối nhãn dịch dài: chọn giữ ảnh hay dựng lại theo nội dung hình, không theo cách hình được lưu; khối `[DIAGRAM-A]` ghi vị trí hàng–cột từng ô và liệt kê đủ mọi đường nối. Port từ Luka-Loop.
+- Luật dựng sơ đồ chung cho mọi loại: giữ lưới hàng–cột của bản gốc; mọi đường nối phải là đường vẽ thật, không thay bằng chữ mô tả; đường gấp khúc, quay lui, hợp/rẽ nhánh hoặc nối xa vẽ bằng một lớp `<svg>`; điểm đầu–điểm cuối trung thành với bản gốc và độ dài co giãn theo bố cục. Trang có sơ đồ cần thêm bề ngang được nới riêng bằng lớp `.page-wide` (960px, tối đa 1000px); mọi trang khác giữ bề rộng chung.
+
 ## [1.0.14] - 2026-12-09
 - Chia cột theo từng dải khi dựng bố cục: dải chỉ có chữ phải dùng một khối cột liên tục (`.multi-column-flow`) để trình duyệt tự cân hai cột, thay vì giữ chỗ ngắt cột của bản gốc khiến bản tiếng Việt dài hơn làm một cột dài hẳn ra; lớp lưới chuẩn mới `.col-grid` chỉ dành cho dải có hình hoặc bảng nằm gọn trong một cột (hình đứng yên đúng chỗ như bản gốc, đoạn văn vắt cột được cắt đúng chỗ bản gốc cắt). Port từ Luka-Loop.
 - Auto-QA trong `scripts/pack_html.py` từ chối khối `.col-grid` không có hình hay bảng nào và liệt kê các trang `pdf-page-N` cần viết lại thành cột liên tục.
