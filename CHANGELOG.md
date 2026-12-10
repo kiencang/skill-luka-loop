@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.17] - 2026-12-10
+- Chỉ cập nhật README đi kèm gói Skill, mã nguồn và chỉ dẫn cho Agent không đổi: hướng dẫn cách đọc bản dịch khi xong (ngay trong Gemini Task, hoặc tải tệp `.html` về mở bằng trình duyệt, hoặc in ra PDF); nhắc đối chiếu với bản gốc khi dịch tài liệu y khoa, pháp lý hoặc có số liệu quan trọng; ghi rõ mức chờ thêm của bộ dự phòng tách hình và mức dùng ngưỡng miễn phí của Gemini Task.
+
 ## [1.0.16] - 2026-12-10
 - Chỉ dẫn cho Agent rõ nghĩa hơn ở những từ tiếng Việt có nhiều nghĩa, bằng cách thêm thuật ngữ tiếng Anh trong ngoặc: "lượt" (turn), "mở xem song song" (gọi cùng lúc trong 1 lượt, không phải đặt ảnh cạnh nhau), "chú thích hình" (caption), "ô" trong sơ đồ (node), "đường nối" (connector), "dải" ngang (horizontal band) và "vắt ngang các cột" (span all columns). Quy tắc không đổi.
 - Thống nhất tên gọi nhóm trang: "lô" chỉ dùng cho nhóm trang khi dịch (5–6 trang), "cụm" cho nhóm trang khi render và dựng bố cục (3–4 trang), để Agent không nhầm hai kích thước.
