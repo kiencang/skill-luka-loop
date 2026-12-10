@@ -1,56 +1,21 @@
-"""Inject tools/reader_shell.html (CSS, toolbar, script) and the CSP <meta> into translated HTML."""
+"""Inject the CSP <meta> into translated HTML, plus HTML-aware substitution helpers.
+
+The module name comes from Luka-Loop, where it also injects a reader-shell template; this Linux
+HTML-only port packages in layout mode only, so that part is not here.
+"""
 
 from __future__ import annotations
 
 import base64
 import hashlib
-import os
 import re
-from pathlib import Path
 from typing import Callable
-
-from path_guards import (
-    assert_local_no_unc_path,
-    get_tools_dir,
-    is_reparse_point,
-)
 
 _HTML_IGNORED_SEGMENTS_RX = re.compile(
     r"(?is)<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<textarea\b[^>]*>.*?</textarea>"
 )
-_SCRIPT_BODY_RX = re.compile(r"(?is)<script\b[^>]*>(.*?)</script>")
 _CSP_META_TAG_RX = re.compile(r"""(?is)<meta\b[^>]*\bdata-luka-csp\s*=\s*["']1["'][^>]*>\s*""")
 _CSP_SAFE_SOURCE_RX = re.compile(r"^https://[A-Za-z0-9.-]+/[A-Za-z0-9_.@/-]+$")
-
-
-def _get_shell_section(template: str, tag_name: str) -> str:
-    m = re.search(rf"(?is)<!--\s*{re.escape(tag_name)}_START\s*-->(.*?)<!--\s*{re.escape(tag_name)}_END\s*-->", template)
-    if not m:
-        raise ValueError(f"Reader shell template missing section: {tag_name}")
-    return m.group(1).strip()
-
-
-def _resolve_safe_shell_path(shell_path: Path | None = None, *, required: bool = True) -> Path | None:
-    """Resolve tools/reader_shell.html while refusing symlinks/junctions."""
-    resolved_shell = shell_path if shell_path is not None else (get_tools_dir() / "reader_shell.html")
-    assert_local_no_unc_path(resolved_shell, "ReaderShellPath")
-    if os.path.lexists(resolved_shell.parent) and is_reparse_point(resolved_shell.parent):
-        raise ValueError(f"Refusing to read reader shell through symlink/junction: {resolved_shell.parent}")
-    if os.path.lexists(resolved_shell) and is_reparse_point(resolved_shell):
-        raise ValueError(f"Refusing to read symlink/junction reader shell: {resolved_shell}")
-    if not resolved_shell.is_file():
-        if required or shell_path is not None:
-            raise FileNotFoundError(f"Reader shell template not found: {resolved_shell}")
-        return None
-    return resolved_shell
-
-
-def _strip_html_comments(html_text: str) -> str:
-    """Remove HTML comments while leaving <script>, <style>, and <textarea> contents intact."""
-    return _HTML_IGNORED_SEGMENTS_RX.sub(
-        lambda m: "" if m.group(0).startswith("<!--") else m.group(0),
-        html_text,
-    )
 
 
 def sub_outside_ignored(
@@ -81,76 +46,8 @@ def sub_outside_ignored(
     return "".join(parts), total_subs
 
 
-def inject_reader_shell(html_text: str, shell_path: Path | None = None) -> tuple[str, list[str]]:
-    """Idempotently inject reader CSS, toolbar, and script from tools/reader_shell.html."""
-    resolved_shell = _resolve_safe_shell_path(shell_path, required=True)
-    assert resolved_shell is not None
-    dom_check = _HTML_IGNORED_SEGMENTS_RX.sub("", html_text)
-    if (
-        not re.search(r"(?i)</head>", dom_check)
-        or not re.search(r"(?i)<body\b[^>]*>", dom_check)
-        or not re.search(r"(?i)</body>", dom_check)
-    ):
-        raise ValueError("HTML must contain <head>...</head> and <body>...</body> for reader shell injection.")
-
-    tpl = resolved_shell.read_text(encoding="utf-8-sig")
-    shell_css = _get_shell_section(tpl, "SHELL_CSS")
-    shell_toolbar = _get_shell_section(tpl, "SHELL_TOOLBAR")
-    shell_script = _get_shell_section(tpl, "SHELL_SCRIPT")
-
-    injected: list[str] = []
-    out = html_text
-    no_comments = _strip_html_comments(out)
-
-    has_css = bool(
-        re.search(r'(?i)data-reader-shell\s*=\s*"1"', no_comments)
-        or (re.search(r"(?i)\.reader-toolbar\b", no_comments) and re.search(r"(?i)\.img-lightbox\b", no_comments))
-    )
-    if not has_css:
-        out, _ = sub_outside_ignored(out, re.compile(r"(?i)</head>"), lambda m: f"{shell_css}\n{m.group(0)}", count=1)
-        injected.append("CSS")
-
-    has_toolbar = bool(
-        re.search(r'(?i)data-reader-shell\s*=\s*"toolbar"', no_comments)
-        or re.search(r'(?i)class\s*=\s*"[^"]*\b(?:rsfv-toolbar|reader-toolbar)\b', no_comments)
-    )
-    if not has_toolbar:
-        out, _ = sub_outside_ignored(
-            out,
-            re.compile(r"(?i)<body\b[^>]*>"),
-            lambda m: f"{m.group(0)}\n{shell_toolbar}",
-            count=1,
-        )
-        injected.append("Toolbar")
-
-    has_script = bool(
-        re.search(r'(?i)data-reader-shell\s*=\s*"script"', no_comments)
-        or re.search(r'(?i)\bid\s*=\s*"(?:rsfv-img-lightbox|img-lightbox)"', no_comments)
-    )
-    if not has_script:
-        out, _ = sub_outside_ignored(out, re.compile(r"(?i)</body>"), lambda m: f"{shell_script}\n{m.group(0)}", count=1)
-        injected.append("Script")
-
-    return out, injected
-
-
 def normalize_script_body(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
-
-
-def extract_trusted_shell_scripts(shell_path: Path | None = None) -> frozenset[str]:
-    """Return normalized exact inline JS bodies allowed from the trusted reader_shell.html template."""
-    resolved_shell = _resolve_safe_shell_path(shell_path, required=False)
-    if resolved_shell is None:
-        return frozenset()
-    tpl = resolved_shell.read_text(encoding="utf-8-sig")
-    shell_script_section = _get_shell_section(tpl, "SHELL_SCRIPT")
-    bodies = {
-        normalize_script_body(m.group(1))
-        for m in _SCRIPT_BODY_RX.finditer(shell_script_section)
-        if m.group(1).strip()
-    }
-    return frozenset(bodies)
 
 
 def mathjax_csp_sources(mathjax_srcs: list[str]) -> list[str]:

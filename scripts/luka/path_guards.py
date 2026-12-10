@@ -131,11 +131,6 @@ def get_repo_root() -> Path:
     return Path(os.path.abspath(os.getcwd()))
 
 
-def get_tools_dir() -> Path:
-    """Resolve the folder containing reader_shell.html (skill-luka-loop port: next to this file)."""
-    return Path(__file__).resolve().parent
-
-
 def _norm_abs_str(raw_path: str | Path) -> str:
     """Normalize local path string without dereferencing symlinks or junctions."""
     return os.path.abspath(str(raw_path)).rstrip("\\/")

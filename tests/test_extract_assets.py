@@ -31,10 +31,6 @@ import packager as pkg  # noqa: E402
 import path_guards as pg  # noqa: E402
 import reader_shell as shell  # noqa: E402
 
-# skill-luka-loop ships only the PreserveLayout (no reader shell) mode, so scripts/luka has no
-# reader_shell.html. The shared reader-shell code paths are still tested against Luka-Loop's template.
-shell.get_tools_dir = lambda: REPO_ROOT / "tests" / "fixtures"
-
 
 class TestExtractAssetsTextAndClassification(unittest.TestCase):
     def test_clean_text_normalizes_whitespace_and_ligatures(self) -> None:
@@ -1101,11 +1097,10 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
             "</body></html>",
             encoding="utf-8",
         )
-        res_pkg, _ = pkg.embed_images_and_package(
+        res_pkg = pkg.embed_images_and_package(
             html_path=pkg_html,
             optimize_image_bytes_fn=iops._optimize_image_bytes,
             out_html_path=str(pkg_out),
-            preserve_layout=True,
             quality=85,
             max_width=200,
         )
@@ -1320,11 +1315,10 @@ class TestPathGuardsModule(unittest.TestCase):
         draft = self.tmp_dir / "draft.html"
         draft.write_text("<!DOCTYPE html><html><head><title>S</title></head><body><p>OK</p></body></html>", encoding="utf-8")
         out_dir = self.tmp_dir / "out"
-        res_html, _ = pkg.embed_images_and_package(
+        res_html = pkg.embed_images_and_package(
             html_path=draft,
             optimize_image_bytes_fn=iops._optimize_image_bytes,
             out_html_path=str(out_dir / "CON.html"),
-            preserve_layout=True,
         )
         self.assertEqual(res_html.name, "doc_CON.html")
         self.assertTrue(res_html.is_file())
@@ -1352,15 +1346,13 @@ class TestPathGuardsModule(unittest.TestCase):
                         html_path=draft,
                         optimize_image_bytes_fn=iops._optimize_image_bytes,
                         out_html_path=str(bad_html_out),
-                        preserve_layout=True,
                     )
 
         # Case-insensitive .HTML is accepted
-        upper_html, _ = pkg.embed_images_and_package(
+        upper_html = pkg.embed_images_and_package(
             html_path=draft,
             optimize_image_bytes_fn=iops._optimize_image_bytes,
             out_html_path=str(out_dir / "UPPER_NAME.HTML"),
-            preserve_layout=True,
         )
         self.assertEqual(upper_html.name, "UPPER_NAME.HTML")
 
@@ -1372,7 +1364,6 @@ class TestPathGuardsModule(unittest.TestCase):
                 html_path=non_html_draft,
                 optimize_image_bytes_fn=iops._optimize_image_bytes,
                 out_html_path="",
-                preserve_layout=True,
             )
 
 
@@ -1442,7 +1433,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         os.chdir(self.tmp_dir)
         try:
             with redirect_stdout(buf):
-                res_html, res_pdf = pkg.embed_images_and_package(
+                res_html = pkg.embed_images_and_package(
                     html_path=draft,
                     optimize_image_bytes_fn=iops._optimize_image_bytes,
                     out_html_path=str(existing),
@@ -1452,14 +1443,12 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             os.chdir(prev_cwd)
         log = buf.getvalue()
         self.assertEqual(res_html.name, "paper_vi_2.html")
-        self.assertIsNone(res_pdf)
         self.assertFalse(work_dir.exists())
         self.assertIn("Output collision avoided; auto-numbered ->", log)
-        self.assertIn("Injected reader shell -> CSS, Toolbar, Script", log)
-        self.assertIn("[QA PASS] Base64 images: 1 | Tables wrapped: 1/1", log)
+        self.assertIn("[QA PASS] Base64 images: 1 | Tables: 1 (wrapper optional)", log)
         packaged = res_html.read_text(encoding="utf-8")
         self.assertIn("data:image/", packaged)
-        self.assertIn('data-reader-shell="toolbar"', packaged)
+        self.assertNotIn("data-reader-shell", packaged)
 
     def test_qa_dom_nesting_comments_and_shell_isolation(self) -> None:
         # 1. Valid document with commented-out invalid fragments, nested <code>, <textarea>, and nested <table>
@@ -1487,7 +1476,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             qa.run_html_qa_check(valid_html)
         self.assertIn("Tables wrapped: 2/2", pass_buf.getvalue())
 
-        # 2. Reader shell injection and <img> embedding skip HTML comments
+        # 2. <img> embedding skips HTML comments
         work_dir = self.tmp_dir / "work_comments"
         assets_dir = work_dir / "assets"
         assets_dir.mkdir(parents=True)
@@ -1505,7 +1494,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             encoding="utf-8",
         )
         with redirect_stdout(StringIO()):
-            res_path, _ = pkg.embed_images_and_package(
+            res_path = pkg.embed_images_and_package(
                 html_path=draft,
                 optimize_image_bytes_fn=iops._optimize_image_bytes,
                 out_html_path=str(out_html),
@@ -1513,7 +1502,6 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         packaged = res_path.read_text(encoding="utf-8")
         self.assertIn('<!-- </head><body><img src="assets/real.png"></body> -->', packaged)
         self.assertEqual(packaged.count("data:image/png;base64,"), 1)
-        self.assertGreater(packaged.index('data-reader-shell="toolbar"'), packaged.index("</head>"))
 
         # 3. Failing DOM/comment trap cases must be caught
         fail_cases = [
@@ -1635,7 +1623,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         from contextlib import redirect_stdout
 
         # 1. Legitimate HTML with MathJax CDN, Google Fonts @import & <link>, SVG url(#id),
-        #    external DOI <a href>, escaped <code>, <textarea>, comments, and injected reader_shell passes
+        #    external DOI <a href>, escaped <code>, <textarea>, and comments passes
         safe_html = (
             "<!DOCTYPE html><html lang='vi'><head><meta charset='UTF-8'>"
             "<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>"
@@ -1656,19 +1644,16 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
             '<!-- <script>evil()</script><iframe src="x"></iframe><img src="https://evil.example/p.png"> -->'
             "</body></html>"
         )
-        with_shell, _ = shell.inject_reader_shell(safe_html)
         with redirect_stdout(StringIO()):
-            qa.run_html_qa_check(with_shell, skip_table_wrapper_check=False)
+            qa.run_html_qa_check(safe_html, skip_table_wrapper_check=False)
 
-        # PreserveLayout mode allows cdnjs MathJax v3 CDN without reader_shell, but forbids reader_shell inline script
+        # The pinned MathJax is also allowed from cdnjs
         safe_pl = safe_html.replace(
             "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js",
             "https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js",
         )
         with redirect_stdout(StringIO()):
             qa.run_html_qa_check(safe_pl, skip_table_wrapper_check=True)
-        with self.assertRaisesRegex(ValueError, r"Disallowed <script> tag\(s\)"):
-            qa.run_html_qa_check(with_shell, skip_table_wrapper_check=True)
 
         # 2. Security attack payloads must ALL be blocked
         sample_b64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -2334,28 +2319,18 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected_rx):
                     qa.run_html_qa_check(bad_html, skip_table_wrapper_check=True)
 
-        # 4. Dynamic CSP injection: sha256 script hash in normal mode, script-src 'none' in PreserveLayout without MathJax
+        # 4. Dynamic CSP injection: script-src 'none' when the page has no MathJax (and so no inline script)
         clean_draft = self.tmp_dir / "csp_draft.html"
         clean_draft.write_text("<!DOCTYPE html><html><head><title>T</title></head><body><p>Hello</p></body></html>", encoding="utf-8")
-        norm_out, _ = pkg.embed_images_and_package(
-            html_path=clean_draft,
-            optimize_image_bytes_fn=iops._optimize_image_bytes,
-            out_html_path=str(self.tmp_dir / "norm_csp.html"),
-            preserve_layout=False,
-        )
-        norm_txt = norm_out.read_text(encoding="utf-8")
-        self.assertIn('http-equiv="Content-Security-Policy" data-luka-csp="1"', norm_txt)
-        self.assertIn("script-src 'sha256-", norm_txt)
-        self.assertIn("object-src 'none'", norm_txt)
-
-        layout_out, _ = pkg.embed_images_and_package(
+        layout_out = pkg.embed_images_and_package(
             html_path=clean_draft,
             optimize_image_bytes_fn=iops._optimize_image_bytes,
             out_html_path=str(self.tmp_dir / "layout_csp.html"),
-            preserve_layout=True,
         )
         layout_txt = layout_out.read_text(encoding="utf-8")
+        self.assertIn('http-equiv="Content-Security-Policy" data-luka-csp="1"', layout_txt)
         self.assertIn("script-src 'none';", layout_txt)
+        self.assertIn("object-src 'none'", layout_txt)
         # Re-packaging stays idempotent (single CSP meta tag)
         self.assertEqual(layout_txt.count('data-luka-csp="1"'), 1)
 
@@ -2408,7 +2383,7 @@ class TestMathJaxLinkGuard(unittest.TestCase):
 
     def test_qa_allows_guard_and_requires_it_before_mathjax(self) -> None:
         guarded, _ = mjg.inject_mathjax_link_guard(self._page(self.MJ))
-        for skip in (False, True):  # reader-shell mode and PreserveLayout
+        for skip in (False, True):  # table wrappers required / optional
             scanner = qa.run_html_qa_check(
                 guarded, skip_table_wrapper_check=skip, allowed_inline_scripts=frozenset(), require_mathjax_guard=True
             )
@@ -2418,39 +2393,34 @@ class TestMathJaxLinkGuard(unittest.TestCase):
         guard_after = self._page(self.MJ + mjg.MATHJAX_LINK_GUARD_TAG)
         with self.assertRaisesRegex(ValueError, "not preceded by the Luka-Loop MathJax link guard"):
             qa.run_html_qa_check(guard_after, skip_table_wrapper_check=True, require_mathjax_guard=True)
-        # Without the requirement (standalone HtmlToPdf of an older output) a guard-less page still passes.
+        # Without the requirement (QA called on its own) a guard-less page still passes.
         qa.run_html_qa_check(self._page(self.MJ), skip_table_wrapper_check=True)
         # A tampered guard is just another inline script.
         tampered = guarded.replace("mailto:|#", "mailto:|search-ms:|#")
         with self.assertRaisesRegex(ValueError, r"Disallowed <script> tag\(s\)"):
             qa.run_html_qa_check(tampered, skip_table_wrapper_check=True, require_mathjax_guard=True)
 
-    def test_packager_injects_guard_with_csp_hash_in_both_modes(self) -> None:
+    def test_packager_injects_guard_with_csp_hash(self) -> None:
         draft = self.tmp_dir / "draft.html"
         draft.write_text(self._page(self.MJ), encoding="utf-8")
-        for mode, preserve in (("shell", False), ("layout", True)):
-            with self.subTest(mode=mode):
-                out, _ = pkg.embed_images_and_package(
-                    html_path=draft,
-                    optimize_image_bytes_fn=iops._optimize_image_bytes,
-                    out_html_path=str(self.tmp_dir / f"{mode}.html"),
-                    preserve_layout=preserve,
-                )
-                txt = out.read_text(encoding="utf-8")
-                self.assertEqual(txt.count(mjg.MATHJAX_LINK_GUARD_TAG), 1)
-                self.assertLess(txt.index(mjg.MATHJAX_LINK_GUARD_TAG), txt.index("tex-mml-chtml.js"))
-                digest = base64.b64encode(hashlib.sha256(mjg.MATHJAX_LINK_GUARD_BODY.encode("utf-8")).digest()).decode()
-                self.assertIn(f"'sha256-{digest}'", txt)
-                if preserve:
-                    self.assertNotIn("data-reader-shell", txt)
-                # Re-packaging an output keeps a single guard.
-                again, _ = pkg.embed_images_and_package(
-                    html_path=out,
-                    optimize_image_bytes_fn=iops._optimize_image_bytes,
-                    out_html_path=str(self.tmp_dir / f"{mode}_again.html"),
-                    preserve_layout=preserve,
-                )
-                self.assertEqual(again.read_text(encoding="utf-8").count(mjg.MATHJAX_LINK_GUARD_TAG), 1)
+        out = pkg.embed_images_and_package(
+            html_path=draft,
+            optimize_image_bytes_fn=iops._optimize_image_bytes,
+            out_html_path=str(self.tmp_dir / "layout.html"),
+        )
+        txt = out.read_text(encoding="utf-8")
+        self.assertEqual(txt.count(mjg.MATHJAX_LINK_GUARD_TAG), 1)
+        self.assertLess(txt.index(mjg.MATHJAX_LINK_GUARD_TAG), txt.index("tex-mml-chtml.js"))
+        digest = base64.b64encode(hashlib.sha256(mjg.MATHJAX_LINK_GUARD_BODY.encode("utf-8")).digest()).decode()
+        self.assertIn(f"'sha256-{digest}'", txt)
+        self.assertNotIn("data-reader-shell", txt)
+        # Re-packaging an output keeps a single guard.
+        again = pkg.embed_images_and_package(
+            html_path=out,
+            optimize_image_bytes_fn=iops._optimize_image_bytes,
+            out_html_path=str(self.tmp_dir / "layout_again.html"),
+        )
+        self.assertEqual(again.read_text(encoding="utf-8").count(mjg.MATHJAX_LINK_GUARD_TAG), 1)
 
 
 if __name__ == "__main__":

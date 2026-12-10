@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import re
 from html.parser import HTMLParser
-from pathlib import Path
 
 from mathjax_guard import MATHJAX_LINK_GUARD_BODY
-from reader_shell import extract_trusted_shell_scripts, normalize_script_body
+from reader_shell import normalize_script_body
 
 _DATA_IMG_RX = re.compile(r"^data:image/(?:png|jpeg|jpg|webp|gif);base64,", re.IGNORECASE)
 _EXTERNAL_URL_RX = re.compile(r"^(?:https?:)?//", re.IGNORECASE)
@@ -893,8 +892,7 @@ def run_html_qa_check(
     html_text: str,
     skip_table_wrapper_check: bool = False,
     *,
-    allowed_inline_scripts: frozenset[str] | None = None,
-    shell_path: Path | None = None,
+    allowed_inline_scripts: frozenset[str] = frozenset(),
     allow_external_images: bool = False,
     require_mathjax_guard: bool = False,
     check_column_grids: bool = False,
@@ -905,15 +903,7 @@ def run_html_qa_check(
     injects it) also demands that it precedes every MathJax <script>. `check_column_grids` (layout mode)
     rejects `.col-grid` blocks that hold no figure or table.
     """
-    if allowed_inline_scripts is None:
-        allowed_scripts = (
-            frozenset()
-            if skip_table_wrapper_check
-            else extract_trusted_shell_scripts(shell_path=shell_path)
-        )
-    else:
-        allowed_scripts = allowed_inline_scripts
-    allowed_scripts = allowed_scripts | {_MATHJAX_GUARD_NORM}
+    allowed_scripts = allowed_inline_scripts | {_MATHJAX_GUARD_NORM}
 
     scanner = _QADOMScanner(
         allowed_inline_scripts=allowed_scripts,

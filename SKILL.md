@@ -128,7 +128,7 @@ python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_g
     - `[QA PASS] Base64 images: <N> | Tables: <T> (wrapper optional) | LaTeX/MathJax OK | Broken anchors: 0`
     - `Output collision avoided; auto-numbered -> <đường_dẫn>` *(nếu tệp cũ đã tồn tại)*
     - `Optimized <K>/<N> images (Quality=<Q>%, saved <S> KB raw)` *(nếu HTML có ảnh)*
-    - `PreserveLayout mode: skipped reader shell injection`
+    - `Injected MathJax link guard (non-http(s)/mailto/# links in formulas are disabled)` *(nếu bài có công thức)*
     - `Embedded images into HTML -> <đường_dẫn>.html (<bytes> bytes)`
     - `Cleaned temp directory -> <đường_dẫn>/work` *(đủ căn cứ xác nhận, không cần lệnh kiểm tra thêm)*
 - **Quy tắc phản hồi sau khi hoàn tất:** Lấy **đúng tên tệp thực tế** in ở `Embedded images into HTML -> ...` (kể cả khi đã tự tăng số `_2`, `_3`...), hiển thị tệp HTML đầu ra cho người dùng bằng công cụ trình bày tệp (`google:show_file`) và xác nhận ngắn gọn kết quả kiểm định theo mẫu thân thiện (**tránh cụm từ kỹ thuật** như `"tự chứa"`, `"Base64"`, `"QA PASS"` hay nhắc thư mục tạm `work/`; **không tự ý viết bản tóm tắt hay lặp lại nội dung tài liệu đã dịch** trừ khi người dùng yêu cầu):

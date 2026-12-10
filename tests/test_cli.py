@@ -121,17 +121,16 @@ class TestCli(unittest.TestCase):
         self._run("--mode", "embed-images", "--html=d.html")
         self._run(
             "--mode", "embed-images", "--html=d.html", "--out-html=o.html",
-            "--preserve-layout", "--quality=80", "--max-width=0", "--clean-dir=work", "--timeout-seconds=30",
+            "--quality=80", "--max-width=0", "--clean-dir=work",
         )
         common = dict(html_path=Path("d.html"), optimize_image_bytes_fn=ea._optimize_image_bytes)
         self.assertEqual(
             self.calls,
             [
-                ("embed_images_and_package", (), dict(common, out_html_path="", out_pdf_path="", also_pdf=False,
-                 preserve_layout=False, quality=95, max_width=1400, clean_dir="", timeout_seconds=60)),
-                ("embed_images_and_package", (), dict(common, out_html_path="o.html", out_pdf_path="",
-                 also_pdf=False, preserve_layout=True, quality=80, max_width=0, clean_dir="work",
-                 timeout_seconds=30)),
+                ("embed_images_and_package", (), dict(common, out_html_path="", quality=95, max_width=1400,
+                 clean_dir="")),
+                ("embed_images_and_package", (), dict(common, out_html_path="o.html", quality=80, max_width=0,
+                 clean_dir="work")),
             ],
         )
 
@@ -151,8 +150,6 @@ class TestCli(unittest.TestCase):
             (("--mode", "embed-images", "--html=d", "--quality=101"), "--quality must be between 1 and 100 (got 101)"),
             (("--mode", "embed-images", "--html=d", "--max-width=-1"),
              "--max-width must be between 0 and 10000 (got -1)"),
-            (("--mode", "embed-images", "--html=d", "--timeout-seconds=4"),
-             "--timeout-seconds must be between 5 and 600 (got 4)"),
         ]
         for argv, message in cases:
             with self.subTest(argv=argv):
@@ -167,7 +164,7 @@ class TestCli(unittest.TestCase):
             ("--out-dir=o", "--dpi=1200", "--max-meta-bytes=0", "--max-meta-words=0", str(self.pdf)),
             ("--mode", "render-pages", "--out-dir=p", "--scale=0.5", "a.pdf"),
             ("--mode", "render-pages", "--out-dir=p", "--scale=10", "a.pdf"),
-            ("--mode", "embed-images", "--html=d", "--quality=1", "--max-width=10000", "--timeout-seconds=600"),
+            ("--mode", "embed-images", "--html=d", "--quality=1", "--max-width=10000"),
         ):
             with self.subTest(argv=argv):
                 self.assertEqual(self._run(*argv)[0], 0)
@@ -179,6 +176,13 @@ class TestCli(unittest.TestCase):
         self.assertIn("argument --dpi: invalid", err)
         code, _, err = self._run("--mode", "nope")
         self.assertEqual(code, 2)
+        # The Windows-only PDF export and reader-shell options are not part of this Linux HTML-only port.
+        self.assertEqual(self._run("--mode", "html-to-pdf", "--html=d")[0], 2)
+        for flag in ("--also-pdf", "--out-pdf=o.pdf", "--preserve-layout", "--timeout-seconds=60"):
+            with self.subTest(flag=flag):
+                self.assertEqual(self._run("--mode", "embed-images", "--html=d", flag)[0], 2)
+        # Nor is Antigravity's transcript.jsonl lookup.
+        self.assertEqual(self._run("--out-dir=o", "--transcript=t.jsonl", str(self.pdf))[0], 2)
         self.assertIn("invalid choice: 'nope'", err)
         code, _, err = self._run("--mode", "crop-json", "--out-dir=o")
         self.assertEqual(code, 2)

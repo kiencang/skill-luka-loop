@@ -30,7 +30,6 @@ def main() -> None:
         "--mode", "embed-images",
         f"--html={a.html}", f"--out-html={a.out}",
         f"--quality={a.jpeg_quality}", f"--max-width={a.max_width}",
-        "--preserve-layout",
     ]
     if a.clean_dir.strip():
         argv.append(f"--clean-dir={a.clean_dir}")

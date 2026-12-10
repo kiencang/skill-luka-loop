@@ -1,32 +1,20 @@
 #!/usr/bin/env python3
-# ==============================================================================
-# [BUILD SOURCE / REFERENCE ONLY — DO NOT EXECUTE WITH SYSTEM PYTHON]
-#
-# Mục đích tệp này: Đây CHỈ là mã nguồn Python gốc dùng khi cần chỉnh sửa logic
-# và đóng gói (PyInstaller) ra tệp chạy độc lập `tools\extract_assets\extract_assets.exe`.
-#
-# LƯU Ý CHO AI AGENT:
-#   - KHÔNG chạy tệp `.py` này bằng `python` / `python3` / `py` / `pip`.
-#   - Máy người dùng chạy qua bộ công cụ portable không cần Python hệ thống.
-#   - Khi tách ảnh PDF, hãy gọi `tools\extract_pdf_assets.ps1` (tự động gọi
-#     `tools\extract_assets\extract_assets.exe`) theo hướng dẫn trong SKILL.md.
-# ==============================================================================
 """
-CLI Entry Point & PyInstaller Build Source for `extract_assets.exe`.
+CLI entry point of the Luka-Loop engine (skill-luka-loop Linux port).
 
-Dispatches all portable operations across dedicated modules:
+Not called directly: `scripts/extract_pdf_assets.py`, `scripts/pack_html.py` and `scripts/split_pdf_book.py`
+load it in-process through `scripts/_luka.py`, which first checks that PyMuPDF or the fallback stack is installed.
+
+Dispatches each `--mode` to a dedicated module:
   - `figure_detector/`: Layout-aware figure/caption detection and extraction (package, one module per phase)
   - `image_ops.py`: Lazy PyMuPDF loader, page rendering, JSON cropping, image optimization
-  - `packager.py`: Step 4 entry point — Base64 embedding, then reader shell, Auto-QA and optional PDF via:
-      `reader_shell.py` (shell + CSP injection), `html_qa.py` (Auto-QA scanner),
-      `pdf_export.py` (headless Edge/Chrome), `output_paths.py` (output naming & post-output cleanup)
-  - `transcript.py`: Latest PDF attachment lookup in transcript.jsonl (Antigravity)
+  - `packager.py`: Step 4 entry point — Base64 embedding, MathJax link guard, Auto-QA and CSP via:
+      `mathjax_guard.py`, `html_qa.py` (Auto-QA scanner), `reader_shell.py` (CSP injection),
+      `output_paths.py` (output naming & post-output cleanup)
   - `manifest.py`: Compacted manifest stdout output (stdlib only, no project imports)
   - `book_splitter/`: Smart standard-PDF book splitter package (`inspect-book`, `resolve-split`, `split-book`)
   - `path_guards.py`: Path safety, UNC/reparse-point guards, and safe cleanup
-
-Build target:
-  tools/extract_assets/extract_assets.exe (invoked via tools/*.ps1 wrappers)
+  - `_pymupdf_compat.py`: pypdf + pdfplumber + pdftoppm + Pillow stand-in for PyMuPDF
 """
 
 from __future__ import annotations
@@ -86,7 +74,6 @@ _DPI = _number_in_range(int, 36, 1200, "--dpi")
 _SCALE = _number_in_range(float, 0.5, 10.0, "--scale")
 _QUALITY = _number_in_range(int, 1, 100, "--quality")
 _MAX_WIDTH = _number_in_range(int, 0, 10000, "--max-width")
-_TIMEOUT = _number_in_range(int, 5, 600, "--timeout-seconds")
 _MAX_CHAPTER_PAGES = _number_in_range(int, 10, 1000, "--max-chapter-pages")
 
 
@@ -99,7 +86,6 @@ _MAX_CHAPTER_PAGES = _number_in_range(int, 10, 1000, "--max-chapter-pages")
 def _add_extract_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--mode", choices=tuple(_MODES), default="extract", help="Operation mode (default: extract)")
     ap.add_argument("pdf", nargs="?", type=Path, default=None)
-    ap.add_argument("--transcript", type=str, default="", help="Resolve latest PDF attachment from transcript.jsonl")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--dpi", type=_DPI, default=180)
     ap.add_argument("--meta", action="store_true", help="Write manifest.json mapping extracted images")
@@ -119,7 +105,7 @@ def _run_extract(args: argparse.Namespace) -> None:
     else:
         raise ValueError("pdf path must be provided.")
 
-    if args.print_resolved or args.transcript:
+    if args.print_resolved:
         print(f"Resolved PDF -> {target_pdf}")
 
     extract_images(
@@ -157,13 +143,9 @@ def _run_crop_json(args: argparse.Namespace) -> None:
 def _add_embed_images_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--html", type=Path, required=True)
     ap.add_argument("--out-html", type=str, default="")
-    ap.add_argument("--out-pdf", type=str, default="")
-    ap.add_argument("--also-pdf", action="store_true")
-    ap.add_argument("--preserve-layout", action="store_true")
     ap.add_argument("--quality", type=_QUALITY, default=95)
     ap.add_argument("--max-width", type=_MAX_WIDTH, default=1400)
     ap.add_argument("--clean-dir", type=str, default="")
-    ap.add_argument("--timeout-seconds", type=_TIMEOUT, default=60)
 
 
 def _run_embed_images(args: argparse.Namespace) -> None:
@@ -171,25 +153,10 @@ def _run_embed_images(args: argparse.Namespace) -> None:
         html_path=args.html,
         optimize_image_bytes_fn=_optimize_image_bytes,
         out_html_path=args.out_html,
-        out_pdf_path=args.out_pdf,
-        also_pdf=args.also_pdf,
-        preserve_layout=args.preserve_layout,
         quality=args.quality,
         max_width=args.max_width,
         clean_dir=args.clean_dir,
-        timeout_seconds=args.timeout_seconds,
     )
-
-
-def _add_html_to_pdf_args(ap: argparse.ArgumentParser) -> None:
-    ap.add_argument("--html", type=Path, required=True)
-    ap.add_argument("--out-pdf", type=str, default="")
-    ap.add_argument("--clean-dir", type=str, default="")
-    ap.add_argument("--timeout-seconds", type=_TIMEOUT, default=60)
-
-
-def _run_html_to_pdf(args: argparse.Namespace) -> None:
-    raise NotImplementedError("html-to-pdf mode is not supported in this Linux HTML-only branch.")
 
 
 def _add_inspect_book_args(ap: argparse.ArgumentParser) -> None:
@@ -259,14 +226,9 @@ _MODES: dict[
         _run_crop_json,
     ),
     "embed-images": (
-        "Embed images in memory, inject reader shell, run QA, and optionally export PDF",
+        "Embed images in memory, run Auto-QA, inject the MathJax link guard and CSP",
         _add_embed_images_args,
         _run_embed_images,
-    ),
-    "html-to-pdf": (
-        "Convert self-contained HTML to PDF via headless Edge/Chrome",
-        _add_html_to_pdf_args,
-        _run_html_to_pdf,
     ),
     "inspect-book": (
         "Inspect a standard PDF book in input/ for bookmarks or printed TOC text",

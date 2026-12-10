@@ -1,4 +1,4 @@
-"""Step 4 packaging: embed local images as Base64, inject reader shell, run Auto-QA, optional PDF."""
+"""Step 4 packaging: embed local images as Base64, inject the MathJax link guard and CSP, run Auto-QA."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from path_guards import (
     resolve_safe_sub_image_path,
     validate_clean_dir,
 )
-from reader_shell import inject_csp_meta, inject_reader_shell, sub_outside_ignored
+from reader_shell import inject_csp_meta, sub_outside_ignored
 
 MAX_INPUT_HTML_BYTES = 256 * 1024 * 1024  # 256 MB sanity ceiling for raw input HTML
 
@@ -68,26 +68,18 @@ def embed_images_and_package(
     html_path: str | Path,
     optimize_image_bytes_fn: Callable[[Path, int, int], tuple[bytes, str, int]],
     out_html_path: str = "",
-    out_pdf_path: str = "",
-    also_pdf: bool = False,
-    preserve_layout: bool = False,
     quality: int = 95,
     max_width: int = 1400,
     clean_dir: str = "",
-    timeout_seconds: int = 60,
-    shell_path: Path | None = None,
-) -> tuple[Path, Path | None]:
-    """Embed & optimize local images in memory, inject reader shell, run Auto-QA, and optionally export PDF."""
+) -> Path:
+    """Embed & optimize local images in memory, inject the MathJax link guard, run Auto-QA, inject the CSP."""
     if quality < 1 or quality > 100:
         raise ValueError(f"JpegQuality out of valid range (1..100): {quality}")
     if max_width < 0 or max_width > 10000:
         raise ValueError(f"MaxImageWidth out of valid range (0..10000): {max_width}")
-    if timeout_seconds < 5 or timeout_seconds > 600:
-        raise ValueError(f"PdfTimeoutSeconds out of range (5..600): {timeout_seconds}")
 
     assert_local_no_unc_path(html_path, "-HtmlPath")
     assert_local_no_unc_path(out_html_path, "-OutHtmlPath")
-    assert_local_no_unc_path(out_pdf_path, "-OutPdfPath")
     assert_local_no_unc_path(clean_dir, "-CleanDir")
 
     raw_in = str(html_path or "").strip()
@@ -131,19 +123,14 @@ def embed_images_and_package(
 
     updated, _ = sub_outside_ignored(content, IMG_TAG_RX, _replace_img_tag)
 
-    shell_injected: list[str] = []
-    if not preserve_layout:
-        updated, shell_injected = inject_reader_shell(updated, shell_path=shell_path)
-
     updated, guard_injected = inject_mathjax_link_guard(updated)
 
     updated = updated.replace("\r\n", "\n").replace("\r", "\n")
     qa_scanner = run_html_qa_check(
         updated,
-        skip_table_wrapper_check=preserve_layout,
-        shell_path=shell_path,
+        skip_table_wrapper_check=True,
         require_mathjax_guard=True,
-        check_column_grids=preserve_layout,
+        check_column_grids=True,
     )
     updated = inject_csp_meta(
         updated,
@@ -154,49 +141,20 @@ def embed_images_and_package(
     has_explicit_out_html = bool(out_html_path and out_html_path.strip())
     if has_explicit_out_html:
         dest = prepare_sanitized_output_path(out_html_path, label="-OutHtmlPath", expected_ext=".html")
+        html_idx = find_next_available_index([dest])
+        if html_idx > 1:
+            dest = assert_safe_output_path(get_indexed_file_path(dest, html_idx), label="-OutHtmlPath", is_directory=False)
+            assert dest is not None
+            print(f"Output collision avoided; auto-numbered -> {dest}")
     else:
         assert_expected_output_extension(abs_html, ".html", "-HtmlPath", raw_display=raw_in)
         dest = assert_safe_output_path(abs_html, label="-OutHtmlPath", is_directory=False)
         assert dest is not None
 
-    has_custom_out_pdf = bool(out_pdf_path and out_pdf_path.strip())
-    want_pdf = also_pdf or has_custom_out_pdf
-    pdf_protected: Path | None = None
-    if want_pdf:
-        if has_custom_out_pdf:
-            pdf_protected = prepare_sanitized_output_path(out_pdf_path, label="-OutPdfPath", expected_ext=".pdf")
-        else:
-            pdf_protected = assert_safe_output_path(dest.with_suffix(".pdf"), label="-OutPdfPath", is_directory=False)
-
-    if has_explicit_out_html and not has_custom_out_pdf:
-        candidates = [dest, pdf_protected] if pdf_protected is not None else [dest]
-        pair_idx = find_next_available_index(candidates)
-        if pair_idx > 1:
-            dest = assert_safe_output_path(get_indexed_file_path(dest, pair_idx), label="-OutHtmlPath", is_directory=False)
-            assert dest is not None
-            print(f"Output collision avoided; auto-numbered -> {dest}")
-            if pdf_protected is not None:
-                pdf_protected = assert_safe_output_path(
-                    get_indexed_file_path(pdf_protected, pair_idx), label="-OutPdfPath", is_directory=False
-                )
-    else:
-        if has_explicit_out_html:
-            html_idx = find_next_available_index([dest])
-            if html_idx > 1:
-                dest = assert_safe_output_path(get_indexed_file_path(dest, html_idx), label="-OutHtmlPath", is_directory=False)
-                assert dest is not None
-                print(f"Output collision avoided; auto-numbered -> {dest}")
-        if pdf_protected is not None:
-            pdf_idx = find_next_available_index([pdf_protected])
-            if pdf_idx > 1:
-                pdf_protected = assert_safe_output_path(
-                    get_indexed_file_path(pdf_protected, pdf_idx), label="-OutPdfPath", is_directory=False
-                )
-
     # Validate -CleanDir before writing anything: a bad value must fail while output\ is still untouched.
     has_clean_dir = bool(clean_dir and clean_dir.strip())
     if has_clean_dir:
-        validate_clean_dir(clean_dir, protected_paths=[dest] + ([pdf_protected] if pdf_protected else []))
+        validate_clean_dir(clean_dir, protected_paths=[dest])
 
     updated = _normalize_html_title_ascii(updated, fallback_stem=dest.stem)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -207,30 +165,11 @@ def embed_images_and_package(
         saved_kb = round((stats["orig_bytes"] - stats["final_bytes"]) / 1024.0, 1)
         print(f"Optimized {stats['compressed']}/{stats['total']} images (Quality={quality}%, saved {saved_kb:,.1f} KB raw)")
 
-    if preserve_layout:
-        print("PreserveLayout mode: skipped reader shell injection")
-    elif shell_injected:
-        print(f"Injected reader shell -> {', '.join(shell_injected)}")
-    else:
-        print("Reader shell already present (skipped injection)")
-
     if guard_injected:
         print("Injected MathJax link guard (non-http(s)/mailto/# links in formulas are disabled)")
     print(f"Embedded images into HTML -> {dest} ({sz:,} bytes)")
 
-    exported_pdf: Path | None = None
-    if want_pdf and pdf_protected is not None:
-        try:
-            raise NotImplementedError("PDF export is not supported in this Linux HTML-only branch.")
-        except (RuntimeError, OSError) as exc:
-            # HTML is already written and QA-verified: degrade to HTML-only instead of failing the run,
-            # so agents do not re-run packaging and create duplicate `_2`, `_3` outputs.
-            reason = " ".join(str(exc).split())
-            print(f"WARNING: PDF export failed; HTML output is complete -> {dest} | Reason: {reason}")
-            exported_pdf = None
-
     if has_clean_dir:
-        protected = [dest] + ([exported_pdf] if exported_pdf is not None else [pdf_protected] if pdf_protected else [])
-        clean_dir_after_outputs(clean_dir, protected_paths=protected)
+        clean_dir_after_outputs(clean_dir, protected_paths=[dest])
 
-    return dest, exported_pdf
+    return dest

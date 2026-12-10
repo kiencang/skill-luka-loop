@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-# Fixed MathJax configuration injected right before the MathJax <script> (both reader-shell and PreserveLayout
-# outputs). A `renderActions` step runs after MathJax has inserted each formula into the page (priority 210, after
+# Fixed MathJax configuration injected right before the MathJax <script> (in every packaged
+# output). A `renderActions` step runs after MathJax has inserted each formula into the page (priority 210, after
 # the built-in `update` at 200) and removes every `href` that is not http(s), mailto or an in-page `#anchor`.
 #
 # It is the runtime backstop for the static LaTeX checks in html_qa.py: it looks at the links MathJax actually
