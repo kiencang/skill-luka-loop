@@ -1,7 +1,7 @@
 # skill-luka-loop
 
 <p align="center">
-  <img src="demo/demo.png" alt="Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)">
+  <img src="demo/demo-2.png" alt="Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)">
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
 </p>
 
@@ -18,9 +18,9 @@ Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luk
 
 Vậy là tôi tạo SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
 
-Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini. Giúp bạn dịch các tài liệu khoa học Anh Việt dễ dàng hơn.
+Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini, giúp bạn dịch các tài liệu khoa học từ Anh sang Việt dễ dàng hơn.
 
-Trước hết bạn hãy tải bản phát hành mới nhất của Skill (rất nhỏ gọn, chỉ khoảng 250KB): [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+Trước hết, bạn hãy tải bản phát hành mới nhất của Skill (rất nhỏ gọn, chỉ khoảng 250KB): [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
 ## Video hướng dẫn
 Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn từng bước bên dưới.
@@ -76,7 +76,7 @@ Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn 
 
 **Lời khuyên**: Với sách dài, bạn rất nên chia sách thành từng chương trước khi dịch. Mỗi phần khoảng 50 trang trở xuống sẽ giúp AI Agent dịch và giữ bố cục tốt hơn, vì với tài liệu quá dài, Agent dễ mất tập trung và bỏ sót chi tiết.
 
-Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là 45MB. 
+Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là **45MB**. 
 
 **Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
 
@@ -88,7 +88,7 @@ Nếu muốn xóa SKILL, bạn vào mục Tùy chỉnh > Kỹ năng và xóa nó
    <br><em>Xóa SKILL.</em>
 </p>
 
-## Cập nhật SKILL 
+## Cập nhật SKILL
 SKILL không tự động cập nhật, nếu bạn muốn cập nhật lên phiên bản mới nhất của `skill-luka-loop`, đầu tiên bạn hãy xóa phiên bản cũ trước, rồi tải lên phiên bản mới là được.
 
 ## Phiên bản
@@ -97,7 +97,7 @@ Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói t�
 ## Về bộ tách hình
 Công cụ dùng PyMuPDF trước, vì đó là thư viện gốc bên Luka-Loop và đã được tối ưu để tách hình chính xác. Nếu máy ảo không cài được PyMuPDF, công cụ tự chuyển sang **bộ dự phòng** (pypdf + pdfplumber + Pillow + pdftoppm) mà bạn không phải làm gì thêm.
 
-Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), bộ dự phòng **không kém** PyMuPDF, chỉ **chậm hơn khoảng 5 lần**:
+Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), bộ dự phòng **không kém** PyMuPDF, nhưng **chậm hơn khoảng 5 lần**:
 
 | | PyMuPDF | Bộ dự phòng |
 |---|---|---|

@@ -11,7 +11,7 @@ Các tệp trong thư mục này chỉ dùng để **minh họa cách skill-luka
 | Lão hóa ở chó | `Decoding Canine Aging_ Epigenetic Clocks and Allometric Lifespan Scaling.pdf`, `decoding-canine-aging-final.html` | `giai_ma_qua_trinh_lao_hoa_o_cho.html` |
 | Cây bắt ruồi Venus | `venus_flytrap_dionaea_muscipula.pdf`, `venus_flytrap_dionaea_muscipula.html` | `cay_bat_ruoi_venus_dionaea_muscipula.html` |
 
-`demo.png` (Cây bắt ruồi Venus) và `demo-2.png` (Lão hóa ở chó) là ảnh so sánh bản gốc và bản dịch; `demo.png` hiển thị ở đầu [README chính](../README.md).
+`demo.png` (Cây bắt ruồi Venus) và `demo-2.png` (Lão hóa ở chó) là ảnh so sánh bản gốc và bản dịch, dùng làm ảnh minh họa ở đầu [README chính](../README.md).
 
 Các bản dịch tiếng Việt do skill-luka-loop tạo ra. Bạn có thể mở các tệp HTML trực tiếp bằng trình duyệt để so sánh với bản gốc.
 
