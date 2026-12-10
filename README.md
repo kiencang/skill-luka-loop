@@ -65,6 +65,8 @@ Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn s
 
 Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt.` là nó sẽ tạo trang HTML bản dịch cho bạn. 
 
+Khi xong, bạn có thể đọc bản dịch ngay trong luồng làm việc của Gemini Task, hoặc tải file `.html` về và mở bằng trình duyệt (Chrome, Edge…). Nếu cần bản PDF, dùng In (Ctrl+P) > Lưu thành PDF, tuy nhiên bản HTML vẫn thường có định dạng tốt hơn.
+
 Để Skill nạp nhanh hơn bạn có thể chỉ đích danh Skill cần dùng (vì một tài khoản có thể có nhiều Skill) bằng cách gõ `@` rồi chọn `skill-luka-loop`.
 
 Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy yêu cầu: `Chia cuốn sách này ra các chương`.
@@ -118,5 +120,7 @@ Chi tiết xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Tuyên bố từ chối trách nhiệm
 Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
+
+Bản dịch do AI tạo nên có thể có sai sót; với tài liệu y khoa, pháp lý hoặc có số liệu quan trọng, hãy đối chiếu với bản gốc trước khi sử dụng.
 
 `skill-luka-loop` cũng như người phát triển nó không đưa ra bất kỳ bảo đảm rõ ràng hay ngụ ý nào, cũng như không tuyên bố rằng công cụ sẽ vận hành hoàn hảo, chính xác hoặc cập nhật. Người phát triển sẽ không chịu trách nhiệm cho bất kỳ tổn thất hay thiệt hại nào phát sinh trực tiếp hoặc gián tiếp liên quan đến hoặc phát sinh từ việc sử dụng công cụ này.
