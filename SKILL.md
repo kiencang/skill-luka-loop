@@ -52,7 +52,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
   - **Tham số:** `--pdf` *(bắt buộc)*, `--out-dir` *(mặc định `work/assets`)*, `--dpi <int>` *(`36–1200`, mặc định `180`; tăng `250`–`300` với ảnh/sơ đồ Nhóm B chữ nhỏ)*, `--max-meta-bytes <int>` *(mặc định `16384`)*, `--max-meta-words <int>` *(mặc định `20`; đặt `0` để in đủ)*. Lệnh luôn ghi `work/assets/manifest.json`.
   - **Giới hạn an toàn:** Tối đa `500` trang và `1.000` hình mỗi tệp PDF (giới hạn `500` trang cũng áp dụng cho `render`). Nếu công cụ báo lỗi vượt ngưỡng (`safety limit`), **dừng quy trình dịch (không gọi `render` hay tìm cách bỏ qua giới hạn)** và chuyển sang **Luồng A** để tách thành từng chương (`<= 500` trang, khuyến nghị `< 50` trang) rồi dịch từng phần.
   - **Đầu ra `manifest.json` & stdout:** `pdf`, `dpi`, `total_pages`, `scanned_pages[]` (`1`-based), `manual_crop_pages[]` (`1`-based — trang công cụ **không tự tách hình** vì quá nặng với bộ dự phòng hoặc vượt giới hạn thời gian), và `figures[]` (`file`, `page`, `source` `"raster"|"vector"|"hybrid"`, `drawings` `int`, `placement` `"figure"|"table_cell"`, `box` `[x0, y0, x1, y1]` chuẩn hóa `0.0–1.0` **cùng hệ tọa độ với lệnh `crop`**, `width_px`, `height_px`, `caption`, `context`). Stdout luôn in `Resolved PDF -> <path>` và khối `=== MANIFEST JSON START ===` (nếu `<= --max-meta-bytes`) hoặc báo `Manifest too large for stdout` để đọc tệp theo từng đoạn.
-  - **Fallback PDF scan / cắt hình thủ công:** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục** khi `scanned_pages` hoặc `manual_crop_pages` khác rỗng, hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót.
+  - **Fallback PDF scan / cắt hình thủ công:** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục** khi `scanned_pages` hoặc `manual_crop_pages` khác rỗng, hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót **hoặc cắt hỏng rõ ràng**.
 
 ### Bước 2: Đối chiếu Ảnh & Dịch thuần sang Markdown (`work/translated.md`)
 
@@ -67,8 +67,8 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
        ```
 
        Dịch xong cụm này mới render cụm tiếp theo. Giữ nguyên các ảnh trang đã render (không xóa, không render lại); chúng được dọn cùng `work/` ở Bước 4. Lệnh `crop` dùng lại chúng, và ở Bước 3, trước khi dựng mỗi cụm trang, **bắt buộc mở xem lại** đúng các ảnh của cụm đó để nhìn trực tiếp trang gốc (xem Bước 3 › Độ dài tài liệu & nhìn lại trang gốc).
-   - **Sàng lọc trước khi cắt (`Triage before Crop`):** Khi gặp trang scan hoặc hình bị tách sót, **KHÔNG cắt ảnh cho sơ đồ đơn giản (Nhóm A)** — giữ để dựng HTML/CSS ở Bước 3 *(chỉ `render` trang đó nếu chữ bị mờ)*. Chỉ chạy `render` + `crop` cho hình/ảnh chụp phức tạp (**Nhóm B**).
-   - **Bắt buộc mở xem song song ảnh đã tách:** Khi có ảnh trong `figures[]` hoặc vừa cắt bằng `crop`, mở xem **song song trong 1 lượt** từng tệp ảnh theo đường dẫn cụ thể (`work/assets/<figures[].file>` / `work/assets/<out_name>`, không dùng ký tự đại diện `*`) để kiểm chứng chất lượng cắt, đối chiếu 1–1 với PDF gốc + `manifest.json`, và biết rõ nội dung hình để dịch chú thích/nhãn chính xác.
+   - **Sàng lọc trước khi cắt (`Triage before Crop`):** Khi gặp trang scan hoặc hình bị tách sót **hay cắt hỏng**, **KHÔNG cắt ảnh cho sơ đồ đơn giản (Nhóm A)** — giữ để dựng HTML/CSS ở Bước 3 *(chỉ `render` trang đó nếu chữ bị mờ)*. Chỉ chạy `render` + `crop` cho hình/ảnh chụp phức tạp (**Nhóm B**).
+   - **Bắt buộc mở xem song song ảnh đã tách:** Khi có ảnh trong `figures[]` hoặc vừa cắt bằng `crop`, mở xem **song song trong 1 lượt** từng tệp ảnh theo đường dẫn cụ thể (`work/assets/<figures[].file>` / `work/assets/<out_name>`, không dùng ký tự đại diện `*`) để kiểm chứng chất lượng cắt, đối chiếu 1–1 với PDF gốc + `manifest.json`, và biết rõ nội dung hình để dịch chú thích/nhãn chính xác. **Ảnh Nhóm B bị cắt hỏng rõ ràng (thiếu một phần hình; mất nhãn trục (axis labels, tick labels), chú giải (legend) hay chữ trong hình; dính chữ ngoài hình như đoạn văn hoặc chú thích hình (caption)) → `render` trang đó rồi `crop` lại theo Phụ lục và dùng `out_name` mới thay ảnh cũ.**
 
 2. **Xuất bản dịch trung gian `work/translated.md` (tuân thủ [si_translation.md](./si_translation.md)):**
    - Chỉ viết **nội dung tiếng Việt đã dịch đầy đủ**, bọc từng trang bằng thẻ ngắn `<!-- p:1 --> ... <!-- /p:1 -->`.
@@ -144,7 +144,7 @@ python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_g
 
 ## Phụ lục: Render trang & Cắt hình thủ công (`scripts/extract_pdf_assets.py`)
 
-Chỉ dùng khi Bước 1 phát hiện trang scan (`scanned_pages` khác rỗng), trang cần cắt tay (`manual_crop_pages` khác rỗng — `render` từng trang trong danh sách rồi `crop` mọi hình Nhóm B trên đó; trang này thường là biểu đồ dày đặc nét vẽ), PDF chuẩn có hình/biểu đồ phức tạp bị tách sót, cần kiểm tra ảnh trang mục lục ở Luồng A, hoặc agent không đọc trực tiếp được PDF.
+Chỉ dùng khi Bước 1 phát hiện trang scan (`scanned_pages` khác rỗng), trang cần cắt tay (`manual_crop_pages` khác rỗng — `render` từng trang trong danh sách rồi `crop` mọi hình Nhóm B trên đó; trang này thường là biểu đồ dày đặc nét vẽ), PDF chuẩn có hình/biểu đồ phức tạp bị tách sót **hoặc cắt hỏng rõ ràng**, cần kiểm tra ảnh trang mục lục ở Luồng A, hoặc agent không đọc trực tiếp được PDF.
 
 > **Sàng lọc trước khi cắt (`Triage before Crop`):**
 > - **Sơ đồ/biểu đồ đơn giản (Nhóm A — tái tạo được bằng HTML/CSS):** **KHÔNG dùng `crop`**. Nếu ảnh trang có sẵn từ PDF đã đọc rõ chữ → bỏ qua cả `render` lẫn `crop`, dựng thẳng HTML/CSS ở Bước 3; chỉ `render` trang đó nếu cần xem rõ chữ mờ.

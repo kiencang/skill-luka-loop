@@ -109,7 +109,7 @@ Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa
 
 *Trang có lỗi nặng*: trang có ít nhất một hình bị cắt mất nhiều, bị bỏ sót, dính chữ ngoài hình hoặc bị gộp sai với hình khác.
 
-Bảng trên đo riêng bước tách hình tự động. Trong quá trình dịch, Agent còn mở xem từng hình đã tách và đối chiếu với trang gốc; nếu thấy hình bị sót hoặc cắt chưa đúng, Agent tự cắt lại từ ảnh trang. Vì vậy lỗi trong bản dịch cuối thường ít hơn con số trong bảng.
+Bảng trên đo riêng bước tách hình tự động. Trong quá trình dịch, Agent còn mở xem từng hình đã tách và đối chiếu với trang gốc; nếu thấy hình bị sót hoặc cắt hỏng rõ ràng (thiếu một phần hình, mất nhãn trục, dính chữ ngoài hình), Agent tự cắt lại từ ảnh trang. Vì vậy lỗi trong bản dịch cuối thường ít hơn con số trong bảng.
 
 Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để Agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
 
