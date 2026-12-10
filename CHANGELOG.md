@@ -2,6 +2,11 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.18] - 2026-12-11
+- Chỉ dẫn dựng bố cục (`si_layout.md`, `si_translation.md`) dùng thuật ngữ chuẩn của ngành web thay cho những từ dịch gượng hoặc sai nghĩa: *Typography*, *sans-serif*, `font-weight` (thay cho "trọng số"), `badge`, *Base CSS*, *media query*, *Pre-flight Checklist*, và "nhiễu (noise)" của bản scan (thay cho "tạp âm", vốn là nhiễu âm thanh). Quy tắc không đổi.
+- Bộ dự phòng tách hình dùng đường dẫn tuyệt đối khi gọi `pdftoppm`/`pdfimages`, nên PDF có tên bắt đầu bằng dấu `-` (vd `-mono.pdf`) không còn bị hiểu nhầm thành tùy chọn và làm lỗi bước dựng ảnh trang.
+- Dọn mã thừa kế từ bản Windows không bao giờ chạy trên Linux: nhánh xuất PDF, chèn giao diện đọc (reader shell) và tùy chọn `--transcript`. Danh sách thông báo của `pack_html.py` trong `SKILL.md` bỏ dòng `PreserveLayout mode…` và thêm dòng báo bộ lọc liên kết MathJax. Bản dịch tạo ra không đổi.
+
 ## [1.0.17] - 2026-12-10
 - Chỉ cập nhật README đi kèm gói Skill, mã nguồn và chỉ dẫn cho Agent không đổi: hướng dẫn cách đọc bản dịch khi xong (ngay trong Gemini Task, hoặc tải tệp `.html` về mở bằng trình duyệt, hoặc in ra PDF); nhắc đối chiếu với bản gốc khi dịch tài liệu y khoa, pháp lý hoặc có số liệu quan trọng; ghi rõ mức chờ thêm của bộ dự phòng tách hình và mức dùng ngưỡng miễn phí của Gemini Task.
 
