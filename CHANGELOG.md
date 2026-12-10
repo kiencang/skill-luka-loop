@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.19] - 2026-12-11
+- Agent cắt lại ảnh bị cắt hỏng rõ ràng: trước đây chỉ hình bị tách sót mới được cắt thủ công, còn ảnh đã tách nhưng hỏng chỉ được xem rồi vẫn dùng. Nay ảnh Nhóm B thiếu một phần hình, mất nhãn trục (axis labels, tick labels), chú giải (legend) hay chữ trong hình, hoặc dính chữ ngoài hình (đoạn văn, chú thích hình) được `render` trang rồi `crop` lại, dùng `out_name` mới thay ảnh cũ. Hình bị gộp không nằm trong danh sách, vì các hình con (a), (b) thường thuộc cùng một hình. Sơ đồ đơn giản (Nhóm A) bị cắt hỏng vẫn được dựng lại bằng HTML/CSS.
+- README: bảng chất lượng bộ tách hình ghi tỷ lệ trang có lỗi nặng theo phần trăm (3,5% và 3,4%), kèm định nghĩa và giải thích việc Agent đối chiếu, cắt lại hình hỏng.
+
 ## [1.0.18] - 2026-12-11
 - Chỉ dẫn dựng bố cục (`si_layout.md`, `si_translation.md`) dùng thuật ngữ chuẩn của ngành web thay cho những từ dịch gượng hoặc sai nghĩa: *Typography*, *sans-serif*, `font-weight` (thay cho "trọng số"), `badge`, *Base CSS*, *media query*, *Pre-flight Checklist*, và "nhiễu (noise)" của bản scan (thay cho "tạp âm", vốn là nhiễu âm thanh). Quy tắc không đổi.
 - Bộ dự phòng tách hình dùng đường dẫn tuyệt đối khi gọi `pdftoppm`/`pdfimages`, nên PDF có tên bắt đầu bằng dấu `-` (vd `-mono.pdf`) không còn bị hiểu nhầm thành tùy chọn và làm lỗi bước dựng ảnh trang.
