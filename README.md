@@ -14,7 +14,7 @@ Task cung cấp một máy tính ảo để người dùng có thể thực thi 
 Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luka-Loop) dùng trên máy để bàn kết hợp với Antigravity khá tiện, nhưng nó vẫn có một số hạn chế như:
 - Phụ thuộc vào nền tảng Windows, chưa có cho máy Mac;
 - Người dùng cần tải phần mềm 30MB về máy và phải có thêm Antigravity;
-- Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web [Gemini Task dịch 50 trang trên tài khoản miễn phí chỉ hết khoảng 10% ngưỡng 5h!];
+- Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web (Gemini Task dịch 50 trang trên tài khoản miễn phí chỉ hết khoảng 10% ngưỡng 5 giờ);
 
 Vậy là tôi tạo SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
 
@@ -97,7 +97,7 @@ Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói t�
 ## Về bộ tách hình
 Công cụ dùng PyMuPDF trước, vì đó là thư viện gốc bên Luka-Loop và đã được tối ưu để tách hình chính xác. Nếu máy ảo không cài được PyMuPDF, công cụ tự chuyển sang **bộ dự phòng** (pypdf + pdfplumber + Pillow + pdftoppm) mà bạn không phải làm gì thêm.
 
-Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), bộ dự phòng **không kém** PyMuPDF, nhưng **chậm hơn khoảng 5 lần** (tuy nhiên việc chậm hơn này KHÔNG gây chờ đợi lâu thêm đáng kể về mặt giá trị tuyệt đối, với 30 hình trong tài liệu, bạn chỉ phải chờ thêm 15s):
+Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), bộ dự phòng **không kém** PyMuPDF, nhưng **chậm hơn khoảng 5 lần** (tuy nhiên việc chậm hơn này KHÔNG gây chờ đợi lâu thêm đáng kể về mặt giá trị tuyệt đối, với 30 hình trong tài liệu, bạn chỉ phải chờ thêm khoảng 15 giây):
 
 | | PyMuPDF | Bộ dự phòng |
 |---|---|---|
