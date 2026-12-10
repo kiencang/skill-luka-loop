@@ -2305,7 +2305,8 @@ class Document:
     def __init__(self, path: str | Path | None = None) -> None:
         from pypdf import PdfReader, PdfWriter
 
-        self._path = Path(path) if path is not None else None
+        # Absolute, so pdftoppm/pdfimages never read a file named like an option ("-mono") as one.
+        self._path = Path(path).resolve() if path is not None else None
         self._reader: Any = PdfReader(str(self._path)) if self._path is not None else None
         self._writer: Any = PdfWriter() if self._path is None else None
         self._plumber: Any = None
