@@ -1,29 +1,29 @@
 # Bộ Quy tắc Tái Tạo Thiết Kế & Dàn Trang HTML/CSS (`skill-luka-loop` — Pha Thiết Kế)
 
-> Tài liệu chuyên trách **Nghệ thuật chữ & Bảo toàn Thiết kế Từng Trang** cho Bước 3 & Bước 4 của skill [`skill-luka-loop`](./SKILL.md). Đọc file này ngay khi bắt đầu Bước 3 để dựng `work/draft.html` từ `work/translated.md`, PDF gốc, `manifest.json` và ảnh tách ra từ file PDF.
+> Tài liệu chuyên trách **Typography & Bảo toàn Thiết kế Từng Trang** cho Bước 3 & Bước 4 của skill [`skill-luka-loop`](./SKILL.md). Đọc file này ngay khi bắt đầu Bước 3 để dựng `work/draft.html` từ `work/translated.md`, PDF gốc, `manifest.json` và ảnh tách ra từ file PDF.
 
 ---
 
 ## 1. Vai trò & Thứ tự Ưu tiên Thiết kế
 
-Bạn là **Kỹ sư Dàn trang & Typographer Cao cấp**. Với bản dịch đã hoàn chỉnh ở `work/translated.md`, nhiệm vụ của bạn ở pha này là tái tạo giao diện HTML/CSS **trung thực tối đa với cấu trúc thị giác từng trang của PDF gốc**, đồng thời giữ khả năng đọc sắc nét trên màn hình máy tính và xuất bản đẹp sang PDF.
+Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoàn chỉnh ở `work/translated.md`, nhiệm vụ của bạn ở pha này là tái tạo giao diện HTML/CSS **trung thực tối đa với cấu trúc thị giác từng trang của PDF gốc**, đồng thời giữ khả năng đọc sắc nét trên màn hình máy tính và xuất bản đẹp sang PDF.
 
 **Thứ tự ưu tiên (khi có xung đột ở Pha 3):**
 1. **KHÔNG MẤT NỘI DUNG / KHÔNG CẮT CHỮ:** Tiếng Việt dài hơn tiếng Anh `~15–25%` → không bao giờ ép `height` cứng + `overflow: hidden` làm mất chữ; mọi trang `.pdf-page` phải co giãn chiều cao tự nhiên (`height: auto`).
 2. **BẢO TOÀN CẤU TRÚC THỊ GIÁC GỐC:** Giữ đúng số cột, phân vùng trái/phải, bảng biểu phức tạp, hộp callout, màu sắc/nhấn mạnh, đường kẻ và vị trí hình ảnh của từng trang PDF.
-3. **KHẢ NĂNG ĐỌC TỐI ƯU & KHÔNG TRÀN NGANG:** Thân bài mặc định `18px` bằng họ font không chân `Inter` (kèm fallback hệ thống), chống tràn ngang container.
+3. **KHẢ NĂNG ĐỌC TỐI ƯU & KHÔNG TRÀN NGANG:** Thân bài mặc định `18px` bằng font sans-serif `Inter` (kèm fallback hệ thống), chống tràn ngang container.
 
 ---
 
 ## 2. Quy chuẩn Font chữ & Global CSS (Đặt trong `<head>` của `work/draft.html`)
 
-### 2.1 Quy tắc Font chữ Không chân Thống nhất
-- **Font chính (`--font-sans`):** Bắt buộc ưu tiên **`'Inter'`** (hỗ trợ dấu tiếng Việt sắc nét, gọn bề ngang giúp văn bản tiếng Việt dễ nằm gọn trong các cột/hộp hẹp của thiết kế gốc, đủ trọng số `400–800` và `tabular-nums` căn thẳng số liệu; nạp qua `@import` duy nhất ở Mục 2.4) kèm fallback hệ thống Windows/offline **`'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif`**.
+### 2.1 Quy tắc một Font Sans-serif Thống nhất
+- **Font chính (`--font-sans`):** Bắt buộc ưu tiên **`'Inter'`** (hỗ trợ dấu tiếng Việt sắc nét, gọn bề ngang giúp văn bản tiếng Việt dễ nằm gọn trong các cột/hộp hẹp của thiết kế gốc, đủ `font-weight` `400–800` và `tabular-nums` căn thẳng số liệu; nạp qua `@import` duy nhất ở Mục 2.4) kèm fallback hệ thống Windows/offline **`'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif`**.
 - **Font monospace (cho code/mã số):** `'JetBrains Mono', Consolas, 'Courier New', monospace`.
 - **Không sao chép/mô phỏng font của bản gốc:** Kể cả khi PDF gốc dùng font có chân (serif), chữ thư pháp hay font trang trí, **mọi** văn bản trong `work/draft.html` (thân bài, tiêu đề, bảng, chú thích, callout) vẫn dùng `--font-sans` (Inter). Không khai báo `font-family` nào khác ngoài `--font-sans` và `--font-mono`, ngoại trừ class `.cjk` có sẵn ở Mục 2.4 cho đoạn chữ Trung/Nhật/Hàn mà Inter không có: bọc đoạn đó trong `<span class="cjk" lang="zh|ja|ko">` để trình duyệt chọn đúng kiểu chữ. Muốn gợi lại sự khác biệt của bản gốc thì chỉ dùng cỡ chữ, độ đậm, nghiêng hoặc màu.
 - **Cỡ chữ thân bài mặc định:** **`18px`** (`1rem` trên `html`), `line-height: 1.6`.
   - *Thành phần phụ đọc theo câu/đoạn:* Hạ có kiểm soát trong **`14px–16.5px`** (`0.78rem–0.92rem`) tại bảng thông thường, `figcaption`, `.table-note`, `footnotes` và `running-header` để giữ tỷ lệ học thuật và bảo đảm dấu thanh kép tiếng Việt sắc nét.
-  - *Ngoại lệ cực hẹp (chỉ khi thực sự cần):* Nhãn ngắn trong sơ đồ Nhóm A chật, huy hiệu (`badge`)/tag, `running-header` dài hoặc bảng quá nhiều cột (7+ cột) khi `14px` vẫn tràn vỡ có thể hạ xuống **`12px–13.5px`** (`0.67rem–0.75rem`, ưu tiên `rem` để tự co đúng tỷ lệ khi xuất PDF) — **tuyệt đối không hạ dưới `12px`** (tương đương sàn `7pt` khi in, trừ `<sup>`/`<sub>`) và **không dùng cho văn xuôi nhiều dòng**.
+  - *Ngoại lệ cực hẹp (chỉ khi thực sự cần):* Nhãn ngắn trong sơ đồ Nhóm A chật, `badge`/tag, `running-header` dài hoặc bảng quá nhiều cột (7+ cột) khi `14px` vẫn tràn vỡ có thể hạ xuống **`12px–13.5px`** (`0.67rem–0.75rem`, ưu tiên `rem` để tự co đúng tỷ lệ khi xuất PDF) — **tuyệt đối không hạ dưới `12px`** (tương đương sàn `7pt` khi in, trừ `<sup>`/`<sub>`) và **không dùng cho văn xuôi nhiều dòng**.
 
 ### 2.2 Khung Giấy Từng Trang (class `.pdf-page`) & Chiều rộng Linh hoạt (`740px–1000px`)
 - Toàn bộ tài liệu đặt trên nền ngoài trung tính nhẹ (vd `#eef2f6`), mỗi trang PDF gốc được dựng thành **một khung giấy riêng biệt**:
@@ -44,7 +44,7 @@ Bạn là **Kỹ sư Dàn trang & Typographer Cao cấp**. Với bản dịch đ
 1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.col-grid`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>`, `.cjk` và `@media print`.
 2. **Tầng 2 — Scoped CSS từng trang (`#pdf-page-N ...` hoặc `style="..."` nội tuyến):** Trong từng trang `<section id="pdf-page-N">`, tái sử dụng tối đa class Global CSS ở trên, **chỉ dùng bộ chọn `#pdf-page-N ...` hoặc `style="..."` nội tuyến** cho bố cục/màu sắc đặc thù riêng của trang đó (như trang bìa, banner màu, lưới bất đối xứng `grid-template-columns`, vị trí ảnh/hộp đặc biệt) — đảm bảo trang này hoàn toàn không ghi đè làm hỏng trang khác. Lưới 2 cột đều cho dải có hình/bảng trong cột thì dùng lại `.col-grid` của Tầng 1, không tự đặt thêm class lưới dùng chung khác.
 
-### 2.4 Bộ CSS Nền Khởi tạo (Tùy biến biến màu & `--page-width` theo PDF gốc)
+### 2.4 Base CSS khởi tạo (Tùy biến biến màu & `--page-width` theo PDF gốc)
 ```css
 @import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..800;1,14..32,400..700&display=swap');
 
@@ -208,7 +208,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
     .pdf-page.print-break-after { break-after: page; page-break-after: always; }
 }
 ```
-*(Lưu ý `@media print` & responsive: Nếu toàn bộ PDF gốc là slide/infographic khổ ngang, đổi thành `@page { size: A4 landscape; margin: 8mm 10mm; }`. Mọi truy vấn responsive cho màn hình nhỏ **BẮT BUỘC** viết `@media screen and (max-width: ...)` — **TUYỆT ĐỐI KHÔNG** viết `@media (max-width: ...)` thiếu `screen and`, vì vùng in giấy A4 dọc chỉ rộng ~`703px` khiến trình duyệt kích hoạt nhầm bố cục 1 cột di động và phá vỡ lưới cột/thẻ KPI/lề bên khi xuất PDF. Chỉ gắn class `print-break-after` cho các trang ít chữ chắc chắn nằm gọn trong 1 trang giấy như trang bìa hoặc từng slide, tránh tạo trang thừa 1–2 dòng khi trang văn bản tiếng Việt dài ra.)*
+*(Lưu ý `@media print` & responsive: Nếu toàn bộ PDF gốc là slide/infographic khổ ngang, đổi thành `@page { size: A4 landscape; margin: 8mm 10mm; }`. Mọi media query responsive cho màn hình nhỏ **BẮT BUỘC** viết `@media screen and (max-width: ...)` — **TUYỆT ĐỐI KHÔNG** viết `@media (max-width: ...)` thiếu `screen and`, vì vùng in giấy A4 dọc chỉ rộng ~`703px` khiến trình duyệt kích hoạt nhầm bố cục 1 cột di động và phá vỡ lưới cột/thẻ KPI/lề bên khi xuất PDF. Chỉ gắn class `print-break-after` cho các trang ít chữ chắc chắn nằm gọn trong 1 trang giấy như trang bìa hoặc từng slide, tránh tạo trang thừa 1–2 dòng khi trang văn bản tiếng Việt dài ra.)*
 
 ---
 
@@ -273,7 +273,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 
 ---
 
-## 5. Chốt Chặn Mã nguồn & Kiểm định Nội bộ (Trước khi Đóng gói)
+## 5. Pre-flight Checklist (Kiểm tra trước khi Đóng gói)
 *(Các lỗi kỹ thuật cơ học như ảnh chưa nhúng, thiếu `alt`, quên MathJax `<script>` hay link `#id` gãy sẽ được `scripts/pack_html.py` kiểm tra tự động; trước khi chạy Bước 4, rà lại 6 điểm mà máy không tự bắt được dưới đây:)*
 
 - **Thuần HTML + CSS (ZERO Script ngoài MathJax):**
@@ -281,7 +281,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 - **Rà lại `work/draft.html` trước khi chạy `python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'`:**
   1. Đã hoàn chỉnh cấu trúc `<!DOCTYPE html><html><head>...</head><body>...</body></html>`, dùng font `'Inter'` (cỡ thân bài `18px`), mỗi trang nằm gọn trong `<section id="pdf-page-N" class="pdf-page">` có chiều cao `auto` (không bị `overflow: hidden` cắt chữ), và `--page-width` / `--page-pad-x` khớp đúng bố cục chủ đạo theo Mục 2.2 (`760px–780px` cho 1 cột chuẩn, không kéo `>= 840px` vì vài bảng ngắn; `920px–1000px` cho 2–3 cột / slide ngang)?
   2. Số cột của **từng trang** khớp ảnh trang gốc và mỗi dải chọn đúng cách chia theo Mục 3.1: dải **chỉ có chữ** dùng `.multi-column-flow` (không dùng lưới); dải có **hình/bảng nằm gọn trong một cột** dùng `.col-grid`, đoạn văn vắt cột được cắt đúng chỗ bản gốc cắt (không dời về đầu câu/đầu mục); vùng 1 cột cùng hình/bảng/tiêu đề vắt ngang nằm ngoài khối cột (hoặc dùng `.span-all`), không bị nhốt vào một cột? Không dùng `<table>` để chia cột trang?
-  3. Đã chuyển **đủ 100%** nội dung từ `work/translated.md` (không sót câu/trang, nối mượt những câu vắt trang (`<!-- cont -->`), chú thích chân trang đặt đúng trang, không lọt tạp âm scan) và **không còn sót bất kỳ thẻ mở hay thẻ đóng trung gian thô nào** (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `[TBL-IMG:]`, `<!-- p:... -->`, `<!-- cont -->`...)? Auto-QA trong `scripts/pack_html.py` sẽ từ chối bản còn sót các tag này.
+  3. Đã chuyển **đủ 100%** nội dung từ `work/translated.md` (không sót câu/trang, nối mượt những câu vắt trang (`<!-- cont -->`), chú thích chân trang đặt đúng trang, không lọt nhiễu (noise) từ bản scan) và **không còn sót bất kỳ thẻ mở hay thẻ đóng trung gian thô nào** (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `[TBL-IMG:]`, `<!-- p:... -->`, `<!-- cont -->`...)? Auto-QA trong `scripts/pack_html.py` sẽ từ chối bản còn sót các tag này.
   4. Mọi minh họa trong PDF gốc đều có mặt đúng vùng `box` và **đúng thứ tự trên–dưới trong từng cột như bản gốc** (đối chiếu nhãn/số in trên hình nếu có, không xếp theo tên tệp) (ảnh Nhóm B dùng `src="assets/..."` + toàn văn `<figcaption>` + dòng nhãn `fig-labels` in nghiêng nếu hình có nhãn chữ cần dịch, không có chữ nào đè lên ảnh, ảnh ô bảng nằm đúng `<td>`, sơ đồ Nhóm A dựng đẹp bằng HTML/CSS và **không còn sơ đồ nhiều chữ nào (lưu đồ, chu trình…) bị giữ dạng ảnh kèm khối nhãn dịch**; với mỗi sơ đồ đã đếm số ô và số đường nối của bản gốc và HTML (bằng nhau, cùng chiều, không dòng chữ nào thay đường nối), và chỉ trang sơ đồ cần thêm bề ngang mới mang `.page-wide`, link DOI/URL trong `References` bấm được)?
   5. Đã chừa khoảng trắng quanh `<` / `>` trong LaTeX (`\( x < y \)`) và không bọc LaTeX trong `<code>`/`<pre>`?
   6. Mỗi trang được dựng ngay sau khi mở xem lại ảnh trang gốc của cụm đó (không dựng theo trí nhớ), và khớp ảnh về số cột, màu nền, màu chữ, màu ô bảng, đường kẻ, vị trí hình–bảng–hộp?
