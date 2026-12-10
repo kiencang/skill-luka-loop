@@ -14,7 +14,7 @@ Task cung cấp một máy tính ảo để người dùng có thể thực thi 
 Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luka-Loop) dùng trên máy để bàn kết hợp với Antigravity khá tiện, nhưng nó vẫn có một số hạn chế như:
 - Phụ thuộc vào nền tảng Windows, chưa có cho máy Mac;
 - Người dùng cần tải phần mềm 30MB về máy và phải có thêm Antigravity;
-- Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web;
+- Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web [Gemini Task dịch 50 trang trên tài khoản miễn phí chỉ hết khoảng 10% ngưỡng 5h!];
 
 Vậy là tôi tạo SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
 
