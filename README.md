@@ -5,22 +5,20 @@
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
 </p>
 
+Ưu điểm chính:
+- Rất nhỏ gọn, chỉ khoảng 250 KB, dễ dùng với cả người không rành về công nghệ;
+- Tận dụng được ngưỡng miễn phí cao của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
+- Bảo toàn định dạng tốt, bao gồm cả bố cục, hình ảnh & công thức toán học phức tạp;
+
 Ngày 04/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản (bao gồm cả miễn phí), mà trước đây chỉ gói từ Gemini Pro (20$/tháng) trở lên mới có.
 
 Và một việc mà bạn có thể làm với Task (Nhiệm vụ) đó là dịch.
 
-Task cung cấp một máy tính ảo để người dùng có thể thực thi các công việc phức tạp gần tương tự trên chính máy cá nhân, do vậy chúng ta được cung cấp sức mạnh lớn hơn & an toàn hơn.
-
-Trước đây tôi có ứng dụng [Luka-Loop](https://github.com/kiencang/Luka-Loop) dùng trên máy để bàn kết hợp với Antigravity khá tiện, nhưng nó vẫn có một số hạn chế như:
-- Phụ thuộc vào nền tảng Windows, chưa có cho máy Mac;
-- Người dùng cần tải phần mềm 30MB về máy và phải có thêm Antigravity;
-- Ngưỡng miễn phí trên Antigravity không dồi dào như Gemini bản web (Gemini Task dịch 50 trang trên tài khoản miễn phí chỉ hết khoảng 10% ngưỡng 5 giờ);
-
-Vậy là tôi tạo SKILL này để ai muốn có phiên bản Luka-Loop trên Task có thể dùng.
+Task cung cấp một máy tính ảo để người dùng có thể thực thi các công việc phức tạp gần tương tự trên chính máy cá nhân, do vậy chúng ta được cung cấp **sức mạnh lớn hơn** & **an toàn hơn**.
 
 Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini, giúp bạn dịch các tài liệu khoa học từ Anh sang Việt dễ dàng hơn.
 
-Trước hết, bạn hãy tải bản phát hành mới nhất của Skill (rất nhỏ gọn, chỉ khoảng 250KB): [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+Trước hết, bạn hãy tải bản phát hành mới nhất của Skill: [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
 ## Video hướng dẫn
 Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn từng bước bên dưới.
