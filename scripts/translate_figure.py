@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Pure-image figure label localization (Tesseract OCR + OpenCV + Pillow + optional PyCairo; no PyMuPDF).
+
+  check
+  ocr    --img <in.png> --out <work/fig_ocr.json> [--rotate 0|90|180|270] [--lang eng] [--psm N] [--min-conf 30]
+  apply  --img <in.png> --spec <work/fig_spec.json> --out <work/assets/fig_vi.png>
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_LUKA_DIR = str(Path(__file__).resolve().parent / "luka")
+if _LUKA_DIR not in sys.path:
+    sys.path.insert(0, _LUKA_DIR)
+
+from figure_translator import apply_figure_spec, check_dependencies, ocr_figure  # noqa: E402
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="action", required=True)
+
+    sub.add_parser("check", help="Check availability of Tesseract OCR, OpenCV, Pillow, PyCairo, and Vietnamese fonts")
+
+    p_ocr = sub.add_parser("ocr", help="Run two-pass Tesseract OCR on a figure image and emit JSON boxes")
+    p_ocr.add_argument("--img", required=True)
+    p_ocr.add_argument("--out", required=True)
+    p_ocr.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270])
+    p_ocr.add_argument("--lang", default="eng")
+    p_ocr.add_argument("--psm", type=int, default=None, help="one Tesseract page-segmentation mode (default: 3, 11 and 12)")
+    p_ocr.add_argument("--min-conf", type=float, default=30.0)
+
+    p_apply = sub.add_parser("apply", help="Erase English text and render Vietnamese labels from a JSON spec")
+    p_apply.add_argument("--img", required=True)
+    p_apply.add_argument("--spec", required=True)
+    p_apply.add_argument("--out", required=True)
+
+    args = ap.parse_args()
+    if args.action == "check":
+        status = check_dependencies()
+        print(json.dumps(status, ensure_ascii=False, indent=2))
+        if not status["ok"]:
+            sys.exit(1)
+    elif args.action == "ocr":
+        ocr_figure(
+            Path(args.img),
+            Path(args.out),
+            rotate=args.rotate,
+            lang=args.lang,
+            psm=args.psm,
+            min_conf=args.min_conf,
+        )
+    else:
+        apply_figure_spec(Path(args.img), Path(args.spec), Path(args.out))
+
+
+if __name__ == "__main__":
+    main()

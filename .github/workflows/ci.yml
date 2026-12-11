@@ -58,14 +58,15 @@ jobs:
           cache-dependency-path: |
             scripts/requirements.txt
             tests/requirements-fallback.txt
+            tests/requirements-figure.txt
 
-      - name: Install poppler-utils (pdftoppm for the fallback engine)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Install poppler-utils (pdftoppm for the fallback engine) and Tesseract (figure translation)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr fonts-dejavu-core
 
-      - name: Install PyMuPDF and the fallback stack
+      - name: Install PyMuPDF, the fallback stack and the figure-translation stack
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt
+          python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt -r tests/requirements-figure.txt
 
       - name: Run unit and end-to-end tests (PyMuPDF + forced fallback)
         env:
@@ -78,5 +79,5 @@ jobs:
           PYTHONUTF8: '1'
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          python -m unittest tests.test_skill_cli tests.test_compat_render -v 2>&1 | tee cli.log
+          python -m unittest tests.test_skill_cli tests.test_compat_render tests.test_figure_translator -v 2>&1 | tee cli.log
           if grep -q "skipped '" cli.log; then echo "::error::engine-dependent tests were skipped"; exit 1; fi

@@ -1,0 +1,723 @@
+"""Pure-image figure label OCR, erase/inpainting, and Vietnamese overlay (zero PyMuPDF dependency).
+
+Uses Tesseract OCR (`pytesseract`), OpenCV (`cv2`), NumPy, Pillow (with libraqm), and optional PyCairo
+for curved arc labels. Designed for agent-in-the-loop figure localization (`ocr` -> edit spec -> `apply`).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+from path_guards import (
+    assert_local_no_unc_path,
+    assert_safe_output_path,
+    get_allowed_crop_input_roots,
+    resolve_safe_crop_input_file,
+)
+
+# Limits matching image_ops.py without importing PyMuPDF
+MAX_IMAGE_FILE_BYTES = 50 * 1024 * 1024
+MAX_IMAGE_PIXELS = 50_000_000
+MAX_IMAGE_DIM = 16000
+
+# Tesseract page-segmentation modes run by `ocr` when --psm is not given.
+DEFAULT_PSMS = (3, 11, 12)
+
+_FONT_CANDIDATES: dict[str, list[str]] = {
+    "bold": [
+        "/usr/share/fonts/opentype/inter/Inter-Bold.otf",
+        "/usr/share/fonts/truetype/inter/Inter-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ],
+    "semibold": [
+        "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf",
+        "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
+        "/usr/share/fonts/opentype/inter/Inter-Bold.otf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ],
+    "medium": [
+        "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
+        "/usr/share/fonts/truetype/inter/Inter-Medium.ttf",
+        "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ],
+    "regular": [
+        "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+        "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ],
+}
+
+
+def _resolve_font_path(weight: str = "medium") -> str:
+    """Find an installed Vietnamese-capable sans-serif TrueType/OpenType font."""
+    key = (weight or "medium").strip().lower()
+    if key not in _FONT_CANDIDATES:
+        key = "medium"
+    for cand in _FONT_CANDIDATES[key]:
+        if os.path.isfile(cand):
+            return cand
+    # Fallback via fontconfig `fc-match`
+    fc_match = shutil.which("fc-match")
+    if fc_match:
+        pattern = "sans-serif:bold:lang=vi" if key in ("bold", "semibold") else "sans-serif:lang=vi"
+        try:
+            out = subprocess.check_output(
+                [fc_match, "-f", "%{file}", pattern],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=5,
+            ).strip()
+            if out and os.path.isfile(out):
+                return out
+        except (OSError, subprocess.SubprocessError):
+            pass
+    raise FileNotFoundError(
+        f"No Vietnamese-capable sans-serif font found for weight='{weight}'. "
+        "Install Inter, Noto Sans, or DejaVu Sans."
+    )
+
+
+def _check_safe_image(img_path: Path) -> None:
+    if not img_path.is_file():
+        raise FileNotFoundError(f"Image file not found: {img_path}")
+    size_bytes = img_path.stat().st_size
+    if size_bytes > MAX_IMAGE_FILE_BYTES:
+        raise ValueError(f"Refusing oversized image ({size_bytes:,} bytes): {img_path}")
+
+
+def _validate_rotation(rotate: int) -> int:
+    rot = int(rotate) % 360
+    if rot not in (0, 90, 180, 270):
+        raise ValueError(f"Invalid --rotate value {rotate}; must be one of 0, 90, 180, 270 (clockwise degrees).")
+    return rot
+
+
+def _rotate_bgr(img_bgr: Any, rotate: int) -> Any:
+    import cv2
+
+    rot = _validate_rotation(rotate)
+    if rot == 90:
+        return cv2.rotate(img_bgr, cv2.ROTATE_90_CLOCKWISE)
+    if rot == 180:
+        return cv2.rotate(img_bgr, cv2.ROTATE_180)
+    if rot == 270:
+        return cv2.rotate(img_bgr, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    return img_bgr
+
+
+def check_dependencies() -> dict[str, Any]:
+    """Check availability of pure-image figure translation dependencies (no PyMuPDF)."""
+    status: dict[str, Any] = {"ok": True, "missing": [], "optional_missing": []}
+    for mod in ("cv2", "numpy", "PIL", "pytesseract"):
+        try:
+            __import__(mod)
+            status[mod] = True
+        except ImportError:
+            status[mod] = False
+            status["ok"] = False
+            status["missing"].append(mod)
+
+    tess = shutil.which("tesseract")
+    status["tesseract_cli"] = bool(tess)
+    if not tess:
+        status["ok"] = False
+        status["missing"].append("tesseract (CLI)")
+
+    try:
+        import cairo  # noqa: F401
+
+        status["cairo"] = True
+    except ImportError:
+        status["cairo"] = False
+        status["optional_missing"].append("pycairo (curved arc text)")
+
+    try:
+        from PIL import features
+
+        status["pillow_raqm"] = bool(features.check("raqm"))
+    except Exception:
+        status["pillow_raqm"] = False
+
+    try:
+        status["font_regular"] = _resolve_font_path("regular")
+        status["font_bold"] = _resolve_font_path("bold")
+    except FileNotFoundError:
+        status["font_regular"] = None
+        status["font_bold"] = None
+        status["ok"] = False
+        status["missing"].append("Vietnamese sans-serif font")
+
+    return status
+
+
+def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -> dict[str, Any]:
+    """Estimate background colour, text colour and polarity from the core of the box.
+
+    The core (the box minus a thin inset) is used instead of the box border: a box drawn around a label inside a
+    coloured pill or badge often reaches past the pill onto the page around it, and that border would be taken for
+    the background. Text strokes are a minority of the core, so the median core colour is the background.
+    """
+    import cv2
+    import numpy as np
+
+    h, w = img_bgr.shape[:2]
+    x0, x1 = max(0, min(w, x0)), max(0, min(w, x1))
+    y0, y1 = max(0, min(h, y0)), max(0, min(h, y1))
+    roi = img_bgr[y0:y1, x0:x1]
+    if roi.size == 0:
+        return {"bg_uniform": True, "bg_bgr": [255, 255, 255], "fg_bgr": [17, 24, 39], "fg_mode": "dark_on_light"}
+
+    rh, rw = roi.shape[:2]
+    iy, ix = max(1, rh // 8), max(1, rw // 25)
+    core = roi[iy : rh - iy, ix : rw - ix] if (rh > 2 * iy + 2 and rw > 2 * ix + 2) else roi
+    core_px = core.reshape(-1, 3).astype(np.float32)
+    bg = np.median(core_px, axis=0)
+    bg_bgr = [int(round(v)) for v in bg]
+
+    gray = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY).reshape(-1).astype(np.float32)
+    bg_lum = float(0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2])
+    delta = gray - bg_lum
+    text = np.abs(delta) > 40
+    if np.any(text):
+        fg_mode = "light_on_dark" if float(np.mean(delta[text])) > 0 else "dark_on_light"
+        strong = np.abs(delta) >= 0.6 * float(np.max(np.abs(delta)))
+        fg_bgr = [int(round(v)) for v in np.median(core_px[strong], axis=0)]
+    else:
+        fg_mode = "light_on_dark" if bg_lum < 128 else "dark_on_light"
+        fg_bgr = [255, 255, 255] if fg_mode == "light_on_dark" else [39, 24, 17]
+    plain = np.abs(delta) <= 25
+    bg_std = float(np.max(np.std(core_px[plain], axis=0))) if np.count_nonzero(plain) > 4 else 0.0
+
+    return {
+        "bg_uniform": bg_std < 10.0,
+        "bg_bgr": bg_bgr,
+        "fg_bgr": fg_bgr,
+        "fg_mode": fg_mode,
+    }
+
+
+def _run_tesseract_lines(gray_img: Any, lang: str, psm: int, min_conf: float, pass_tag: str) -> list[dict[str, Any]]:
+    import pytesseract
+
+    data = pytesseract.image_to_data(
+        gray_img,
+        lang=lang,
+        config=f"--psm {int(psm)}",
+        output_type=pytesseract.Output.DICT,
+    )
+    lines: dict[tuple[int, int, int], dict[str, Any]] = {}
+    n = len(data["text"])
+    for i in range(n):
+        txt = (data["text"][i] or "").strip()
+        try:
+            conf = float(data["conf"][i])
+        except (TypeError, ValueError):
+            conf = -1.0
+        if not txt or conf < min_conf:
+            continue
+        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+        x, y, bw, bh = int(data["left"][i]), int(data["top"][i]), int(data["width"][i]), int(data["height"][i])
+        if key not in lines:
+            lines[key] = {
+                "words": [],
+                "confs": [],
+                "x0": x,
+                "y0": y,
+                "x1": x + bw,
+                "y1": y + bh,
+                "pass": pass_tag,
+            }
+        lines[key]["words"].append(txt)
+        lines[key]["confs"].append(conf)
+        lines[key]["x0"] = min(lines[key]["x0"], x)
+        lines[key]["y0"] = min(lines[key]["y0"], y)
+        lines[key]["x1"] = max(lines[key]["x1"], x + bw)
+        lines[key]["y1"] = max(lines[key]["y1"], y + bh)
+
+    results: list[dict[str, Any]] = []
+    for item in lines.values():
+        results.append(
+            {
+                "text": " ".join(item["words"]),
+                "box": [item["x0"], item["y0"], item["x1"], item["y1"]],
+                "conf": round(sum(item["confs"]) / max(1, len(item["confs"])), 1),
+                "pass": item["pass"],
+            }
+        )
+    return results
+
+
+def _box_overlap_ratio(a: list[int], b: list[int]) -> float:
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0.0
+    inter = (ix1 - ix0) * (iy1 - iy0)
+    area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+    return inter / area_a
+
+
+def ocr_figure(
+    img_path: Path,
+    out_json: Path,
+    *,
+    rotate: int = 0,
+    lang: str = "eng",
+    psm: int | None = None,
+    min_conf: float = 30.0,
+) -> Path:
+    """Run two-pass Tesseract OCR (normal + inverted) on a figure PNG and write line boxes to JSON."""
+    assert_local_no_unc_path(img_path, "--img")
+    safe_out = assert_safe_output_path(out_json, label="--out", is_directory=False)
+    assert safe_out is not None
+    allowed_roots = get_allowed_crop_input_roots(json_dir=safe_out.parent, dest_dir=safe_out.parent)
+    safe_in = resolve_safe_crop_input_file(str(img_path), allowed_roots)
+    _check_safe_image(safe_in)
+    rot = _validate_rotation(rotate)
+
+    import cv2
+
+    img_bgr = cv2.imread(str(safe_in), cv2.IMREAD_COLOR)
+    if img_bgr is None:
+        raise ValueError(f"Could not decode image: {safe_in}")
+    h, w = img_bgr.shape[:2]
+    if max(w, h) > MAX_IMAGE_DIM or (w * h) > MAX_IMAGE_PIXELS:
+        raise ValueError(f"Refusing oversized image ({w}x{h}): {safe_in}")
+
+    img_bgr = _rotate_bgr(img_bgr, rot)
+    h, w = img_bgr.shape[:2]
+
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    inv = 255 - gray
+
+    # Sparse-text mode (11) misses labels inside coloured shapes, which the layout modes (3, 12) read; run them all
+    # on the image and its negative and keep the first reading of each place.
+    psms = (int(psm),) if psm else DEFAULT_PSMS
+    merged: list[dict[str, Any]] = []
+    for mode in psms:
+        for pass_tag, src in (("normal", gray), ("inverted", inv)):
+            for cand in _run_tesseract_lines(src, lang=lang, psm=mode, min_conf=min_conf, pass_tag=f"{pass_tag}/psm{mode}"):
+                if sum(ch.isalnum() for ch in cand["text"]) < 2:
+                    continue  # icons and stray strokes read as one character
+                if not any(_box_overlap_ratio(cand["box"], ex["box"]) > 0.5 for ex in merged):
+                    merged.append(cand)
+
+    merged.sort(key=lambda d: (d["box"][1] // 20, d["box"][0]))
+
+    enriched: list[dict[str, Any]] = []
+    for idx, entry in enumerate(merged, start=1):
+        x0, y0, x1, y1 = entry["box"]
+        appear = _estimate_box_appearance(img_bgr, x0, y0, x1, y1)
+        enriched.append(
+            {
+                "id": idx,
+                "text": entry["text"],
+                "box": [x0, y0, x1, y1],
+                "norm_box": [round(x0 / w, 4), round(y0 / h, 4), round(x1 / w, 4), round(y1 / h, 4)],
+                "conf": entry["conf"],
+                "pass": entry["pass"],
+                "fg_mode": appear["fg_mode"],
+                "fg_rgb": appear["fg_bgr"][::-1],
+                "bg_uniform": appear["bg_uniform"],
+                "bg_bgr": appear["bg_bgr"],
+            }
+        )
+
+    payload = {
+        "source_image": str(safe_in),
+        "image_size": [w, h],
+        "rotate": rot,
+        "line_count": len(enriched),
+        "lines": enriched,
+    }
+    safe_out.parent.mkdir(parents=True, exist_ok=True)
+    safe_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"OCR detected {len(enriched)} lines ({w}x{h}, rotate={rot}) -> {safe_out}")
+    return safe_out
+
+
+def _resolve_box_px(box: list[float], w: int, h: int) -> tuple[int, int, int, int]:
+    if not isinstance(box, list) or len(box) != 4:
+        raise ValueError(f"Expected 4-element box [x0, y0, x1, y1], got: {box}")
+    vals = [float(v) for v in box]
+    if all(0.0 <= v <= 1.0 for v in vals) and vals[2] <= 1.0 and vals[3] <= 1.0 and (vals[2] - vals[0]) <= 1.0:
+        x0, y0, x1, y1 = int(round(vals[0] * w)), int(round(vals[1] * h)), int(round(vals[2] * w)), int(round(vals[3] * h))
+    else:
+        x0, y0, x1, y1 = int(round(vals[0])), int(round(vals[1])), int(round(vals[2])), int(round(vals[3]))
+    x0, x1 = max(0, min(w, x0)), max(0, min(w, x1))
+    y0, y1 = max(0, min(h, y0)), max(0, min(h, y1))
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError(f"Invalid box coordinates {box} -> ({x0}, {y0}, {x1}, {y1})")
+    return x0, y0, x1, y1
+
+
+def _erase_rect_region(
+    img_bgr: Any,
+    box_px: tuple[int, int, int, int],
+    *,
+    erase_mode: str = "auto",
+    bg_rgb: list[int] | None = None,
+    pad: int = 3,
+) -> tuple[str, list[int]]:
+    """Erase the text strokes inside `box_px`; return the polarity and the original text colour (BGR).
+
+    Only stroke pixels are touched: a uniform background is restored by filling them with its colour, any other
+    background by TELEA inpainting. Large regions that touch the box edge (the page around a pill or badge that
+    the box overlaps) are left alone, so the shape the label sits in keeps its outline and colour.
+    """
+    import cv2
+    import numpy as np
+
+    h, w = img_bgr.shape[:2]
+    x0 = max(0, box_px[0] - pad)
+    y0 = max(0, box_px[1] - pad)
+    x1 = min(w, box_px[2] + pad)
+    y1 = min(h, box_px[3] + pad)
+
+    appear = _estimate_box_appearance(img_bgr, x0, y0, x1, y1)
+    fg_mode = appear["fg_mode"]
+    mode = (erase_mode or "auto").strip().lower()
+    if mode == "none":
+        return fg_mode, appear["fg_bgr"]
+
+    roi = img_bgr[y0:y1, x0:x1]
+    if roi.size == 0:
+        return fg_mode, appear["fg_bgr"]
+    bg = appear["bg_bgr"]
+    bg_lum = 0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+    effective_mode = mode
+    if mode in ("auto", "solid"):
+        effective_mode = "inpaint_light" if fg_mode == "light_on_dark" else "inpaint_dark"
+    if effective_mode == "inpaint_dark":
+        mask = (gray < bg_lum - 22).astype(np.uint8) * 255
+    elif effective_mode == "inpaint_light":
+        mask = (gray > bg_lum + 22).astype(np.uint8) * 255
+    else:
+        mask = (np.abs(gray - bg_lum) > 22).astype(np.uint8) * 255
+
+    # Drop big regions touching the box edge: page background around the shape, not text strokes.
+    rh, rw = mask.shape
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    for k in range(1, n):
+        cx, cy, cw, ch = stats[k, :4]
+        touches = cx == 0 or cy == 0 or cx + cw >= rw or cy + ch >= rh
+        if touches and (ch >= 0.8 * rh or cw >= 0.5 * rw):
+            mask[labels == k] = 0
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    mask = cv2.dilate(mask, kernel, iterations=1)
+
+    if bg_rgb is not None:
+        fill = [int(bg_rgb[2]), int(bg_rgb[1]), int(bg_rgb[0])]
+        roi[mask > 0] = fill
+        return fg_mode, appear["fg_bgr"]
+    if mode == "solid" or (mode == "auto" and appear["bg_uniform"]):
+        roi[mask > 0] = bg
+        return fg_mode, appear["fg_bgr"]
+
+    ctx = 6
+    cx0, cy0 = max(0, x0 - ctx), max(0, y0 - ctx)
+    cx1, cy1 = min(w, x1 + ctx), min(h, y1 + ctx)
+    full_mask = np.zeros((cy1 - cy0, cx1 - cx0), dtype=np.uint8)
+    full_mask[y0 - cy0 : y1 - cy0, x0 - cx0 : x1 - cx0] = mask
+    patch = img_bgr[cy0:cy1, cx0:cx1]
+    img_bgr[cy0:cy1, cx0:cx1] = cv2.inpaint(patch, full_mask, inpaintRadius=4, flags=cv2.INPAINT_TELEA)
+    return fg_mode, appear["fg_bgr"]
+
+
+def _erase_curved_arc(img_bgr: Any, arc_cfg: dict[str, Any], cx: float, cy: float) -> None:
+    """Erase contrasting text pixels strictly inside a circular arc band without touching arc borders."""
+    import cv2
+    import numpy as np
+
+    h, w = img_bgr.shape[:2]
+    r_in = float(arc_cfg["r_in"])
+    r_out = float(arc_cfg["r_out"])
+    start_deg = float(arc_cfg["start_angle_deg"])
+    end_deg = float(arc_cfg["end_angle_deg"])
+    margin = float(arc_cfg.get("margin", 8.0))
+    diff_thresh = float(arc_cfg.get("diff_threshold", 20.0))
+
+    yy, xx = np.mgrid[:h, :w]
+    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    ang = np.degrees(np.arctan2(yy - cy, xx - cx))  # -180..180
+
+    # Normalize angular span allowing wrap-around across +/-180 deg
+    if start_deg <= end_deg:
+        ang_mask = (ang >= start_deg) & (ang <= end_deg)
+    else:
+        ang_mask = (ang >= start_deg) | (ang <= end_deg)
+
+    region = (dist >= r_in + margin) & (dist <= r_out - margin) & ang_mask
+    if not np.any(region):
+        return
+
+    if "bg_color" in arc_cfg and arc_cfg["bg_color"] is not None:
+        rgb = arc_cfg["bg_color"]
+        col_bgr = np.array([int(rgb[2]), int(rgb[1]), int(rgb[0])], dtype=np.uint8)
+    else:
+        hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+        sat_region = region & (hsv[:, :, 1] > 100)
+        sample_px = img_bgr[sat_region] if np.any(sat_region) else img_bgr[region]
+        col_bgr = np.median(sample_px, axis=0).astype(np.uint8)
+
+    diff = np.linalg.norm(img_bgr.astype(np.float32) - col_bgr.astype(np.float32), axis=2)
+    text_mask = (region & (diff > diff_thresh)).astype(np.uint8) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    text_mask = cv2.dilate(text_mask, kernel, iterations=1)
+    text_mask &= region.astype(np.uint8) * 255
+    img_bgr[text_mask > 0] = col_bgr
+
+
+def _draw_curved_text_cairo(pil_img: Any, item: dict[str, Any]) -> Any:
+    """Draw curved Vietnamese text along a circular arc using PyCairo."""
+    import cairo
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    text = unicodedata.normalize("NFC", str(item.get("text", "")))
+    if not text:
+        return pil_img
+    cx = float(item["cx"])
+    cy = float(item["cy"])
+    radius = float(item["radius"])
+    center_angle_deg = float(item["center_angle_deg"])
+    font_size = float(item.get("font_size", 28))
+    clockwise = bool(item.get("clockwise", True))
+    letter_spacing = float(item.get("letter_spacing", 1.2))
+    rgb = item.get("color", [255, 255, 255])
+    color_rgba = (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, 1.0)
+    font_family = str(item.get("font_family", "Inter"))
+
+    rgba = pil_img.convert("RGBA")
+    bgra = cv2.cvtColor(np.array(rgba), cv2.COLOR_RGBA2BGRA)
+    h, w = bgra.shape[:2]
+    surface = cairo.ImageSurface.create_for_data(bgra, cairo.FORMAT_ARGB32, w, h, w * 4)
+    ctx = cairo.Context(surface)
+    weight = cairo.FONT_WEIGHT_BOLD if str(item.get("weight", "bold")).lower() in ("bold", "semibold") else cairo.FONT_WEIGHT_NORMAL
+    ctx.select_font_face(font_family, cairo.FONT_SLANT_NORMAL, weight)
+    ctx.set_font_size(font_size)
+    ctx.set_source_rgba(*color_rgba)
+
+    advances = [ctx.text_extents(ch).x_advance + letter_spacing for ch in text]
+    total_w = sum(advances) - letter_spacing
+    total_angle = total_w / radius
+    v_shift = ctx.text_extents("H").height / 2.0
+
+    center_rad = math.radians(center_angle_deg)
+    cur_angle = center_rad - total_angle / 2.0 if clockwise else center_rad + total_angle / 2.0
+
+    for ch, adv in zip(text, advances):
+        char_angle = adv / radius
+        mid_angle = cur_angle + (char_angle / 2.0 if clockwise else -char_angle / 2.0)
+
+        ctx.save()
+        ctx.translate(cx + radius * math.cos(mid_angle), cy + radius * math.sin(mid_angle))
+        ctx.rotate(mid_angle + math.pi / 2.0 if clockwise else mid_angle - math.pi / 2.0)
+        ext = ctx.text_extents(ch)
+        ctx.move_to(-ext.x_advance / 2.0, v_shift)
+        ctx.show_text(ch)
+        ctx.restore()
+
+        cur_angle += char_angle if clockwise else -char_angle
+
+    surface.flush()
+    return Image.fromarray(cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGBA)).convert("RGB")
+
+
+def _wrap_text(draw: Any, text: str, font: Any, max_w: int) -> list[str]:
+    lines: list[str] = []
+    for para in text.split("\n"):
+        words = para.split(" ")
+        cur = ""
+        for word in words:
+            test = (cur + " " + word).strip()
+            bb = draw.textbbox((0, 0), test, font=font)
+            if (bb[2] - bb[0]) <= max_w or not cur:
+                cur = test
+            else:
+                lines.append(cur)
+                cur = word
+        if cur:
+            lines.append(cur)
+    return lines
+
+
+def _draw_fitted_text(
+    draw: Any,
+    box_px: tuple[int, int, int, int],
+    text: str,
+    font_path: str,
+    *,
+    max_size: int,
+    min_size: int = 11,
+    color_rgb: tuple[int, int, int] = (17, 24, 39),
+    align: str = "left",
+    valign: str = "middle",
+    line_spacing: float = 1.18,
+) -> None:
+    from PIL import ImageFont
+
+    x0, y0, x1, y1 = box_px
+    bw = max(1, x1 - x0)
+    bh = max(1, y1 - y0)
+
+    chosen_font = None
+    chosen_lines = None
+    chosen_lh = None
+
+    for size in range(max_size, min_size - 1, -1):
+        font = ImageFont.truetype(font_path, size)
+        lines = _wrap_text(draw, text, font, bw)
+        max_lw = max((draw.textbbox((0, 0), ln, font=font)[2] - draw.textbbox((0, 0), ln, font=font)[0]) for ln in lines) if lines else 0
+        lh = size * line_spacing
+        if max_lw <= bw + 2 and (lh * len(lines)) <= bh + 4:
+            chosen_font, chosen_lines, chosen_lh = font, lines, lh
+            break
+
+    if chosen_font is None:
+        chosen_font = ImageFont.truetype(font_path, min_size)
+        chosen_lines = _wrap_text(draw, text, chosen_font, bw)
+        chosen_lh = min_size * line_spacing
+
+    total_h = chosen_lh * len(chosen_lines)
+    if valign == "top":
+        cur_y = float(y0)
+    elif valign == "bottom":
+        cur_y = float(y1) - total_h
+    else:
+        cur_y = float(y0) + (bh - total_h) / 2.0
+
+    for ln in chosen_lines:
+        bb = draw.textbbox((0, 0), ln, font=chosen_font)
+        lw = bb[2] - bb[0]
+        if align == "center":
+            lx = x0 + (bw - lw) / 2.0
+        elif align == "right":
+            lx = x1 - lw
+        else:
+            lx = float(x0)
+        draw.text((lx, cur_y), ln, font=chosen_font, fill=color_rgb)
+        cur_y += chosen_lh
+
+
+def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
+    """Erase English text and render Vietnamese labels onto a figure PNG according to a JSON spec."""
+    assert_local_no_unc_path(img_path, "--img")
+    assert_local_no_unc_path(spec_path, "--spec")
+    safe_out = assert_safe_output_path(out_path, label="--out", is_directory=False)
+    assert safe_out is not None
+
+    allowed_roots = get_allowed_crop_input_roots(json_dir=spec_path.parent, dest_dir=safe_out.parent)
+    safe_in = resolve_safe_crop_input_file(str(img_path), allowed_roots)
+    _check_safe_image(safe_in)
+    if not spec_path.is_file():
+        raise FileNotFoundError(f"Spec JSON not found: {spec_path}")
+
+    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(spec, dict):
+        raise ValueError(f"Figure translation spec must be a JSON object: {spec_path}")
+    rot = _validate_rotation(int(spec.get("rotate", 0)))
+
+    import cv2
+    from PIL import Image, ImageDraw
+
+    img_bgr = cv2.imread(str(safe_in), cv2.IMREAD_COLOR)
+    if img_bgr is None:
+        raise ValueError(f"Could not decode image: {safe_in}")
+    h, w = img_bgr.shape[:2]
+    if max(w, h) > MAX_IMAGE_DIM or (w * h) > MAX_IMAGE_PIXELS:
+        raise ValueError(f"Refusing oversized image ({w}x{h}): {safe_in}")
+
+    img_bgr = _rotate_bgr(img_bgr, rot)
+    h, w = img_bgr.shape[:2]
+
+    # 1. Erase curved arc text regions first (if any)
+    curved_items = spec.get("curved_items") or []
+    for c_item in curved_items:
+        if isinstance(c_item, dict) and isinstance(c_item.get("erase_arc"), dict):
+            _erase_curved_arc(img_bgr, c_item["erase_arc"], float(c_item["cx"]), float(c_item["cy"]))
+
+    # 2. Erase all rectangular text regions
+    items = spec.get("items") or []
+    resolved_items: list[tuple[dict[str, Any], tuple[int, int, int, int], list[int]]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        erase_box_raw = item.get("erase_box") or item.get("box")
+        if erase_box_raw is None:
+            raise ValueError(f"Spec item missing 'erase_box' or 'box': {item}")
+        erase_px = _resolve_box_px(erase_box_raw, w, h)
+        draw_raw = item.get("draw_box") or erase_box_raw
+        draw_px = _resolve_box_px(draw_raw, w, h)
+
+        _, fg_bgr = _erase_rect_region(
+            img_bgr,
+            erase_px,
+            erase_mode=str(item.get("erase_mode", "auto")),
+            bg_rgb=item.get("bg_color"),
+            pad=int(item.get("pad", 3)),
+        )
+        resolved_items.append((item, draw_px, fg_bgr))
+
+    pil_img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
+
+    # 3. Draw curved Vietnamese labels with PyCairo (if requested)
+    if curved_items:
+        for c_item in curved_items:
+            if isinstance(c_item, dict) and str(c_item.get("text", "")).strip():
+                pil_img = _draw_curved_text_cairo(pil_img, c_item)
+
+    # 4. Draw horizontal Vietnamese labels with Pillow (libraqm)
+    draw = ImageDraw.Draw(pil_img)
+    font_cache: dict[str, str] = {}
+    for item, draw_px, detected_fg_bgr in resolved_items:
+        text = unicodedata.normalize("NFC", str(item.get("text", ""))).strip()
+        if not text:
+            continue
+        weight = str(item.get("weight", "medium")).lower()
+        if weight not in font_cache:
+            font_cache[weight] = _resolve_font_path(weight)
+
+        if "color" in item and item["color"] is not None:
+            rgb = item["color"]
+            color_rgb = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+        else:
+            color_rgb = (int(detected_fg_bgr[2]), int(detected_fg_bgr[1]), int(detected_fg_bgr[0]))  # original text colour
+
+        default_max = max(14, min(42, int((draw_px[3] - draw_px[1]) * 0.72)))
+        max_size = int(item.get("max_size", default_max))
+        min_size = int(item.get("min_size", 11))
+        _draw_fitted_text(
+            draw,
+            draw_px,
+            text,
+            font_cache[weight],
+            max_size=max_size,
+            min_size=min_size,
+            color_rgb=color_rgb,
+            align=str(item.get("align", "left")),
+            valign=str(item.get("valign", "middle")),
+            line_spacing=float(item.get("line_spacing", 1.18)),
+        )
+
+    safe_out.parent.mkdir(parents=True, exist_ok=True)
+    pil_img.save(str(safe_out), optimize=True)
+    total_labels = len(resolved_items) + len(curved_items)
+    print(f"Translated figure -> {safe_out} ({pil_img.width}x{pil_img.height}, {total_labels} labels)")
+    return safe_out
