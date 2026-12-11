@@ -135,6 +135,9 @@ Bảng trên đo riêng bước tách hình tự động. Trong quá trình dị
 
 Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để Agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
 
+## Nguồn gốc
+`skill-luka-loop` là bản chuyển sang Gemini Task của [Luka-Loop](https://github.com/kiencang/Luka-Loop), ứng dụng dịch PDF giữ bố cục chạy trên Windows cùng Antigravity; hai dự án dùng chung bộ tách hình và quy trình dịch.
+
 ## Giấy phép & Thành phần bên thứ ba
 Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE). Kho này không chứa mã của thư viện bên thứ ba nào; các thư viện chỉ được cài hoặc gọi khi chạy và thuộc giấy phép riêng của chúng:
 
