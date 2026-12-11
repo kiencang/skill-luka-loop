@@ -22,7 +22,7 @@ MIN_TEXT_PAGE_RATIO = 0.25
 TOC_SCAN_WINDOW = 60  # scan first 60 pages internally (0 tokens) to locate printed TOC
 MAX_TOC_PAGES_OUT = 25  # max TOC text pages emitted to stdout
 MAX_TOC_BYTES_OUT = 48 * 1024  # 48 KB hard cap for printed TOC text
-MAX_PROBE_PAGES = 25  # max pages per explicit -ProbePages request
+MAX_PROBE_PAGES = 25  # max pages per explicit --probe-pages request
 MAX_BOOKMARK_ITEMS = 400
 MAX_BOOKMARK_BYTES = 32 * 1024
 
@@ -31,7 +31,7 @@ MAX_SNIPPET_CANDIDATES = 5  # candidate pages per uncertain entry
 MAX_SNIPPET_CHARS = 700  # max chars per candidate page snippet
 MAX_SNIPPET_TOTAL_BYTES = 24 * 1024
 
-MAX_PLAN_STDOUT_ITEMS = 120  # compact stdout plan preview only above 120 parts (when -PlanOut saves full JSON)
+MAX_PLAN_STDOUT_ITEMS = 120  # compact stdout plan preview only above 120 parts (when --plan-out saves full JSON)
 MAX_PLAN_STDOUT_BYTES = 40 * 1024  # 40 KB soft ceiling for stdout suggested_plan / resolved_entries preview
 MAX_SPLIT_STDOUT_FILES = 150  # print every split filename up to 150 files; summarize head+tail beyond that
 MAX_SUBDIR_COLLISIONS = 9999  # hard cap for auto-numbered book-split/<stem>_N collision loop
@@ -45,7 +45,7 @@ RAW_TOC_PRUNE_THRESHOLD = 10_000  # above 10k raw bookmarks, keep levels <= 3 cl
 MAX_SPLIT_PARTS = 500  # hard cap on output PDF files in split_book (safe for 3,000p books, blocks disk bombs)
 MAX_RESOLVE_ENTRIES = 1000  # hard cap on Tier-1 ResolveSplit TOC entries (prevents O(E*P) CPU exhaustion)
 MAX_BOOKMARK_SNAP_UNIQUE_PAGES = 250  # unique page-parse budget in _snap_off_by_one_bookmarks
-MAX_SPEC_JSON_BYTES = 10 * 1024 * 1024  # 10 MB hard cap for -SpecJson files
+MAX_SPEC_JSON_BYTES = 10 * 1024 * 1024  # 10 MB hard cap for --spec files
 
 _TOC_HEADING_RE = re.compile(
     r"(?:^|\b)(?:table\s+of\s+contents?|brief\s+contents?|detailed\s+contents?|contents|mục\s+lục|muc\s+luc)(?:\b|$)",

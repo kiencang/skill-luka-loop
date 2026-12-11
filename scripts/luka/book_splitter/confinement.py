@@ -1,4 +1,4 @@
-"""Path confinement (`input/`, `work/`, `book-split/`), `-PlanOut` writer, and stdout compaction."""
+"""Path confinement (`input/`, `work/`, `book-split/`), `--plan-out` writer, and stdout compaction."""
 
 from __future__ import annotations
 
@@ -52,9 +52,9 @@ def resolve_confined_input_pdf(
     """Resolve a PDF strictly inside `<repo>/input/` (blocking traversal, UNC, ADS, symlinks, non-PDF)."""
     raw = str(raw_pdf_path or "").strip()
     if not raw:
-        raise ValueError("-PdfPath is required.")
-    _validate_non_fs_prefix(raw, "-PdfPath")
-    assert_local_no_unc_path(raw, "-PdfPath")
+        raise ValueError("--pdf is required.")
+    _validate_non_fs_prefix(raw, "--pdf")
+    assert_local_no_unc_path(raw, "--pdf")
 
     allowed_roots = _get_allowed_subdir_roots("input", repo_root=repo_root)
     abs_pdf = _norm_abs_str(raw)
@@ -80,13 +80,13 @@ def resolve_confined_input_pdf(
         if not os.path.lexists(probe):
             raise FileNotFoundError(f"Input PDF file not found inside input/: {raw}")
         if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in -PdfPath: {probe}")
+            raise ValueError(f"Blocked reparse point (symlink/junction) in --pdf: {probe}")
 
     p = Path(abs_pdf)
     if not p.is_file():
         raise FileNotFoundError(f"Input PDF file not found: {raw}")
     if p.suffix.lower() != ".pdf":
-        raise ValueError(f"Refusing non-PDF input file for -PdfPath: {raw}")
+        raise ValueError(f"Refusing non-PDF input file for --pdf: {raw}")
     return p
 
 
@@ -98,9 +98,9 @@ def resolve_confined_book_split_root(
 ) -> Path:
     """Resolve output root strictly inside `<repo>/<BOOK_SPLIT_DIR>/` (blocking escape and symlinks)."""
     raw = str(raw_out_dir or BOOK_SPLIT_DIR).strip() or BOOK_SPLIT_DIR
-    _validate_non_fs_prefix(raw, "-OutDir")
-    assert_local_no_unc_path(raw, "-OutDir")
-    out_full = assert_safe_output_path(raw, label="-OutDir", is_directory=True)
+    _validate_non_fs_prefix(raw, "--out-dir")
+    assert_local_no_unc_path(raw, "--out-dir")
+    out_full = assert_safe_output_path(raw, label="--out-dir", is_directory=True)
     assert out_full is not None
 
     allowed_roots = _get_allowed_subdir_roots(BOOK_SPLIT_DIR, repo_root=repo_root)
@@ -114,7 +114,7 @@ def resolve_confined_book_split_root(
             break
     if not matched:
         raise ValueError(
-            f"Refusing -OutDir outside '{BOOK_SPLIT_DIR}/' directory (split books must be written inside '{BOOK_SPLIT_DIR}/'): {raw}"
+            f"Refusing --out-dir outside '{BOOK_SPLIT_DIR}/' directory (split books must be written inside '{BOOK_SPLIT_DIR}/'): {raw}"
         )
     if create:
         out_full.mkdir(parents=True, exist_ok=True)
@@ -126,12 +126,12 @@ def resolve_confined_spec_json(
     *,
     repo_root: Path | None = None,
 ) -> Path:
-    """Resolve `-SpecJson` safely inside workspace (`work\\` or repo root / temp CWD), blocking traversal/symlinks."""
+    """Resolve `--spec` safely inside workspace (`work\\` or repo root / temp CWD), blocking traversal/symlinks."""
     raw = str(raw_spec_path or "").strip()
     if not raw:
-        raise ValueError("-SpecJson is required.")
-    _validate_non_fs_prefix(raw, "-SpecJson")
-    assert_local_no_unc_path(raw, "-SpecJson")
+        raise ValueError("--spec is required.")
+    _validate_non_fs_prefix(raw, "--spec")
+    assert_local_no_unc_path(raw, "--spec")
     abs_spec = _norm_abs_str(raw)
 
     allowed_roots: list[str] = []
@@ -148,7 +148,7 @@ def resolve_confined_spec_json(
             matched_root = root
             break
     if not matched_root:
-        raise ValueError(f"Refusing -SpecJson outside workspace: {raw}")
+        raise ValueError(f"Refusing --spec outside workspace: {raw}")
 
     rel = abs_spec[len(matched_root) :].lstrip("\\/")
     probe = matched_root
@@ -159,16 +159,16 @@ def resolve_confined_spec_json(
         if not os.path.lexists(probe):
             raise FileNotFoundError(f"Spec JSON file not found: {raw}")
         if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in -SpecJson: {probe}")
+            raise ValueError(f"Blocked reparse point (symlink/junction) in --spec: {probe}")
     p = Path(abs_spec)
     if not p.is_file():
         raise FileNotFoundError(f"Spec JSON file not found: {raw}")
     if p.suffix.lower() != ".json":
-        raise ValueError(f"Refusing non-JSON -SpecJson file (must end with '.json'): {raw}")
+        raise ValueError(f"Refusing non-JSON --spec file (must end with '.json'): {raw}")
     size_b = p.stat().st_size
     if size_b > constants.MAX_SPEC_JSON_BYTES:
         raise ValueError(
-            f"Refusing oversized -SpecJson file ({size_b} bytes > {constants.MAX_SPEC_JSON_BYTES} byte limit): {raw}"
+            f"Refusing oversized --spec file ({size_b} bytes > {constants.MAX_SPEC_JSON_BYTES} byte limit): {raw}"
         )
     return p
 
@@ -178,13 +178,13 @@ def resolve_confined_work_plan_out(
     *,
     repo_root: Path | None = None,
 ) -> Path:
-    """Resolve `-PlanOut` strictly inside `<repo>/work/` as a `.json` file (blocking traversal/symlinks)."""
+    """Resolve `--plan-out` strictly inside `<repo>/work/` as a `.json` file (blocking traversal/symlinks)."""
     raw = str(raw_plan_out or "").strip()
     if not raw:
-        raise ValueError("-PlanOut path cannot be empty.")
-    _validate_non_fs_prefix(raw, "-PlanOut")
-    assert_local_no_unc_path(raw, "-PlanOut")
-    out_full = assert_safe_output_path(raw, label="-PlanOut", is_directory=False)
+        raise ValueError("--plan-out path cannot be empty.")
+    _validate_non_fs_prefix(raw, "--plan-out")
+    assert_local_no_unc_path(raw, "--plan-out")
+    out_full = assert_safe_output_path(raw, label="--plan-out", is_directory=False)
     assert out_full is not None
 
     allowed_roots = _get_allowed_subdir_roots("work", repo_root=repo_root)
@@ -195,7 +195,7 @@ def resolve_confined_work_plan_out(
             f"Refusing --plan-out outside 'work/' directory (split plans must be written inside 'work/'): {raw}"
         )
     if out_full.suffix.lower() != ".json":
-        raise ValueError(f"Refusing non-JSON -PlanOut file (must end with '.json'): {raw}")
+        raise ValueError(f"Refusing non-JSON --plan-out file (must end with '.json'): {raw}")
     return out_full
 
 

@@ -240,7 +240,7 @@ def _parse_page_list(raw_pages: str, total_pages: int) -> list[int]:
             seen.add(p)
         else:
             raise ValueError(
-                f"Invalid -Pages token '{tok}'. Expected positive integers or ranges like '2,5' or '2-4'."
+                f"Invalid --pages token '{tok}'. Expected positive integers or ranges like '2,5' or '2-4'."
             )
     return sorted(seen)
 
@@ -255,13 +255,13 @@ def render_pages(
 ) -> list[Path]:
     """Render selected PDF pages to opaque white-background PNGs (`page_1.png`, ...)."""
     pm = ensure_pymupdf()
-    assert_local_no_unc_path(pdf_path, "-PdfPath")
+    assert_local_no_unc_path(pdf_path, "--pdf")
     if not pdf_path.is_file():
         raise FileNotFoundError(f"PDF not found: {pdf_path}")
     if not math.isfinite(scale) or scale < 0.5 or scale > 10.0:
         raise ValueError(f"RenderScale out of safe range (0.5..10.0): {scale}")
 
-    safe_out_dir = resolve_safe_out_directory(out_dir, "-OutDir", create=False)
+    safe_out_dir = resolve_safe_out_directory(out_dir, "--out-dir", create=False)
     saved: list[Path] = []
     with pm.open(pdf_path) as doc:
         if doc.needs_pass:
@@ -427,7 +427,7 @@ def _validate_crop_box(box: object, out_name: str) -> tuple[float, float, float,
 def crop_from_json(spec_path: Path, out_dir: Path) -> list[Path]:
     """Crop normalized [x0, y0, x1, y1] regions defined in JSON spec with optional white-border auto-trim."""
     pm = ensure_pymupdf()
-    assert_local_no_unc_path(spec_path, "-SpecJson")
+    assert_local_no_unc_path(spec_path, "--spec")
     raw = _read_json_utf8(spec_path)
     if isinstance(raw, dict) and "items" in raw:
         items = raw["items"]
@@ -440,7 +440,7 @@ def crop_from_json(spec_path: Path, out_dir: Path) -> list[Path]:
     if not isinstance(items, list):
         raise ValueError(f"Invalid crop spec items list in {spec_path}")
 
-    safe_out_dir = resolve_safe_out_directory(out_dir, "-OutDir", create=True)
+    safe_out_dir = resolve_safe_out_directory(out_dir, "--out-dir", create=True)
     abs_json = Path(os.path.abspath(str(spec_path)))
     allowed_roots = get_allowed_crop_input_roots(json_dir=abs_json.parent, dest_dir=safe_out_dir)
 

@@ -98,7 +98,7 @@ def _add_extract_args(ap: argparse.ArgumentParser) -> None:
 
 def _run_extract(args: argparse.Namespace) -> None:
     if args.pdf is not None and str(args.pdf).strip():
-        assert_local_no_unc_path(args.pdf, "-PdfPath")
+        assert_local_no_unc_path(args.pdf, "--pdf")
         if not args.pdf.is_file():
             raise FileNotFoundError(f"Resolved PDF file does not exist: {args.pdf}")
         target_pdf = Path(os.path.abspath(str(args.pdf)))

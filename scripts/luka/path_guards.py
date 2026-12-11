@@ -159,20 +159,6 @@ def assert_local_no_unc_path(path_value: str | Path | None, param_name: str = "P
     _assert_no_ntfs_ads(t, param_name)
 
 
-def file_uri_to_local_path(uri: str) -> str:
-    """Convert a local file:/// URI to an OS path, blocking remote UNC hosts."""
-    assert_local_no_unc_path(uri, "TranscriptMediaUri")
-    if not uri.lower().startswith("file:///"):
-        return uri
-    parsed = urlparse(uri)
-    raw_path = unquote(parsed.path or "")
-    if sys.platform == "win32" and len(raw_path) >= 3 and raw_path[0] == "/" and raw_path[2] == ":":
-        raw_path = raw_path[1:]
-    local = raw_path.replace("/", os.sep)
-    assert_local_no_unc_path(local, "TranscriptMediaUri")
-    return local
-
-
 def is_reparse_point(path: Path | str) -> bool:
     """Return True for symlinks or Windows junctions while ignoring OS cloud-sync placeholders."""
     try:
@@ -271,7 +257,7 @@ def assert_safe_output_path(
 
 def resolve_safe_out_directory(
     out_dir: str | Path,
-    param_name: str = "-OutDir",
+    param_name: str = "--out-dir",
     create: bool = False,
 ) -> Path:
     """Validate output directory against UNC/reparse points, optionally creating it."""
@@ -422,17 +408,17 @@ def resolve_safe_crop_out_file(dest_dir: Path, out_name: str, invalid_chars: set
         or any(ord(ch) < 32 or ch in bad_chars for ch in name)
     ):
         raise ValueError(
-            f"Path traversal blocked: invalid out_name '{out_name}' (must be a plain filename inside OutDir)"
+            f"Path traversal blocked: invalid out_name '{out_name}' (must be a plain filename inside --out-dir)"
         )
     base_stem = name.split(".", 1)[0].rstrip(" ").upper()
     if name.endswith(".") or base_stem in _WINDOWS_RESERVED_DEVICE_NAMES:
         raise ValueError(
-            f"Path traversal blocked: reserved/invalid Windows filename '{out_name}' (must be a plain filename inside OutDir)"
+            f"Path traversal blocked: reserved/invalid Windows filename '{out_name}' (must be a plain filename inside --out-dir)"
         )
 
     norm_dest = _norm_abs_str(dest_dir)
     if os.path.lexists(norm_dest) and is_reparse_point(norm_dest):
-        raise ValueError(f"Blocked reparse point (symlink/junction) at OutDir: {norm_dest}")
+        raise ValueError(f"Blocked reparse point (symlink/junction) at --out-dir: {norm_dest}")
 
     out_file = _norm_abs_str(os.path.join(norm_dest, name))
     if not _path_key(out_file).startswith(_path_key(norm_dest) + os.sep):
@@ -537,13 +523,13 @@ def validate_clean_dir(
 
     Returns the absolute directory to remove, or None when there is nothing to clean (empty value or
     missing directory). Raises ValueError for an unsafe target. Callers that write output files should
-    call this before writing, so a bad `-CleanDir` fails the run while the output folder is still untouched.
+    call this before writing, so a bad `--clean-dir` fails the run while the output folder is still untouched.
     """
     if not target_dir or not str(target_dir).strip():
         return None
     raw = str(target_dir).strip()
-    _validate_non_fs_prefix(raw, "-CleanDir")
-    assert_local_no_unc_path(raw, "-CleanDir")
+    _validate_non_fs_prefix(raw, "--clean-dir")
+    assert_local_no_unc_path(raw, "--clean-dir")
     abs_target = _norm_abs_str(raw)
 
     matched_work_root = None

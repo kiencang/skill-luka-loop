@@ -16,8 +16,7 @@ from path_guards import (
 
 
 _EXPECTED_EXT_BY_LABEL: dict[str, str] = {
-    "-OutHtmlPath": ".html",
-    "-OutPdfPath": ".pdf",
+    "--out": ".html",
 }
 
 

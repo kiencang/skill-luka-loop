@@ -74,19 +74,19 @@ def embed_images_and_package(
 ) -> Path:
     """Embed & optimize local images in memory, inject the MathJax link guard, run Auto-QA, inject the CSP."""
     if quality < 1 or quality > 100:
-        raise ValueError(f"JpegQuality out of valid range (1..100): {quality}")
+        raise ValueError(f"--jpeg-quality out of valid range (1..100): {quality}")
     if max_width < 0 or max_width > 10000:
         raise ValueError(f"MaxImageWidth out of valid range (0..10000): {max_width}")
 
-    assert_local_no_unc_path(html_path, "-HtmlPath")
-    assert_local_no_unc_path(out_html_path, "-OutHtmlPath")
-    assert_local_no_unc_path(clean_dir, "-CleanDir")
+    assert_local_no_unc_path(html_path, "--html")
+    assert_local_no_unc_path(out_html_path, "--out")
+    assert_local_no_unc_path(clean_dir, "--clean-dir")
 
     raw_in = str(html_path or "").strip()
     if not raw_in or not os.path.isfile(raw_in):
         raise FileNotFoundError(f"HTML file not found: {html_path}")
     abs_html = Path(os.path.abspath(raw_in))
-    assert_local_no_unc_path(abs_html, "-HtmlPath")
+    assert_local_no_unc_path(abs_html, "--html")
     html_sz = abs_html.stat().st_size
     if html_sz > MAX_INPUT_HTML_BYTES:
         raise ValueError(f"Refusing oversized HTML input ({html_sz:,} bytes > {MAX_INPUT_HTML_BYTES:,} byte limit): {abs_html}")
@@ -140,18 +140,18 @@ def embed_images_and_package(
 
     has_explicit_out_html = bool(out_html_path and out_html_path.strip())
     if has_explicit_out_html:
-        dest = prepare_sanitized_output_path(out_html_path, label="-OutHtmlPath", expected_ext=".html")
+        dest = prepare_sanitized_output_path(out_html_path, label="--out", expected_ext=".html")
         html_idx = find_next_available_index([dest])
         if html_idx > 1:
-            dest = assert_safe_output_path(get_indexed_file_path(dest, html_idx), label="-OutHtmlPath", is_directory=False)
+            dest = assert_safe_output_path(get_indexed_file_path(dest, html_idx), label="--out", is_directory=False)
             assert dest is not None
             print(f"Output collision avoided; auto-numbered -> {dest}")
     else:
-        assert_expected_output_extension(abs_html, ".html", "-HtmlPath", raw_display=raw_in)
-        dest = assert_safe_output_path(abs_html, label="-OutHtmlPath", is_directory=False)
+        assert_expected_output_extension(abs_html, ".html", "--html", raw_display=raw_in)
+        dest = assert_safe_output_path(abs_html, label="--out", is_directory=False)
         assert dest is not None
 
-    # Validate -CleanDir before writing anything: a bad value must fail while output\ is still untouched.
+    # Validate --clean-dir before writing anything: a bad value must fail while output\ is still untouched.
     has_clean_dir = bool(clean_dir and clean_dir.strip())
     if has_clean_dir:
         validate_clean_dir(clean_dir, protected_paths=[dest])

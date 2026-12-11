@@ -271,7 +271,7 @@ class _FlowA:
         proc = self.run_script("split_pdf_book.py", "split", "--pdf", pdf, "--spec", "work/split_plan.json",
                                "--out-dir", "input", expect_ok=False)
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("Refusing -OutDir outside", proc.stderr)
+        self.assertIn("Refusing --out-dir outside", proc.stderr)
 
 
 @unittest.skipUnless(HAS_PYMUPDF, "PyMuPDF not installed")

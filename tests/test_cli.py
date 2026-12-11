@@ -97,7 +97,7 @@ class TestCli(unittest.TestCase):
         self.assertIn("ERROR: Resolved PDF file does not exist:", err)
         code, _, err = self._run(r"\\server\share\a.pdf", "--out-dir", "o")
         self.assertEqual(code, 1)
-        self.assertIn("ERROR: Refusing UNC/network path for -PdfPath", err)
+        self.assertIn("ERROR: Refusing UNC/network path for --pdf", err)
         self.assertEqual(self.calls, [])
 
     # --- other modes ---------------------------------------------------------------------------

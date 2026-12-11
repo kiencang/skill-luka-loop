@@ -5,7 +5,7 @@ and writes split chapter PDFs to `book-split/<book_stem>/` using PyMuPDF (zero e
 
 Submodules, in strictly acyclic layering order:
   constants    shared safety limits, compiled regexes, pure text/Roman-numeral helpers
-  confinement  strict path confinement (`input/`, `work/`, `book-split/`), `-PlanOut`, stdout compaction
+  confinement  strict path confinement (`input/`, `work/`, `book-split/`), `--plan-out`, stdout compaction
   features     scan detection, native `PageLabels`, single-pass page feature & fallback heading extraction
   bookmarks    Tier 0 embedded PDF bookmark validation, hierarchy flattening, and off-by-one snapping
   printed_toc  Tier 1 visual 1/2/3-col & 2-up printed TOC detection, GOTO links, coverage & CMap checks

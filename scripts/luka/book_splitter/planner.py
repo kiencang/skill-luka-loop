@@ -637,7 +637,7 @@ def _validate_and_normalize_parts(
     if constants.MAX_SPLIT_PARTS > 0 and len(raw_parts) > constants.MAX_SPLIT_PARTS:
         raise ValueError(
             f"Split plan has {len(raw_parts)} parts, exceeding the safety limit of {constants.MAX_SPLIT_PARTS} "
-            "output PDFs (group smaller sections or increase -MaxChapterPages)."
+            "output PDFs (group smaller sections or increase --max-chapter-pages)."
         )
 
     normalized: list[dict[str, Any]] = []
@@ -741,6 +741,6 @@ def _validate_and_normalize_parts(
     if constants.MAX_SPLIT_PARTS > 0 and len(final_parts) > constants.MAX_SPLIT_PARTS:
         raise ValueError(
             f"Split plan has {len(final_parts)} parts after auto-subdivision, exceeding the safety limit of "
-            f"{constants.MAX_SPLIT_PARTS} output PDFs (group smaller sections or increase -MaxChapterPages)."
+            f"{constants.MAX_SPLIT_PARTS} output PDFs (group smaller sections or increase --max-chapter-pages)."
         )
     return final_parts

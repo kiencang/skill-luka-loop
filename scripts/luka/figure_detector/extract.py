@@ -391,7 +391,7 @@ def extract_images(
     if dpi < 36 or dpi > 1200:
         raise ValueError(f"dpi must be between 36 and 1200 (got {dpi})")
 
-    safe_out_dir = resolve_safe_out_directory(out_dir, "-OutDir", create=False)
+    safe_out_dir = resolve_safe_out_directory(out_dir, "--out-dir", create=False)
     saved: list[Path] = []
     scanned_pages: list[int] = []
     manual_crop_pages: list[int] = []  # too heavy for the fallback engine, or over the per-page time budget

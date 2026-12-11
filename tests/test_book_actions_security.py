@@ -158,7 +158,7 @@ class TestBookActionsAndSecurity(BookSplitterTestBase):
         self.assertEqual(info["subsection_bookmarks_count"], 5)
         self.assertEqual(info["suggested_plan"][-1]["role"], "back_matter")
 
-        # Negative guards: reject -PlanOut outside work\ or non-.json
+        # Negative guards: reject --plan-out outside work\ or non-.json
         with self.assertRaises(ValueError):
             bs.inspect_book(pdf, plan_out=self.root / "output" / "bad.json", repo_root=self.root)
         with self.assertRaises(ValueError):
@@ -198,7 +198,7 @@ class TestBookActionsAndSecurity(BookSplitterTestBase):
             bs.MAX_PLAN_STDOUT_BYTES,
         )
 
-        # 3. End-to-end: inspect_book with -PlanOut writes 100% of parts to disk even when stdout compacts
+        # 3. End-to-end: inspect_book with --plan-out writes 100% of parts to disk even when stdout compacts
         pdf = self.root / "input" / "anthology.pdf"
         doc = pymupdf.open()
         toc = []
@@ -343,14 +343,14 @@ class TestBookActionsAndSecurity(BookSplitterTestBase):
             bs.planner._validate_and_normalize_parts(bomb_501, total_pages=501)
         self.assertIn("safety limit", str(ctx.exception))
 
-        # 3. Non-.json -SpecJson file MUST be refused
+        # 3. Non-.json --spec file MUST be refused
         bad_ext = self.root / "work" / "not_json.txt"
         bad_ext.write_text('{"parts": []}', encoding="utf-8")
         with self.assertRaises(ValueError) as ctx2:
             bs.confinement.resolve_confined_spec_json(bad_ext, repo_root=self.root)
         self.assertIn(".json", str(ctx2.exception))
 
-        # 4. Oversized -SpecJson MUST be refused before reading into RAM
+        # 4. Oversized --spec MUST be refused before reading into RAM
         big_json = self.root / "work" / "big.json"
         big_json.write_text('{"parts": "' + ("x" * 2048) + '"}', encoding="utf-8")
         orig_cap = bs.constants.MAX_SPEC_JSON_BYTES

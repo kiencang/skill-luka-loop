@@ -107,7 +107,6 @@ _LATEX_MACRO_DEF_RX = re.compile(
 _LATEX_BANNED_CMD_RX = re.compile(r"\\(?:mmlToken|bbox|require)(?![A-Za-z])")
 _LATEX_CONTROL_WORD_RX = re.compile(r"\\[A-Za-z]")
 _LATEX_SAFE_URL_ESCAPES_RX = re.compile(r"\\([#%&~_])")
-_LIGHTBOX_IDS = frozenset({"rsfv-img-lightbox", "img-lightbox"})
 _HTML_VOID_TAGS = frozenset(
     {
         "area",
@@ -590,10 +589,6 @@ class _QADOMScanner(HTMLParser):
         """Count embedded/unembedded/external images and missing alt (dangerous schemes: `_check_img_src_uri`)."""
         has_alt = False
         has_nonempty_src = False
-        in_lightbox = any(
-            t_name == "div" and eid in _LIGHTBOX_IDS
-            for t_name, _, eid in self._open_stack
-        )
         for k, v in attrs:
             kl = (k or "").lower()
             if kl == "alt":
@@ -617,7 +612,7 @@ class _QADOMScanner(HTMLParser):
                 else:
                     self.unembedded_imgs += 1
                     self._add_issue(self.unembedded_img_srcs, self._seen_unembedded_imgs, src_val[:120])
-        if not has_nonempty_src and not in_lightbox:
+        if not has_nonempty_src:
             self.unembedded_imgs += 1
             self._add_issue(self.unembedded_img_srcs, self._seen_unembedded_imgs, "<empty src>")
         if not has_alt:
@@ -992,7 +987,7 @@ def run_html_qa_check(
     if scanner.has_latex and not scanner.has_mathjax_in_head:
         issues.append("Detected LaTeX math delimiters without MathJax <script> in <head>.")
     if require_mathjax_guard and scanner.mathjax_without_guard:
-        issues.append("MathJax <script> is not preceded by the Luka-Loop MathJax link guard <script> in <head>.")
+        issues.append("MathJax <script> is not preceded by the MathJax link guard <script> that pack_html.py injects in <head>.")
 
     broken_anchors: list[str] = []
     seen_broken: set[str] = set()

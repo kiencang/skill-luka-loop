@@ -1176,7 +1176,7 @@ class TestPathGuardsModule(unittest.TestCase):
     def test_unc_and_non_fs_paths_blocked(self) -> None:
         for bad in (r"\\server\share\a.pdf", "//host/share/b.png", r"FileSystem::\\srv\s"):
             with self.assertRaisesRegex(ValueError, "Refusing UNC"):
-                pg.assert_local_no_unc_path(bad, "-PdfPath")
+                pg.assert_local_no_unc_path(bad, "--pdf")
         with self.assertRaisesRegex(ValueError, "non-filesystem"):
             pg.assert_safe_output_path(r"HKLM:\Software\Test", "OutDir", is_directory=True)
 
@@ -1218,7 +1218,7 @@ class TestPathGuardsModule(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "symlink/junction"):
                         pg.assert_safe_output_path(blocked_out, "OutHtmlPath", is_directory=False)
             with self.assertRaisesRegex(ValueError, "symlink/junction"):
-                pg.resolve_safe_out_directory(junc / "real_subdir", "-OutDir", create=False)
+                pg.resolve_safe_out_directory(junc / "real_subdir", "--out-dir", create=False)
 
             has_reparse_ancestor = any(pg.is_reparse_point(p) for p in target.parents)
             if not has_reparse_ancestor:
@@ -1281,15 +1281,15 @@ class TestPathGuardsModule(unittest.TestCase):
         for ads in (r"output\report.html:evil.exe", r"C:\Temp\doc.pdf:hidden", r"work\draft.html:$DATA"):
             with self.subTest(ads=ads):
                 with self.assertRaisesRegex(ValueError, "NTFS Alternate Data Stream"):
-                    pg.assert_local_no_unc_path(ads, "-OutHtmlPath")
+                    pg.assert_local_no_unc_path(ads, "--out")
                 with self.assertRaisesRegex(ValueError, "NTFS Alternate Data Stream"):
-                    pg.assert_safe_output_path(ads, "-OutHtmlPath", is_directory=False)
+                    pg.assert_safe_output_path(ads, "--out", is_directory=False)
 
         # 2. Direct assert_safe_output_path rejects Windows reserved names and trailing dots
         for reserved in (self.tmp_dir / "CON.html", self.tmp_dir / "NUL.pdf", str(self.tmp_dir / "doc.html.")):
             with self.subTest(reserved=reserved):
                 with self.assertRaisesRegex(ValueError, "reserved/invalid Windows filename"):
-                    pg.assert_safe_output_path(reserved, "-OutHtmlPath", is_directory=False)
+                    pg.assert_safe_output_path(reserved, "--out", is_directory=False)
 
         # 3. sanitize_output_filename turns names into friendly ASCII slugs (skill port: no diacritics) and cleans reserved names
         safe_vn, chg_vn = pg.sanitize_output_filename(self.tmp_dir / "Báo cáo (2026)_vi.html")
@@ -1323,7 +1323,7 @@ class TestPathGuardsModule(unittest.TestCase):
         self.assertEqual(res_html.name, "doc_CON.html")
         self.assertTrue(res_html.is_file())
 
-        # 5. Output extension lock: -OutHtmlPath requires .html (and in-place -HtmlPath requires .html)
+        # 5. Output extension lock: --out requires .html (and in-place --html requires .html)
         import output_paths as opaths
 
         for bad_html_out in (
@@ -1339,9 +1339,9 @@ class TestPathGuardsModule(unittest.TestCase):
             str(out_dir / "payload.ht$ml"),
         ):
             with self.subTest(bad_html_out=str(bad_html_out)):
-                with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for -OutHtmlPath \(expected '\.html'\)"):
-                    opaths.prepare_sanitized_output_path(str(bad_html_out), label="-OutHtmlPath")
-                with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for -OutHtmlPath \(expected '\.html'\)"):
+                with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for --out \(expected '\.html'\)"):
+                    opaths.prepare_sanitized_output_path(str(bad_html_out), label="--out")
+                with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for --out \(expected '\.html'\)"):
                     pkg.embed_images_and_package(
                         html_path=draft,
                         optimize_image_bytes_fn=iops._optimize_image_bytes,
@@ -1359,7 +1359,7 @@ class TestPathGuardsModule(unittest.TestCase):
         # In-place mode (empty out_html_path) also refuses non-.html input files
         non_html_draft = self.tmp_dir / "sneaky.bat"
         non_html_draft.write_text("<!DOCTYPE html><html><head><title>S</title></head><body><p>OK</p></body></html>", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for -HtmlPath \(expected '\.html'\)"):
+        with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for --html \(expected '\.html'\)"):
             pkg.embed_images_and_package(
                 html_path=non_html_draft,
                 optimize_image_bytes_fn=iops._optimize_image_bytes,
@@ -1776,8 +1776,13 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 r"Disallowed external <img> URL\(s\).*https://evil\.example/px\.png",
             ),
             (
-                "empty img src outside lightbox",
+                "empty img src",
                 '<!DOCTYPE html><html><head></head><body><img src="" alt="empty"></body></html>',
+                r"un-embedded local <img> src link\(s\): <empty src>",
+            ),
+            (
+                "empty img src inside a div named like Luka-Loop's reader-shell lightbox",
+                '<!DOCTYPE html><html><head></head><body><div id="img-lightbox"><img src="" alt="empty"></div></body></html>',
                 r"un-embedded local <img> src link\(s\): <empty src>",
             ),
             (
@@ -2388,10 +2393,10 @@ class TestMathJaxLinkGuard(unittest.TestCase):
                 guarded, skip_table_wrapper_check=skip, allowed_inline_scripts=frozenset(), require_mathjax_guard=True
             )
             self.assertEqual(len(scanner.allowed_inline_script_raw_bodies), 1)
-        with self.assertRaisesRegex(ValueError, "not preceded by the Luka-Loop MathJax link guard"):
+        with self.assertRaisesRegex(ValueError, "not preceded by the MathJax link guard"):
             qa.run_html_qa_check(self._page(self.MJ), skip_table_wrapper_check=True, require_mathjax_guard=True)
         guard_after = self._page(self.MJ + mjg.MATHJAX_LINK_GUARD_TAG)
-        with self.assertRaisesRegex(ValueError, "not preceded by the Luka-Loop MathJax link guard"):
+        with self.assertRaisesRegex(ValueError, "not preceded by the MathJax link guard"):
             qa.run_html_qa_check(guard_after, skip_table_wrapper_check=True, require_mathjax_guard=True)
         # Without the requirement (QA called on its own) a guard-less page still passes.
         qa.run_html_qa_check(self._page(self.MJ), skip_table_wrapper_check=True)

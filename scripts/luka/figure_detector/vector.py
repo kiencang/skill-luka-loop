@@ -683,7 +683,7 @@ def detect_vector_regions(
         pno = getattr(ctx.page, "number", 0) + 1
         print(
             f"WARNING: Page {pno} has {len(ctx.drawings):,} vector drawings (> {cfg.max_page_drawings:,} limit); "
-            f"skipped vector clustering on this page to prevent DoS (use RenderPages fallback if needed).",
+            f"skipped vector clustering on this page to prevent DoS (render the page and crop the figure with extract_pdf_assets.py render/crop if needed).",
             file=sys.stderr,
         )
         return [], [], 0
@@ -704,7 +704,7 @@ def detect_vector_regions(
         print(
             f"WARNING: Page {pno} still has {len(filtered):,} vector drawings after downsampling "
             f"(> {cfg.max_clustered_drawings:,} limit); skipped vector clustering on this page to prevent DoS "
-            f"(use RenderPages fallback if needed).",
+            f"(render the page and crop the figure with extract_pdf_assets.py render/crop if needed).",
             file=sys.stderr,
         )
         return [], [], 0

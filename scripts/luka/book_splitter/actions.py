@@ -104,7 +104,7 @@ def inspect_book(
 
         page_label_hints = _extract_page_label_hints(doc)
 
-        # Explicit -ProbePages mode (allows Agent to fetch additional TOC text window cleanly)
+        # Explicit --probe-pages mode (allows Agent to fetch additional TOC text window cleanly)
         if probe_pages and probe_pages.strip():
             req_pages = _parse_page_list(probe_pages, total_pages)
             if len(req_pages) > MAX_PROBE_PAGES:
@@ -616,14 +616,14 @@ def _choose_unique_book_subdir(out_root: Path, book_stem: str) -> tuple[Path, bo
     clean_stem = sanitized_leaf.stem or "book"
     base_dir = out_root / clean_stem
     if not os.path.lexists(base_dir):
-        dest = assert_safe_output_path(base_dir, label="-OutDir", is_directory=True)
+        dest = assert_safe_output_path(base_dir, label="--out-dir", is_directory=True)
         assert dest is not None
         return dest, False
 
     for idx in range(2, constants.MAX_SUBDIR_COLLISIONS + 1):
         cand = out_root / f"{clean_stem}_{idx}"
         if not os.path.lexists(cand):
-            dest = assert_safe_output_path(cand, label="-OutDir", is_directory=True)
+            dest = assert_safe_output_path(cand, label="--out-dir", is_directory=True)
             assert dest is not None
             return dest, True
     raise RuntimeError(
@@ -715,7 +715,7 @@ def split_book(
     spec_path = resolve_confined_spec_json(spec_json, repo_root=repo_root)
     out_root = resolve_confined_book_split_root(out_dir, repo_root=repo_root, create=True)
 
-    # Validate -CleanDir upfront before writing any files
+    # Validate --clean-dir upfront before writing any files
     if clean_dir and clean_dir.strip():
         validate_clean_dir(clean_dir, protected_paths=[out_root], repo_root=repo_root)
 
