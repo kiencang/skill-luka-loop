@@ -71,7 +71,13 @@ Khi xong, bạn có thể đọc bản dịch ngay trong luồng làm việc c�
 
 Đối với tài khoản Gemini trả phí, cách gọi Skill lại hơi khác, bạn có khu vực Task (hoặc tên cũ là Spark) riêng, phải click vào đó mới vào được (tài khoản miễn phí thì button chat và Task (Nhiệm vụ) nằm ngay giao diện chính). Sau khi vào Task, Skill được gọi bằng dầu `/` chứ không phải `@` (PS: tôi không hiểu vì sao Gemini lại thiết kế như vậy, kể ra mà chung cách sử dụng thì tốt hơn, chính tài khoản trả phí đang cần nhiều thao tác hơn mới vào được phần Task).
 
-Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy yêu cầu: `Chia cuốn sách này ra các chương`.
+<p align="center">
+  <img src="images/08.png" alt="Cách vào Task ở Gemini trả phí">
+   <br><em>Cách vào Task ở Gemini trả phí.</em>
+</p>
+
+## Cách chia một cuốn sách lớn thành các chương
+Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy gửi yêu cầu: `Chia cuốn sách này ra các chương`.
 
 <p align="center">
   <img src="images/05.png" alt="Cuốn Algorithms của Giáo sư Jeff Erickson">
