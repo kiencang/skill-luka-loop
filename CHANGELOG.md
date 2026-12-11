@@ -2,6 +2,11 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.20] - 2026-12-11
+- Thông báo lỗi và cảnh báo của các script dùng đúng tên tham số và lệnh của bản Linux (`--out-dir`, `--pdf`, `--spec`, `--html`, `--out`, `--clean-dir`, `--plan-out`, `--probe-pages`, `--max-chapter-pages`, `--pages`, `--jpeg-quality`; `render`/`crop`) thay cho tên kiểu PowerShell thừa kế từ Luka-Loop (`-OutDir`, `-HtmlPath`, `RenderPages`…), để Agent không phải đoán khi gặp lỗi. Lệnh và tham số dùng để chạy không đổi.
+- Auto-QA báo mọi `<img>` có `src` rỗng, bỏ ngoại lệ cho khung lightbox của giao diện đọc (reader shell) mà bản này không còn chèn; thông báo thiếu bộ lọc liên kết MathJax nói rõ do `pack_html.py` chèn. Gỡ thêm phần mã thừa của tính năng transcript và xuất PDF đã bỏ ở bản 1.0.18.
+- Logic tách hình không đổi, nên kết quả đo DocLayNet giữ nguyên.
+
 ## [1.0.19] - 2026-12-11
 - Agent cắt lại ảnh bị cắt hỏng rõ ràng: trước đây chỉ hình bị tách sót mới được cắt thủ công, còn ảnh đã tách nhưng hỏng chỉ được xem rồi vẫn dùng. Nay ảnh Nhóm B thiếu một phần hình, mất nhãn trục (axis labels, tick labels), chú giải (legend) hay chữ trong hình, hoặc dính chữ ngoài hình (đoạn văn, chú thích hình) được `render` trang rồi `crop` lại, dùng `out_name` mới thay ảnh cũ. Hình bị gộp không nằm trong danh sách, vì các hình con (a), (b) thường thuộc cùng một hình. Sơ đồ đơn giản (Nhóm A) bị cắt hỏng vẫn được dựng lại bằng HTML/CSS.
 - README: câu giải thích việc Agent cắt lại hình (phần "Về bộ tách hình") nêu đúng các lỗi được cắt lại: thiếu một phần hình, mất nhãn trục, dính chữ ngoài hình.
