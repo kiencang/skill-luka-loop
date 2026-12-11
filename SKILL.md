@@ -96,7 +96,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
      ```bash
      python3 -B scripts/translate_figure.py ocr --img 'work/assets/<fig>.png' --out 'work/<fig>_ocr.json' [--rotate 0|90|180|270]
      ```
-     *Contract `ocr`:* Quét Tesseract ở 3 chế độ phân đoạn (`--psm` 3, 11, 12), mỗi chế độ trên ảnh thường và ảnh đảo màu (để bắt cả nhãn chữ trắng trong ô màu), bỏ các dòng chỉ có 1 ký tự chữ/số (biểu tượng đọc nhầm), ghi `image_size`, `rotate` và `lines[]` (`box` pixel, `norm_box`, `text`, `fg_mode`, `fg_rgb` màu chữ gốc, `bg_uniform`, `bg_bgr`). OCR vẫn có thể sót nhãn: luôn đối chiếu ảnh gốc.
+     *Contract `ocr`:* Quét Tesseract ở 4 chế độ phân đoạn (`--psm` 3, 11, 12, 6), mỗi chế độ trên ảnh thường và ảnh đảo màu (để bắt cả nhãn chữ trắng trong ô màu), bỏ các dòng chỉ có 1 ký tự chữ/số (biểu tượng đọc nhầm), ghi `image_size`, `rotate` và `lines[]` (`box` pixel, `norm_box`, `text`, `fg_mode`, `fg_rgb` màu chữ gốc, `bg_uniform`, `bg_bgr`). OCR vẫn có thể sót nhãn: luôn đối chiếu ảnh gốc.
    - **Lập tệp đặc tả `work/<fig>_spec.json`:** Đối chiếu `work/<fig>_ocr.json` + ảnh gốc + khối `[FIG-LABELS]` đã dịch ở Bước 2 để gom các dòng rời thành khối câu hoàn chỉnh, bổ sung nhãn OCR đọc sót và điền bản dịch tiếng Việt:
      ```json
      {

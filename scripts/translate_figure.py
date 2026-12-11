@@ -32,7 +32,7 @@ def main() -> None:
     p_ocr.add_argument("--out", required=True)
     p_ocr.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270])
     p_ocr.add_argument("--lang", default="eng")
-    p_ocr.add_argument("--psm", type=int, default=None, help="one Tesseract page-segmentation mode (default: 3, 11 and 12)")
+    p_ocr.add_argument("--psm", type=int, default=None, help="one Tesseract page-segmentation mode (default: 3, 11, 12 and 6)")
     p_ocr.add_argument("--min-conf", type=float, default=30.0)
 
     p_apply = sub.add_parser("apply", help="Erase English text and render Vietnamese labels from a JSON spec")

@@ -28,7 +28,7 @@ MAX_IMAGE_PIXELS = 50_000_000
 MAX_IMAGE_DIM = 16000
 
 # Tesseract page-segmentation modes run by `ocr` when --psm is not given.
-DEFAULT_PSMS = (3, 11, 12)
+DEFAULT_PSMS = (3, 11, 12, 6)
 
 _FONT_CANDIDATES: dict[str, list[str]] = {
     "bold": [
@@ -209,6 +209,7 @@ def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -
 
 
 def _run_tesseract_lines(gray_img: Any, lang: str, psm: int, min_conf: float, pass_tag: str) -> list[dict[str, Any]]:
+    """OCR one image; return text lines, split where a wide gap separates labels that Tesseract put on one line."""
     import pytesseract
 
     data = pytesseract.image_to_data(
@@ -217,9 +218,8 @@ def _run_tesseract_lines(gray_img: Any, lang: str, psm: int, min_conf: float, pa
         config=f"--psm {int(psm)}",
         output_type=pytesseract.Output.DICT,
     )
-    lines: dict[tuple[int, int, int], dict[str, Any]] = {}
-    n = len(data["text"])
-    for i in range(n):
+    grouped: dict[tuple[int, int, int], list[tuple[int, int, int, int, str, float]]] = {}
+    for i in range(len(data["text"])):
         txt = (data["text"][i] or "").strip()
         try:
             conf = float(data["conf"][i])
@@ -229,33 +229,28 @@ def _run_tesseract_lines(gray_img: Any, lang: str, psm: int, min_conf: float, pa
             continue
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         x, y, bw, bh = int(data["left"][i]), int(data["top"][i]), int(data["width"][i]), int(data["height"][i])
-        if key not in lines:
-            lines[key] = {
-                "words": [],
-                "confs": [],
-                "x0": x,
-                "y0": y,
-                "x1": x + bw,
-                "y1": y + bh,
-                "pass": pass_tag,
-            }
-        lines[key]["words"].append(txt)
-        lines[key]["confs"].append(conf)
-        lines[key]["x0"] = min(lines[key]["x0"], x)
-        lines[key]["y0"] = min(lines[key]["y0"], y)
-        lines[key]["x1"] = max(lines[key]["x1"], x + bw)
-        lines[key]["y1"] = max(lines[key]["y1"], y + bh)
+        grouped.setdefault(key, []).append((x, y, x + bw, y + bh, txt, conf))
 
     results: list[dict[str, Any]] = []
-    for item in lines.values():
-        results.append(
-            {
-                "text": " ".join(item["words"]),
-                "box": [item["x0"], item["y0"], item["x1"], item["y1"]],
-                "conf": round(sum(item["confs"]) / max(1, len(item["confs"])), 1),
-                "pass": item["pass"],
-            }
-        )
+    for words in grouped.values():
+        words.sort(key=lambda wd: wd[0])
+        height = max(wd[3] - wd[1] for wd in words)
+        segments: list[list[tuple[int, int, int, int, str, float]]] = [[words[0]]]
+        for wd in words[1:]:
+            # Words of one label sit about a space apart; separate labels in a row (one per badge or column) far more.
+            if wd[0] - segments[-1][-1][2] > 1.5 * height:
+                segments.append([wd])
+            else:
+                segments[-1].append(wd)
+        for seg in segments:
+            results.append(
+                {
+                    "text": " ".join(wd[4] for wd in seg),
+                    "box": [min(wd[0] for wd in seg), min(wd[1] for wd in seg), max(wd[2] for wd in seg), max(wd[3] for wd in seg)],
+                    "conf": round(sum(wd[5] for wd in seg) / len(seg), 1),
+                    "pass": pass_tag,
+                }
+            )
     return results
 
 
@@ -302,8 +297,9 @@ def ocr_figure(
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     inv = 255 - gray
 
-    # Sparse-text mode (11) misses labels inside coloured shapes, which the layout modes (3, 12) read; run them all
-    # on the image and its negative and keep the first reading of each place.
+    # Each mode misses some labels: sparse-text mode 11 skips text inside coloured shapes, the layout modes 3 and 12
+    # can take a badge for a picture, and single-block mode 6 reads those. Run them all on the image and its negative
+    # and keep the first reading of each place.
     psms = (int(psm),) if psm else DEFAULT_PSMS
     merged: list[dict[str, Any]] = []
     for mode in psms:
@@ -311,7 +307,10 @@ def ocr_figure(
             for cand in _run_tesseract_lines(src, lang=lang, psm=mode, min_conf=min_conf, pass_tag=f"{pass_tag}/psm{mode}"):
                 if sum(ch.isalnum() for ch in cand["text"]) < 2:
                     continue  # icons and stray strokes read as one character
-                if not any(_box_overlap_ratio(cand["box"], ex["box"]) > 0.5 for ex in merged):
+                if not any(
+                    max(_box_overlap_ratio(cand["box"], ex["box"]), _box_overlap_ratio(ex["box"], cand["box"])) > 0.5
+                    for ex in merged
+                ):
                     merged.append(cand)
 
     merged.sort(key=lambda d: (d["box"][1] // 20, d["box"][0]))

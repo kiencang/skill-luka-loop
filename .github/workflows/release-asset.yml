@@ -74,7 +74,10 @@ jobs:
       - name: Install PyMuPDF, the fallback and figure-translation stacks, and ruff
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt -r tests/requirements-figure.txt ruff==0.15.7
+          # An older tag (rebuilt when this workflow changes) may predate the figure-translation requirements.
+          extra=""
+          if [ -f tests/requirements-figure.txt ]; then extra="-r tests/requirements-figure.txt"; fi
+          python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt $extra ruff==0.15.7
 
       - name: Ruff (scripts and tests)
         run: python -m ruff check scripts tests
@@ -90,7 +93,9 @@ jobs:
           PYTHONUTF8: '1'
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          python -m unittest tests.test_skill_cli tests.test_compat_render tests.test_figure_translator -v 2>&1 | tee cli.log
+          mods="tests.test_skill_cli tests.test_compat_render"
+          if [ -f tests/test_figure_translator.py ]; then mods="$mods tests.test_figure_translator"; fi
+          python -m unittest $mods -v 2>&1 | tee cli.log
           if grep -q "skipped '" cli.log; then echo "::error::engine-dependent tests were skipped"; exit 1; fi
 
   upload:
