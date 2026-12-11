@@ -2,6 +2,12 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.22] - 2026-12-12
+- Tùy chọn mới **dịch chữ trực tiếp trên ảnh** (Bước 2.5, tắt mặc định, chỉ chạy khi người dùng yêu cầu): với hình Nhóm B có nhãn tiếng Anh (sơ đồ, biểu đồ chụp), Agent dùng `scripts/translate_figure.py` để đọc nhãn bằng OCR (Tesseract), xóa chữ cũ và viết nhãn tiếng Việt vào đúng chỗ trên ảnh, giữ màu chữ và nền gốc; nhãn chữ trắng trên ô màu, nhãn xoay và nhãn uốn cong đều được hỗ trợ. Khi không bật, hình vẫn giữ nguyên và bản dịch nhãn đặt dưới hình như trước.
+- Auto-QA (`pack_html.py`) chặn bản dịch dựng sai khung trang hoặc sai chữ: mỗi trang phải là `<section id="pdf-page-N" class="pdf-page">`, cỡ chữ gốc `18px`, thân bài `1rem` bằng font `Inter`, và không khai báo font nào khác (ví dụ font có chân chép từ bản gốc); riêng bảng, chú thích, nhãn vẫn được dùng cỡ nhỏ hơn như `si_layout.md` cho phép. Trước đây Agent đôi khi bỏ qua Base CSS, dựng thân bài bằng font khác cỡ `14.5px` mà vẫn đóng gói được. Danh sách Auto-QA trong `SKILL.md` có thêm mục 9.
+- Bản phát hành chỉ được đóng gói sau khi ruff và toàn bộ bộ test chạy đạt trên chính tag đó.
+- README: dung lượng gói cập nhật thành khoảng 270 KB.
+
 ## [1.0.21] - 2026-12-12
 - Bảng mà bản gốc in xoay 90° trên trang dọc (tác giả thiết kế cho khổ ngang), hoặc bảng trên trang gốc khổ ngang, nay được dựng thẳng trên trang khổ ngang `.page-landscape` rộng `1300px` thay vì bị ép vào trần `1000px`: trên màn hình hẹp bảng cuộn ngang thay vì bóp cột, và khi in (Ctrl+P > Lưu thành PDF) riêng các trang này ra khổ A4 ngang, các trang khác vẫn A4 dọc. Quy tắc `.page-wide` cho sơ đồ giữ nguyên.
 - Độ rộng cột bảng do trình duyệt tự chia theo nội dung: Agent không còn dùng `table-layout: fixed` kèm `<colgroup>` chia % cho mọi cột, nên cột nhiều chữ tự rộng, cột chỉ có "Có/Không" tự hẹp, và tên riêng, thuật ngữ trong ô bảng không bị cắt giữa chữ. Danh sách tự kiểm trước khi đóng gói có thêm hai mục này.
