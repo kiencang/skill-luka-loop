@@ -131,6 +131,7 @@ def embed_images_and_package(
         skip_table_wrapper_check=True,
         require_mathjax_guard=True,
         check_column_grids=True,
+        check_typography=True,
     )
     updated = inject_csp_meta(
         updated,

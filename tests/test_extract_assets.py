@@ -19,6 +19,10 @@ import pymupdf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "scripts" / "luka"
+# Smallest draft head/body that passes the page-frame and typography check pack_html.py runs (si_layout.md Mục 2).
+LAYOUT_STYLE = "<style>:root{--font-sans:'Inter',sans-serif}html{font-size:18px}body{font-family:var(--font-sans)}</style>"
+PAGE_OPEN = '<section id="pdf-page-1" class="pdf-page">'
+PAGE_CLOSE = "</section>"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
@@ -1090,11 +1094,11 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
         pkg_html = self.tmp_dir / "pkg_opt.html"
         pkg_out = self.tmp_dir / "pkg_opt_out.html"
         pkg_html.write_text(
-            "<!DOCTYPE html><html><head><title>Opt</title></head><body>"
+            f"<!DOCTYPE html><html><head><title>Opt</title>{LAYOUT_STYLE}</head><body>{PAGE_OPEN}"
             "<figure><img src='diag_wide.jpg' alt='Wide low-color JPEG'></figure>"
             "<figure><img src='gray_photo_rgb.png' alt='Grayscale photo PNG'></figure>"
             "<figure><img src='bw_diag.png' alt='B&W diagram PNG'></figure>"
-            "</body></html>",
+            f"{PAGE_CLOSE}</body></html>",
             encoding="utf-8",
         )
         res_pkg = pkg.embed_images_and_package(
@@ -1313,7 +1317,7 @@ class TestPathGuardsModule(unittest.TestCase):
 
         # 4. End-to-end embed_images_and_package auto-sanitizes problematic output filename and succeeds
         draft = self.tmp_dir / "draft.html"
-        draft.write_text("<!DOCTYPE html><html><head><title>S</title></head><body><p>OK</p></body></html>", encoding="utf-8")
+        draft.write_text(f"<!DOCTYPE html><html><head><title>S</title>{LAYOUT_STYLE}</head><body>{PAGE_OPEN}<p>OK</p>{PAGE_CLOSE}</body></html>", encoding="utf-8")
         out_dir = self.tmp_dir / "out"
         res_html = pkg.embed_images_and_package(
             html_path=draft,
@@ -1358,7 +1362,7 @@ class TestPathGuardsModule(unittest.TestCase):
 
         # In-place mode (empty out_html_path) also refuses non-.html input files
         non_html_draft = self.tmp_dir / "sneaky.bat"
-        non_html_draft.write_text("<!DOCTYPE html><html><head><title>S</title></head><body><p>OK</p></body></html>", encoding="utf-8")
+        non_html_draft.write_text(f"<!DOCTYPE html><html><head><title>S</title>{LAYOUT_STYLE}</head><body>{PAGE_OPEN}<p>OK</p>{PAGE_CLOSE}</body></html>", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, r"Refusing invalid output file extension for --html \(expected '\.html'\)"):
             pkg.embed_images_and_package(
                 html_path=non_html_draft,
@@ -1415,10 +1419,10 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
 
         draft = work_dir / "draft.html"
         draft.write_text(
-            "<!DOCTYPE html><html lang='vi'><head><meta charset='UTF-8'><title>Test</title></head>"
-            "<body><h1 id='top'>Tiêu đề</h1><a href='#top'>Top</a>"
+            f"<!DOCTYPE html><html lang='vi'><head><meta charset='UTF-8'><title>Test</title>{LAYOUT_STYLE}</head>"
+            f"<body>{PAGE_OPEN}<h1 id='top'>Tiêu đề</h1><a href='#top'>Top</a>"
             "<figure><img src='assets/fig1.png' alt='Hình minh họa'></figure>"
-            "<div class='table-wrapper'><table><tr><th>Cột</th></tr></table></div></body></html>",
+            f"<div class='table-wrapper'><table><tr><th>Cột</th></tr></table></div>{PAGE_CLOSE}</body></html>",
             encoding="utf-8",
         )
 
@@ -1489,8 +1493,8 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         draft.write_text(
             "<!DOCTYPE html><html>"
             '<!-- </head><body><img src="assets/real.png"></body> -->'
-            "<head><title>C</title></head>"
-            '<body><img src="assets/real.png" alt="Real"></body></html>',
+            f"<head><title>C</title>{LAYOUT_STYLE}</head>"
+            f'<body>{PAGE_OPEN}<img src="assets/real.png" alt="Real">{PAGE_CLOSE}</body></html>',
             encoding="utf-8",
         )
         with redirect_stdout(StringIO()):
@@ -2326,7 +2330,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
 
         # 4. Dynamic CSP injection: script-src 'none' when the page has no MathJax (and so no inline script)
         clean_draft = self.tmp_dir / "csp_draft.html"
-        clean_draft.write_text("<!DOCTYPE html><html><head><title>T</title></head><body><p>Hello</p></body></html>", encoding="utf-8")
+        clean_draft.write_text(f"<!DOCTYPE html><html><head><title>T</title>{LAYOUT_STYLE}</head><body>{PAGE_OPEN}<p>Hello</p>{PAGE_CLOSE}</body></html>", encoding="utf-8")
         layout_out = pkg.embed_images_and_package(
             html_path=clean_draft,
             optimize_image_bytes_fn=iops._optimize_image_bytes,
@@ -2366,7 +2370,7 @@ class TestMathJaxLinkGuard(unittest.TestCase):
         self._tmp_ctx.cleanup()
 
     def _page(self, head: str) -> str:
-        return f"<!DOCTYPE html><html><head><title>T</title>{head}</head><body><p>\\( \\href{{https://example.org}}{{x}} \\)</p></body></html>"
+        return f"<!DOCTYPE html><html><head><title>T</title>{head}{LAYOUT_STYLE}</head><body>{PAGE_OPEN}<p>\\( \\href{{https://example.org}}{{x}} \\)</p>{PAGE_CLOSE}</body></html>"
 
     def test_inject_places_guard_once_before_mathjax(self) -> None:
         commented = '<!-- <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"></script> -->'

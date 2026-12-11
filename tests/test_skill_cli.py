@@ -29,7 +29,8 @@ HAS_FALLBACK = all(importlib.util.find_spec(m) is not None for m in ("pypdf", "p
 )
 
 DRAFT_TEMPLATE = (
-    "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><title>Bản dịch thử</title></head>"
+    "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><title>Bản dịch thử</title>"
+    "<style>:root{{--font-sans:'Inter',sans-serif}}html{{font-size:18px}}body{{font-family:var(--font-sans)}}</style></head>"
     "<body><section id=\"pdf-page-1\" class=\"pdf-page\" data-page=\"1\"><h1 id=\"top\">Tiêu đề</h1>"
     "<p>{body}</p><figure><img src=\"assets/{img}\" alt=\"Hình 1\"><figcaption>Hình 1</figcaption></figure>"
     "<a href=\"#top\">Lên đầu</a></section></body></html>"

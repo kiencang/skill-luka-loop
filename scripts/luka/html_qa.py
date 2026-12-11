@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 
+from layout_typography import find_typography_issues
 from mathjax_guard import MATHJAX_LINK_GUARD_BODY
 from reader_shell import normalize_script_body
 
@@ -891,12 +892,14 @@ def run_html_qa_check(
     allow_external_images: bool = False,
     require_mathjax_guard: bool = False,
     check_column_grids: bool = False,
+    check_typography: bool = False,
 ) -> _QADOMScanner:
     """Validate structure, security policy, Base64 images, alt tags, .table-wrapper nesting, MathJax, and anchors.
 
     The fixed MathJax link guard script is always allowed; `require_mathjax_guard` (set by the packager, which
     injects it) also demands that it precedes every MathJax <script>. `check_column_grids` (layout mode)
-    rejects `.col-grid` blocks that hold no figure or table.
+    rejects `.col-grid` blocks that hold no figure or table. `check_typography` (layout mode) enforces the page
+    frame, the 18px root size and Inter as the only text font (layout_typography.py).
     """
     allowed_scripts = allowed_inline_scripts | {_MATHJAX_GUARD_NORM}
 
@@ -1008,6 +1011,9 @@ def run_html_qa_check(
                 ".col-grid is only for bands with a figure/table inside one column): "
                 f"{_format_sample_items(pages, limit=40)}"
             )
+
+    if check_typography:
+        issues.extend(find_typography_issues(html_text))
 
     if issues:
         raise ValueError("HTML Auto-QA FAILED:\n - " + "\n - ".join(issues))
