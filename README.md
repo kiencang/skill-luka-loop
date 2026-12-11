@@ -82,8 +82,24 @@ Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task
 
 **Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
 
+## Ngưỡng hay hạn mức sử dụng là gì?
+Mỗi tài khoản Gemini đều có ngưỡng sử dụng nhất định, bất kể là miễn phí hay trả phí. Mọi người có thể vào mục này để biết mình đã sử dụng bao nhiêu, và còn lại bao nhiêu:
+
+<p align="center">
+  <img src="images/07.png" alt="Ngưỡng hay hạn mức sử dụng là gì?">
+   <br><em>Xem hạn mức sử dụng của bạn.</em>
+</p>
+
+Có 2 thông tin:
+- Hạn mức sử dụng hiện tại: mỗi 5h nó lại làm mới, con số % cho biết bạn đang dùng bao nhiêu;
+- Hạn mức sử dụng hàng tuần: cái này thì phải một tuần Gemini mới reset lại, con số cho biết bạn đã dùng bao nhiêu so với hạn mức tuần của bạn;
+
+Để dễ hiểu thì hạn mức sử dụng giống như kiểu hồi sinh viên mọi người được bố mẹ cho bao nhiêu tiền để dùng vậy, và trong khoảng thời gian nhất định chỉ được phép dùng ngần ấy thôi.
+
+Nhìn chung thì với tài khoản miễn phí cũng không quá ảnh hưởng, mọi người có thể đổi sang tài khoản gmail khác nếu lỡ hết ngưỡng của tài khoản đang dùng.
+
 ## Xóa SKILL
-Nếu muốn xóa SKILL, bạn vào mục Tùy chỉnh > Kỹ năng và xóa nó đi.
+Nếu muốn xóa SKILL, bạn vào mục `Tùy chỉnh` > `Kỹ năng` và xóa nó đi. Khi xóa Skill các tính năng của skill-luka-loop sẽ không áp dụng cho tài khoản của bạn nữa. Nôm na thì nó giống như mình gỡ một phần mềm khỏi máy tính vậy.
 
 <p align="center">
   <img src="images/06.png" alt="Xóa SKILL">
