@@ -91,8 +91,8 @@ Mỗi tài khoản Gemini đều có ngưỡng sử dụng nhất định, bất
 </p>
 
 Có 2 thông tin:
-- Hạn mức sử dụng hiện tại: mỗi 5h nó lại làm mới, con số % cho biết bạn đang dùng bao nhiêu;
-- Hạn mức sử dụng hàng tuần: cái này thì phải một tuần Gemini mới reset lại, con số cho biết bạn đã dùng bao nhiêu so với hạn mức tuần của bạn;
+- Hạn mức sử dụng hiện tại: mỗi 5h nó lại làm mới, con số % cho biết bạn đang dùng bao nhiêu, và thời điểm nào thì được cấp lại;
+- Hạn mức hàng tuần: cái này thì phải một tuần Gemini mới reset lại, con số cho biết bạn đã dùng bao nhiêu so với hạn mức tuần của bạn & có cả thông tin ngày cấp mới;
 
 Để dễ hiểu thì hạn mức sử dụng giống như kiểu hồi sinh viên mọi người được bố mẹ cho bao nhiêu tiền để dùng vậy, và trong khoảng thời gian nhất định chỉ được phép dùng ngần ấy thôi.
 
