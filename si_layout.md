@@ -37,7 +37,8 @@ Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoà
   | **2–3 cột, bài báo khoa học 2 cột, brochure, slide ngang 16:9** | `920px–1000px` *(tối đa `1000px`)* | `36px–44px` | `10mm 12mm` |
 
   - **Chống mở rộng nhầm tài liệu 1 cột:** Không kéo `--page-width` của cả tài liệu 1 cột lên `>= 840px` chỉ vì có một vài bảng nhiều cột; thay vào đó giữ trang gọn ở `760px–780px` và bọc riêng bảng đó bằng `.table-wrapper` hoặc hạ cỡ chữ bảng xuống `0.85rem`.
-  - **Ngoại lệ nới rộng TỪNG TRANG cho sơ đồ (`.page-wide`):** chỉ trang mà nội dung chính là một sơ đồ Nhóm A dựng lại cần thêm bề ngang (có `>= 3` ô/cột xếp cạnh nhau, làn song song hoặc dòng thời gian ngang, mà ở bề rộng chuẩn các ô bị ép thành cột chữ hẹp hay lệch hàng) mới được gắn thêm lớp: `<section id="pdf-page-N" class="pdf-page page-wide">`, Global CSS khai báo một lần `.pdf-page.page-wide { --page-width: 960px; --page-pad-x: 40px; }` (**trần cứng `1000px`**). **Mọi trang khác BẮT BUỘC giữ `--page-width` chung của tài liệu** — không gắn `.page-wide` cho trang văn xuôi, trang chỉ có bảng (bảng rộng xử lý theo ý trên), trang có hình ảnh `<img>`, hay để "cho thoáng". Không đặt `--page-width` riêng bằng `style` trên từng `<section>`.
+  - **Ngoại lệ nới rộng TỪNG TRANG cho sơ đồ (`.page-wide`):** chỉ trang mà nội dung chính là một sơ đồ Nhóm A dựng lại cần thêm bề ngang (có `>= 3` ô/cột xếp cạnh nhau, làn song song hoặc dòng thời gian ngang, mà ở bề rộng chuẩn các ô bị ép thành cột chữ hẹp hay lệch hàng) mới được gắn thêm lớp: `<section id="pdf-page-N" class="pdf-page page-wide">`, Global CSS khai báo một lần `.pdf-page.page-wide { --page-width: 960px; --page-pad-x: 40px; }` (**trần cứng `1000px`**). **Mọi trang khác BẮT BUỘC giữ `--page-width` chung của tài liệu** — không gắn `.page-wide` cho trang văn xuôi, trang chỉ có bảng (bảng rộng xử lý theo ý trên; bảng in xoay ngang dùng `.page-landscape` ở ý ngay dưới), trang có hình ảnh `<img>`, hay để "cho thoáng". Không đặt `--page-width` riêng bằng `style` trên từng `<section>`.
+  - **Ngoại lệ trang bảng khổ ngang (`.page-landscape`):** chỉ dùng khi bảng trong PDF gốc được **in xoay 90°** trên trang dọc (chữ trong bảng chạy dọc theo chiều cao trang: tác giả thiết kế bảng cho khổ ngang rồi xoay để vừa trang tạp chí), hoặc **chính trang gốc là khổ ngang** (rộng hơn cao) và nội dung chính là bảng. Gắn `<section id="pdf-page-N" class="pdf-page page-landscape">` cho đúng các trang đó, kể cả các trang "(tiếp theo)" của cùng bảng; lớp này có sẵn trong Base CSS (Mục 2.4): `--page-width: 1300px` (gần tỷ lệ A4 ngang), bảng giữ bề rộng tối thiểu và cuộn ngang trên màn hình hẹp, khi in tự chuyển sang trang A4 ngang. Không dùng cho bảng nhiều cột in thẳng bình thường (xử lý bằng `.table-wrapper`/hạ cỡ chữ như trên), cho sơ đồ (dùng `.page-wide`) hay trang văn xuôi.
 - **Chiều cao linh hoạt (`height: auto`):** Dùng `min-height` nhẹ hoặc để `height: auto` tự giãn theo chữ tiếng Việt; **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`.
 
 ### 2.3 Chiến lược CSS 2 Tầng (Chống Lặp CSS — Tiết Kiệm Token & Cô Lập Trang)
@@ -150,6 +151,9 @@ tr.summary-row td { font-weight: 700; background-color: var(--doc-surface); bord
 .ws-nowrap { white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-note { font-size: 0.85rem; color: var(--doc-muted); margin-top: 0.35rem; break-before: avoid; page-break-before: avoid; }
+/* Trang bảng khổ ngang — CHỈ cho bảng in xoay 90° hoặc trang gốc khổ ngang có bảng (Mục 2.2) */
+.pdf-page.page-landscape { --page-width: 1300px; --page-pad-x: 40px; }
+@media screen { .pdf-page.page-landscape .table-wrapper > table { min-width: 1100px; } }
 
 /* Hộp Callout / Định lý */
 .callout {
@@ -192,6 +196,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 /* An toàn xuất PDF */
 @media print {
     @page { size: A4; margin: 12mm 16mm; } /* 1 cột: 12mm 16mm | 1 cột bảng rộng: 10mm 14mm | 2–3 cột: 10mm 12mm */
+    @page landscape { size: A4 landscape; margin: 10mm 12mm; } /* chỉ các trang .page-landscape in khổ ngang */
     html { font-size: 10.5pt; }
     body { background: #ffffff !important; padding: 0 !important; }
     figure img { max-height: 82vh; }
@@ -206,6 +211,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
         border-radius: 0 !important;
     }
     .pdf-page.print-break-after { break-after: page; page-break-after: always; }
+    .pdf-page.page-landscape { page: landscape; }
 }
 ```
 *(Lưu ý `@media print` & responsive: Nếu toàn bộ PDF gốc là slide/infographic khổ ngang, đổi thành `@page { size: A4 landscape; margin: 8mm 10mm; }`. Mọi media query responsive cho màn hình nhỏ **BẮT BUỘC** viết `@media screen and (max-width: ...)` — **TUYỆT ĐỐI KHÔNG** viết `@media (max-width: ...)` thiếu `screen and`, vì vùng in giấy A4 dọc chỉ rộng ~`703px` khiến trình duyệt kích hoạt nhầm bố cục 1 cột di động và phá vỡ lưới cột/thẻ KPI/lề bên khi xuất PDF. Chỉ gắn class `print-break-after` cho các trang ít chữ chắc chắn nằm gọn trong 1 trang giấy như trang bìa hoặc từng slide, tránh tạo trang thừa 1–2 dòng khi trang văn bản tiếng Việt dài ra.)*
@@ -230,6 +236,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 4. **Bảng biểu phức tạp:**
    - Hỗ trợ đầy đủ `<table>`, `<caption>`, `<thead>`, `<tbody>`, `<tfoot>`, `colspan`, `rowspan`, `academic-table` (3 đường kẻ học thuật) vs bảng lưới, `ws-nowrap` cho số/mã ngắn, `.num` căn phải cho cột số liệu.
    - Nếu bảng quá nhiều cột có nguy cơ tràn ngang vượt `--page-width`, chủ động bọc riêng bảng đó trong `<div class="table-wrapper">` *(Auto-QA trong `scripts/pack_html.py` không ép bọc mọi bảng để bạn tự do giữ thiết kế bảng gọn)*.
+   - **Bảng in xoay 90° trong bản gốc** (chữ chạy dọc trang) hoặc nằm trên trang gốc khổ ngang: **dựng bảng thẳng** theo chiều đọc bình thường (không dùng `transform: rotate` hay `writing-mode`), đặt trong trang `.page-landscape` (Mục 2.2) và bọc `<div class="table-wrapper">`; bảng vắt nhiều trang thì mọi trang của bảng đều gắn `.page-landscape` và lặp `<thead>` như ý dưới.
    - **Bảng dài vắt qua trang:** Đóng `</table>` ở cuối `<section id="pdf-page-N">`, sang đầu `<section id="pdf-page-N+1">` mở bảng mới kèm lặp lại `<thead>` *(có thể ghi chú "Bảng X (tiếp theo)")*.
 5. **Hộp Callout, Thơ ca, Footnotes, Running Header & Đường kẻ:**
    - **Callouts (Định lý, Định nghĩa, Cảnh báo):** Dùng `.callout` + `style="border-left-color: ...; background: ...;"` theo màu PDF gốc, thêm `<div style="text-align: right;">■</div>` cho ký hiệu kết thúc chứng minh nếu có.
@@ -279,7 +286,7 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 - **Thuần HTML + CSS (ZERO Script ngoài MathJax):**
   - **TUYỆT ĐỐI KHÔNG** chèn thanh công cụ đọc, lightbox JS, nút chuyển Dark/Light hay bất kỳ `<script>` tự viết nào (chỉ duy nhất thẻ `<script id="MathJax-script" ...>` nếu bài có LaTeX). Không dùng `<iframe>`, `<form>`, `onclick`, `onload`.
 - **Rà lại `work/draft.html` trước khi chạy `python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'`:**
-  1. Đã hoàn chỉnh cấu trúc `<!DOCTYPE html><html><head>...</head><body>...</body></html>`, dùng font `'Inter'` (cỡ thân bài `18px`), mỗi trang nằm gọn trong `<section id="pdf-page-N" class="pdf-page">` có chiều cao `auto` (không bị `overflow: hidden` cắt chữ), và `--page-width` / `--page-pad-x` khớp đúng bố cục chủ đạo theo Mục 2.2 (`760px–780px` cho 1 cột chuẩn, không kéo `>= 840px` vì vài bảng ngắn; `920px–1000px` cho 2–3 cột / slide ngang)?
+  1. Đã hoàn chỉnh cấu trúc `<!DOCTYPE html><html><head>...</head><body>...</body></html>`, dùng font `'Inter'` (cỡ thân bài `18px`), mỗi trang nằm gọn trong `<section id="pdf-page-N" class="pdf-page">` có chiều cao `auto` (không bị `overflow: hidden` cắt chữ), và `--page-width` / `--page-pad-x` khớp đúng bố cục chủ đạo theo Mục 2.2 (`760px–780px` cho 1 cột chuẩn, không kéo `>= 840px` vì vài bảng ngắn; `920px–1000px` cho 2–3 cột / slide ngang), và `.page-landscape` chỉ gắn cho trang có bảng in xoay 90° hoặc trang gốc khổ ngang có bảng?
   2. Số cột của **từng trang** khớp ảnh trang gốc và mỗi dải chọn đúng cách chia theo Mục 3.1: dải **chỉ có chữ** dùng `.multi-column-flow` (không dùng lưới); dải có **hình/bảng nằm gọn trong một cột** dùng `.col-grid`, đoạn văn vắt cột được cắt đúng chỗ bản gốc cắt (không dời về đầu câu/đầu mục); vùng 1 cột cùng hình/bảng/tiêu đề vắt ngang nằm ngoài khối cột (hoặc dùng `.span-all`), không bị nhốt vào một cột? Không dùng `<table>` để chia cột trang?
   3. Đã chuyển **đủ 100%** nội dung từ `work/translated.md` (không sót câu/trang, nối mượt những câu vắt trang (`<!-- cont -->`), chú thích chân trang đặt đúng trang, không lọt nhiễu (noise) từ bản scan) và **không còn sót bất kỳ thẻ mở hay thẻ đóng trung gian thô nào** (`[HEADER]`/`[/HEADER]`, `[FOOTER]`/`[/FOOTER]`, `[FIG:]`/`[/FIG]`, `[FIG-LABELS]`/`[/FIG-LABELS]`, `[CALLOUT]`/`[/CALLOUT]`, `[DIAGRAM-A]`/`[/DIAGRAM-A]`, `[FN]`/`[/FN]`, `[TBL-IMG:]`, `<!-- p:... -->`, `<!-- cont -->`...)? Auto-QA trong `scripts/pack_html.py` sẽ từ chối bản còn sót các tag này.
   4. Mọi minh họa trong PDF gốc đều có mặt đúng vùng `box` và **đúng thứ tự trên–dưới trong từng cột như bản gốc** (đối chiếu nhãn/số in trên hình nếu có, không xếp theo tên tệp) (ảnh Nhóm B dùng `src="assets/..."` + toàn văn `<figcaption>` + dòng nhãn `fig-labels` in nghiêng nếu hình có nhãn chữ cần dịch, không có chữ nào đè lên ảnh, ảnh ô bảng nằm đúng `<td>`, sơ đồ Nhóm A dựng đẹp bằng HTML/CSS và **không còn sơ đồ nhiều chữ nào (lưu đồ, chu trình…) bị giữ dạng ảnh kèm khối nhãn dịch**; với mỗi sơ đồ đã đếm số ô và số đường nối của bản gốc và HTML (bằng nhau, cùng chiều, không dòng chữ nào thay đường nối), và chỉ trang sơ đồ cần thêm bề ngang mới mang `.page-wide`, link DOI/URL trong `References` bấm được)?
