@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.23] - 2026-12-12
+- Dịch chữ trên ảnh (Bước 2.5): bước đọc nhãn (`translate_figure.py ocr`) làm lại thành 2 giai đoạn. Đầu tiên quét cả ảnh để tìm các dòng chữ, sau đó cắt riêng từng dòng ra đọc lại. Nhờ vậy đọc được nhãn nằm trên dải màu, ô màu, đọc đủ nhãn trước đây bị cắt cụt, và khung chữ ôm sát chữ hơn nên `apply` ít xóa nhầm mũi tên, vạch chia hay nét hình. Các mẩu hình vẽ (lá cây, cánh quạt, hoa văn) bị đọc nhầm thành chữ giảm mạnh. Đo trên 100 sơ đồ khoa học: tìm được 88,6% nhãn (trước 87,1%), dòng rác giảm từ 37,4% xuống 11,6%.
+- `SKILL.md`: Agent chỉ đưa vào bản dịch ảnh những nhãn có chữ cần Việt hóa; số, số trên trục, đơn vị, ký hiệu và công thức toán/lý/hóa được giữ nguyên nét gốc. Mỗi hình được chạy `apply` tối đa 3 lần; nếu sau đó vẫn còn lỗi nặng (sót chữ tiếng Anh cần dịch, mất nét hình hay số liệu) thì giữ ảnh gốc và đặt bản dịch nhãn dưới hình.
+
 ## [1.0.22] - 2026-12-12
 - Tùy chọn mới **dịch chữ trực tiếp trên ảnh** (Bước 2.5, tắt mặc định, chỉ chạy khi người dùng yêu cầu): với hình Nhóm B có nhãn tiếng Anh (sơ đồ, biểu đồ chụp), Agent dùng `scripts/translate_figure.py` để đọc nhãn bằng OCR (Tesseract), xóa chữ cũ và viết nhãn tiếng Việt vào đúng chỗ trên ảnh, giữ màu chữ và nền gốc; nhãn chữ trắng trên ô màu, nhãn xoay và nhãn uốn cong đều được hỗ trợ. Khi không bật, hình vẫn giữ nguyên và bản dịch nhãn đặt dưới hình như trước.
 - Auto-QA (`pack_html.py`) chặn bản dịch dựng sai khung trang hoặc sai chữ: mỗi trang phải là `<section id="pdf-page-N" class="pdf-page">`, cỡ chữ gốc `18px`, thân bài `1rem` bằng font `Inter`, và không khai báo font nào khác (ví dụ font có chân chép từ bản gốc); riêng bảng, chú thích, nhãn vẫn được dùng cỡ nhỏ hơn như `si_layout.md` cho phép. Trước đây Agent đôi khi bỏ qua Base CSS, dựng thân bài bằng font khác cỡ `14.5px` mà vẫn đóng gói được. Danh sách Auto-QA trong `SKILL.md` có thêm mục 9.
