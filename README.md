@@ -10,6 +10,11 @@
 - Tận dụng được ngưỡng miễn phí cao của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
 - Bảo toàn định dạng tốt, bao gồm cả bố cục, hình ảnh & công thức toán học phức tạp;
 
+Câu lệnh:
+- `Dịch sang tiếng Việt.`: mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví hình đại diện ở trên là sử dụng câu lệnh này;
+- `Dịch sang tiếng Việt, dịch cả hình nhé.`: một số tài liệu có nhiều nhãn (label) trên hình ảnh, nếu bạn muốn vừa giữ định dạng gốc vừa _dịch cả chữ bên trong hình_ thì sử dụng câu lệnh này. Một lưu ý nhỏ là dịch cả hình sẽ tốn thời gian hơn (tùy thuộc vào mức độ phức tạp của hình & số lượng hình), ngoài ra nếu AI thấy hình đã dịch chưa được tốt thì nó sẽ quay về dùng hình gốc để đảm bảo chất lượng.
+
+## Task là cái gì vậy?
 Ngày 04/12/2026, Gemini Task mở rộng quy mô cho tất cả các kiểu tài khoản (bao gồm cả miễn phí), mà trước đây chỉ gói từ Gemini Pro (20$/tháng) trở lên mới có.
 
 Và một việc mà bạn có thể làm với Task (Nhiệm vụ) đó là dịch.
