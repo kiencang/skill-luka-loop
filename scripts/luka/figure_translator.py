@@ -27,8 +27,10 @@ MAX_IMAGE_FILE_BYTES = 50 * 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_IMAGE_DIM = 16000
 
-# Tesseract page-segmentation modes run by `ocr` when --psm is not given.
-DEFAULT_PSMS = (3, 11, 12, 6)
+# Tesseract page-segmentation modes of the whole-image passes of `ocr` when --psm is not given.
+DEFAULT_PSMS = (3, 11)
+# Re-read crops are scaled so their text is about this tall (px), the size Tesseract reads best.
+REREAD_TEXT_HEIGHT = 36
 
 _FONT_CANDIDATES: dict[str, list[str]] = {
     "bold": [
@@ -208,60 +210,250 @@ def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -
     }
 
 
-def _run_tesseract_lines(gray_img: Any, lang: str, psm: int, min_conf: float, pass_tag: str) -> list[dict[str, Any]]:
-    """OCR one image; return text lines, split where a wide gap separates labels that Tesseract put on one line."""
+Box = tuple[int, int, int, int]
+
+
+def _keep_reading(text: str, conf: float) -> bool:
+    """A reading counts as a label when Tesseract is sure of it, or fairly sure of a longer one.
+
+    Drawings read as text (an animal, a leaf vein, an arrow head) come out as one to three characters at middling
+    confidence, so short readings need a high confidence; a row of identical shapes (arrows, hatching) comes out as
+    one character repeated, which no label is.
+    """
+    n = sum(ch.isalnum() for ch in text)
+    if _repeated(text):
+        return False
+    return n >= 2 and (conf >= 85 or (n >= 4 and conf >= 70))
+
+
+def _repeated(text: str) -> bool:
+    """One character four or more times ("444444"): a row of identical shapes (arrows, hatching), not a word."""
+    chars = [ch.lower() for ch in text if ch.isalnum()]
+    return len(chars) >= 4 and len(set(chars)) == 1
+
+
+def _weak(word: tuple[Box, str, float]) -> bool:
+    """A token that may be a stroke of the drawing: unsure, or under two letters/digits. It cannot join two labels."""
+    return word[2] < 60 or sum(ch.isalnum() for ch in word[1]) < 2 or _repeated(word[1])
+
+
+def _stray(word: tuple[Box, str, float]) -> bool:
+    """A token at the end of a label that is most likely a stroke: trimmed. A sure single letter ("W boson") stays."""
+    n = sum(ch.isalnum() for ch in word[1])
+    return word[2] < 60 or n == 0 or (n == 1 and word[2] < 80) or _repeated(word[1])
+
+
+_LINE_GLYPHS = "<>|—_=~"
+
+
+def _strip_line_glyphs(word: tuple[Box, str, float]) -> tuple[Box, str, float]:
+    """Cut an arrow or line read into the end of a word ("<—Inversion") off its text and, pro rata, its box."""
+    box, text, conf = word
+    core = text.strip(_LINE_GLYPHS)
+    if not core or core == text:
+        return word
+    lead = len(text) - len(text.lstrip(_LINE_GLYPHS))
+    trail = len(text) - len(text.rstrip(_LINE_GLYPHS))
+    per_char = (box[2] - box[0]) / len(text)
+    return (box[0] + round(lead * per_char), box[1], box[2] - round(trail * per_char), box[3]), core, conf
+
+
+def _split_at_gaps(words: list[tuple[Box, str, float]]) -> list[list[tuple[Box, str, float]]]:
+    """Split one line of words into labels and trim stroke tokens off each label's ends.
+
+    A gap wider than 1.5 text heights between sure tokens separates two labels in a row; unsure tokens between
+    them (a drawing read as "fe)") do not bridge it, so two labels are not read as one across a picture.
+    """
+    words = sorted((_strip_line_glyphs(wd) for wd in words), key=lambda wd: wd[0][0])
+    heights = sorted(wd[0][3] - wd[0][1] for wd in words)
+    height = heights[len(heights) // 2]
+    segments: list[list[tuple[Box, str, float]]] = [[]]
+    last_sure: Box | None = None
+    for wd in words:
+        if segments[-1] and wd[0][0] - segments[-1][-1][0][2] > 1.5 * height:
+            segments.append([])
+            last_sure = None
+        if not _weak(wd):
+            if last_sure is not None and wd[0][0] - last_sure[2] > 1.5 * height:
+                segments.append([])
+            last_sure = wd[0]
+        segments[-1].append(wd)
+    out = []
+    for seg in segments:
+        while len(seg) > 1 and _stray(seg[0]):
+            seg = seg[1:]
+        while len(seg) > 1 and _stray(seg[-1]):
+            seg = seg[:-1]
+        out.append(seg)
+    return out
+
+
+def _reading(segment: list[tuple[Box, str, float]], pass_tag: str) -> dict[str, Any]:
+    return {
+        "text": " ".join(wd[1] for wd in segment),
+        "box": [min(wd[0][0] for wd in segment), min(wd[0][1] for wd in segment),
+                max(wd[0][2] for wd in segment), max(wd[0][3] for wd in segment)],
+        "conf": round(sum(wd[2] for wd in segment) / len(segment), 1),
+        "pass": pass_tag,
+    }
+
+
+def _tesseract_pass(img: Any, lang: str, psm: int, min_conf: float, pass_tag: str) -> tuple[list[Box], list[dict[str, Any]]]:
+    """OCR a whole image: every word box found (proposals for the re-read) and the line readings."""
     import pytesseract
 
-    data = pytesseract.image_to_data(
-        gray_img,
-        lang=lang,
-        config=f"--psm {int(psm)}",
-        output_type=pytesseract.Output.DICT,
-    )
-    grouped: dict[tuple[int, int, int], list[tuple[int, int, int, int, str, float]]] = {}
+    data = pytesseract.image_to_data(img, lang=lang, config=f"--psm {int(psm)}", output_type=pytesseract.Output.DICT)
+    boxes: list[Box] = []
+    grouped: dict[tuple[int, int, int], list[tuple[Box, str, float]]] = {}
     for i in range(len(data["text"])):
         txt = (data["text"][i] or "").strip()
         try:
             conf = float(data["conf"][i])
         except (TypeError, ValueError):
             conf = -1.0
-        if not txt or conf < min_conf:
+        if not txt or conf < 0 or not any(ch.isalnum() for ch in txt):
             continue
-        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
-        x, y, bw, bh = int(data["left"][i]), int(data["top"][i]), int(data["width"][i]), int(data["height"][i])
-        grouped.setdefault(key, []).append((x, y, x + bw, y + bh, txt, conf))
-
-    results: list[dict[str, Any]] = []
-    for words in grouped.values():
-        words.sort(key=lambda wd: wd[0])
-        height = max(wd[3] - wd[1] for wd in words)
-        segments: list[list[tuple[int, int, int, int, str, float]]] = [[words[0]]]
-        for wd in words[1:]:
-            # Words of one label sit about a space apart; separate labels in a row (one per badge or column) far more.
-            if wd[0] - segments[-1][-1][2] > 1.5 * height:
-                segments.append([wd])
-            else:
-                segments[-1].append(wd)
-        for seg in segments:
-            results.append(
-                {
-                    "text": " ".join(wd[4] for wd in seg),
-                    "box": [min(wd[0] for wd in seg), min(wd[1] for wd in seg), max(wd[2] for wd in seg), max(wd[3] for wd in seg)],
-                    "conf": round(sum(wd[5] for wd in seg) / len(seg), 1),
-                    "pass": pass_tag,
-                }
-            )
-    return results
+        x, y = int(data["left"][i]), int(data["top"][i])
+        box = (x, y, x + int(data["width"][i]), y + int(data["height"][i]))
+        boxes.append(box)
+        if conf >= min_conf:
+            key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+            grouped.setdefault(key, []).append((box, txt, conf))
+    readings = [_reading(seg, pass_tag) for words in grouped.values() for seg in _split_at_gaps(words)]
+    return boxes, readings
 
 
-def _box_overlap_ratio(a: list[int], b: list[int]) -> float:
-    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
-    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
-    if ix1 <= ix0 or iy1 <= iy0:
-        return 0.0
-    inter = (ix1 - ix0) * (iy1 - iy0)
-    area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
-    return inter / area_a
+def _stroke_boxes(binary: Any, img_h: int) -> list[Box]:
+    """Character-sized dark components of a black-on-white image: text that page layout analysis may skip."""
+    import cv2
+
+    _n, _labels, stats, _c = cv2.connectedComponentsWithStats(255 - binary, connectivity=8)
+    out: list[Box] = []
+    for x, y, w, h, area in stats[1:]:
+        if 6 <= h <= max(12, 0.08 * img_h) and w <= 3 * h and area >= 0.1 * w * h and w * h <= 6000:
+            out.append((int(x), int(y), int(x + w), int(y + h)))
+    return out
+
+
+def _group_into_lines(boxes: list[Box], gap_k: float) -> list[tuple[Box, int]]:
+    """Join boxes that sit side by side on one text line; return (line box, number of pieces)."""
+    boxes = sorted(set(boxes))
+    parent = list(range(len(boxes)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(boxes):
+        ha = a[3] - a[1]
+        for j in range(i + 1, len(boxes)):
+            b = boxes[j]
+            if b[0] - a[2] > gap_k * max(ha, 8):
+                break
+            hb = b[3] - b[1]
+            overlap = min(a[3], b[3]) - max(a[1], b[1])
+            if overlap >= 0.5 * min(ha, hb) and max(ha, hb) <= 1.6 * min(ha, hb) and b[0] - a[2] <= gap_k * max(ha, hb):
+                parent[find(j)] = find(i)
+    groups: dict[int, list[Box]] = {}
+    for i, b in enumerate(boxes):
+        groups.setdefault(find(i), []).append(b)
+    out: list[tuple[Box, int]] = []
+    for g in groups.values():
+        box = (min(b[0] for b in g), min(b[1] for b in g), max(b[2] for b in g), max(b[3] for b in g))
+        median_h = sorted(b[3] - b[1] for b in g)[len(g) // 2]
+        if len(g) > 1 and box[3] - box[1] > 1.8 * median_h:
+            out += [(b, 1) for b in g]  # chained down a drawing between labels: keep the pieces apart
+        else:
+            out.append((box, len(g)))
+    return out
+
+
+def _prepare_crop(gray: Any, box: Box) -> tuple[Any, tuple[int, int, float]]:
+    """Crop a line with a margin, scale its text to REREAD_TEXT_HEIGHT and binarize it to black on white.
+
+    Otsu inside the crop separates text from a coloured badge or band that defeats a whole-image threshold.
+    """
+    import cv2
+    import numpy as np
+
+    x0, y0, x1, y1 = box
+    h_img, w_img = gray.shape[:2]
+    pad = max(3, int(0.35 * (y1 - y0)))
+    cx0, cy0, cx1, cy1 = max(0, x0 - pad), max(0, y0 - pad), min(w_img, x1 + pad), min(h_img, y1 + pad)
+    scale = min(4.0, max(1.0, REREAD_TEXT_HEIGHT / max(1, y1 - y0)))
+    crop = cv2.resize(gray[cy0:cy1, cx0:cx1], None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    _t, binary = cv2.threshold(crop, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    border = np.concatenate([binary[0], binary[-1], binary[:, 0], binary[:, -1]])
+    if float(np.mean(border)) < 128:  # the background is the dark class: light text
+        binary = 255 - binary
+    return binary, (cx0, cy0, scale)
+
+
+def _reread_lines(gray: Any, cands: list[Box], lang: str) -> list[dict[str, Any]]:
+    """Re-read every candidate line on its own crop; the crops share a few mosaic images to save Tesseract runs."""
+    import numpy as np
+    import pytesseract
+
+    crops = [_prepare_crop(gray, c) for c in cands]
+    words: list[list[tuple[Box, str, float, tuple[int, int, int]]]] = [[] for _ in cands]
+    margin = 30
+    width = min(4000, max((c[0].shape[1] for c in crops), default=0) + 2 * margin)
+    i = 0
+    while i < len(crops):
+        placed: list[tuple[int, int]] = []  # (top in mosaic, crop index)
+        y = margin
+        while i < len(crops) and y < 12000:
+            placed.append((y, i))
+            y += crops[i][0].shape[0] + margin
+            i += 1
+        mosaic = np.full((y, width), 255, np.uint8)
+        for top, idx in placed:
+            b = crops[idx][0][:, : width - 2 * margin]
+            mosaic[top : top + b.shape[0], margin : margin + b.shape[1]] = b
+        data = pytesseract.image_to_data(mosaic, lang=lang, config="--psm 6", output_type=pytesseract.Output.DICT)
+        for k in range(len(data["text"])):
+            txt = (data["text"][k] or "").strip()
+            if not txt:
+                continue
+            cy = data["top"][k] + data["height"][k] / 2
+            for top, idx in placed:
+                if top <= cy < top + crops[idx][0].shape[0]:
+                    cx0, cy0, sc = crops[idx][1]
+                    x0 = cx0 + (data["left"][k] - margin) / sc
+                    y0 = cy0 + (data["top"][k] - top) / sc
+                    box = (int(x0), int(y0), int(x0 + data["width"][k] / sc), int(y0 + data["height"][k] / sc))
+                    key = (data["block_num"][k], data["par_num"][k], data["line_num"][k])
+                    words[idx].append((box, txt, float(data["conf"][k]), key))
+                    break
+
+    out: list[dict[str, Any]] = []
+    for cand, found in zip(cands, words):
+        slack = 0.3 * (cand[3] - cand[1])
+
+        def inside(b: Box, c: Box = cand, m: float = slack) -> bool:
+            return c[0] - m <= (b[0] + b[2]) / 2 <= c[2] + m and c[1] - m <= (b[1] + b[3]) / 2 <= c[3] + m
+
+        lines: dict[tuple[int, int, int], list[tuple[Box, str, float]]] = {}
+        for box, txt, conf, key in found:
+            if conf >= 40 and any(ch.isalnum() for ch in txt) and inside(box):
+                lines.setdefault(key, []).append((box, txt, conf))
+        for line in lines.values():
+            heights = sorted(wd[0][3] - wd[0][1] for wd in line)
+            line = [wd for wd in line if wd[0][3] - wd[0][1] <= 1.6 * heights[len(heights) // 2]]
+            out += [_reading(seg, "reread") for seg in _split_at_gaps(line)]
+    return out
+
+
+def _same_place(a: list[int], b: list[int]) -> bool:
+    """Two readings of one label: they overlap across most of the smaller box, both across and down."""
+    ix = min(a[2], b[2]) - max(a[0], b[0])
+    iy = min(a[3], b[3]) - max(a[1], b[1])
+    if ix <= 0 or iy <= 0:
+        return False
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return iy >= 0.5 * min(a[3] - a[1], b[3] - b[1]) and ix * iy >= 0.4 * smaller
 
 
 def ocr_figure(
@@ -273,7 +465,14 @@ def ocr_figure(
     psm: int | None = None,
     min_conf: float = 30.0,
 ) -> Path:
-    """Run two-pass Tesseract OCR (normal + inverted) on a figure PNG and write line boxes to JSON."""
+    """Find and read the text labels of a figure PNG and write their boxes to JSON.
+
+    Stage 1 reads the whole image (grey and inverted, page modes DEFAULT_PSMS; locally binarized, sparse mode) and
+    collects every word box, plus character-sized strokes where no word was found. Stage 2 groups those into
+    candidate lines and re-reads each on its own binarized, scaled crop: labels on coloured bands and badges that
+    page layout analysis skips are read there, half-read labels are read in full, and boxes shrink to the text.
+    Readings of both stages that pass _keep_reading compete per place; the one with more confident text wins.
+    """
     assert_local_no_unc_path(img_path, "--img")
     safe_out = assert_safe_output_path(out_json, label="--out", is_directory=False)
     assert safe_out is not None
@@ -283,6 +482,9 @@ def ocr_figure(
     rot = _validate_rotation(rotate)
 
     import cv2
+
+    # Tesseract's OpenMP threads gain nothing on figure-sized images and stall badly when several runs share the CPU.
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
     img_bgr = cv2.imread(str(safe_in), cv2.IMREAD_COLOR)
     if img_bgr is None:
@@ -296,22 +498,52 @@ def ocr_figure(
 
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     inv = 255 - gray
+    # Local thresholds turn dark text on a coloured band (and, inverted, light text on a dark one) into black on white.
+    bin_dark = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 12)
+    bin_light = cv2.adaptiveThreshold(inv, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 12)
 
-    # Each mode misses some labels: sparse-text mode 11 skips text inside coloured shapes, the layout modes 3 and 12
-    # can take a badge for a picture, and single-block mode 6 reads those. Run them all on the image and its negative
-    # and keep the first reading of each place.
     psms = (int(psm),) if psm else DEFAULT_PSMS
+    word_boxes: list[Box] = []
+    readings: list[dict[str, Any]] = []
+    passes = [(f"{tag}/psm{m}", src, m) for m in psms for tag, src in (("normal", gray), ("inverted", inv))]
+    sparse = 11 if not psm else int(psm)
+    passes += [(f"binary/psm{sparse}", bin_dark, sparse), (f"binary-inverted/psm{sparse}", bin_light, sparse)]
+    for tag, src, mode in passes:
+        boxes, found = _tesseract_pass(src, lang, mode, min_conf, tag)
+        word_boxes += boxes
+        readings += found
+
+    lines = [box for box, _n in _group_into_lines(word_boxes, 0.9) if box[3] - box[1] >= 7 and box[2] - box[0] >= 10]
+
+    def clear_of_words(b: Box) -> bool:
+        return all(min(b[2], c[2]) <= max(b[0], c[0]) or min(b[3], c[3]) <= max(b[1], c[1]) for c in lines)
+
+    strokes = [b for b in _stroke_boxes(bin_dark, h) + _stroke_boxes(bin_light, h) if clear_of_words(b)]
+    lines += [box for box, n in _group_into_lines(strokes, 0.6) if n >= 3 and box[2] - box[0] >= 1.5 * (box[3] - box[1])]
+    readings += _reread_lines(gray, lines, lang)
+
+    kept_readings = [r for r in readings if _keep_reading(r["text"], r["conf"])]
+
+    def key(text: str) -> str:
+        return "".join(ch.lower() for ch in text if ch.isalnum())
+
+    def confirmed(r: dict[str, Any]) -> bool:
+        # Texture of a photo or a drawing read as two or three letters shows up in one pass only; a real short label
+        # ("Fan", "DNA", "pH") is read the same way by another pass or by the re-read.
+        k = key(r["text"])
+        return len(k) > 3 or sum(1 for o in readings if key(o["text"]) == k and _same_place(o["box"], r["box"])) >= 2
+
+    kept_readings = [r for r in kept_readings if confirmed(r)]
+    kept_readings.sort(key=lambda r: -r["conf"] * sum(ch.isalnum() for ch in r["text"]))
     merged: list[dict[str, Any]] = []
-    for mode in psms:
-        for pass_tag, src in (("normal", gray), ("inverted", inv)):
-            for cand in _run_tesseract_lines(src, lang=lang, psm=mode, min_conf=min_conf, pass_tag=f"{pass_tag}/psm{mode}"):
-                if sum(ch.isalnum() for ch in cand["text"]) < 2:
-                    continue  # icons and stray strokes read as one character
-                if not any(
-                    max(_box_overlap_ratio(cand["box"], ex["box"]), _box_overlap_ratio(ex["box"], cand["box"])) > 0.5
-                    for ex in merged
-                ):
-                    merged.append(cand)
+    for cand in kept_readings:
+        if not any(_same_place(cand["box"], ex["box"]) for ex in merged):
+            merged.append(cand)
+    if merged:
+        # A short reading far taller than the figure's text is a piece of drawing (a blade, a leaf) read as letters.
+        heights = sorted(r["box"][3] - r["box"][1] for r in merged)
+        tall = 1.8 * heights[len(heights) // 2]
+        merged = [r for r in merged if r["box"][3] - r["box"][1] <= tall or sum(ch.isalnum() for ch in r["text"]) > 3]
 
     merged.sort(key=lambda d: (d["box"][1] // 20, d["box"][0]))
 

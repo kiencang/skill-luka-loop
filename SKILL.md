@@ -96,8 +96,8 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
      ```bash
      python3 -B scripts/translate_figure.py ocr --img 'work/assets/<fig>.png' --out 'work/<fig>_ocr.json' [--rotate 0|90|180|270]
      ```
-     *Contract `ocr`:* Quét Tesseract ở 4 chế độ phân đoạn (`--psm` 3, 11, 12, 6), mỗi chế độ trên ảnh thường và ảnh đảo màu (để bắt cả nhãn chữ trắng trong ô màu), bỏ các dòng chỉ có 1 ký tự chữ/số (biểu tượng đọc nhầm), ghi `image_size`, `rotate` và `lines[]` (`box` pixel, `norm_box`, `text`, `fg_mode`, `fg_rgb` màu chữ gốc, `bg_uniform`, `bg_bgr`). OCR vẫn có thể sót nhãn: luôn đối chiếu ảnh gốc.
-   - **Lập tệp đặc tả `work/<fig>_spec.json`:** Đối chiếu `work/<fig>_ocr.json` + ảnh gốc + khối `[FIG-LABELS]` đã dịch ở Bước 2 để gom các dòng rời thành khối câu hoàn chỉnh, bổ sung nhãn OCR đọc sót và điền bản dịch tiếng Việt:
+     *Contract `ocr`:* Tìm nhãn qua 2 giai đoạn: (1) quét cả ảnh bằng Tesseract trên ảnh thường, ảnh đảo màu và ảnh nhị phân hóa cục bộ; (2) cắt riêng từng dòng ứng viên rồi đọc lại, nên bắt được nhãn trên dải/ô màu, đọc đủ nhãn bị cắt cụt và thu khung sát chữ. Chỉ giữ dòng đủ tin cậy (dòng ngắn cần độ tin cậy cao), nên hình vẽ hiếm khi bị đọc thành chữ; số và công thức ngắn (`H2O`, `CO2`) có thể bị bỏ qua vì không cần dịch. Ghi `image_size`, `rotate` và `lines[]` (`box` pixel, `norm_box`, `text`, `fg_mode`, `fg_rgb` màu chữ gốc, `bg_uniform`, `bg_bgr`). OCR vẫn có thể sót nhãn, nhất là chữ xoay hoặc nghiêng (chữ dọc dùng `--rotate`): luôn đối chiếu ảnh gốc.
+   - **Lập tệp đặc tả `work/<fig>_spec.json`:** Đối chiếu `work/<fig>_ocr.json` + ảnh gốc + khối `[FIG-LABELS]` đã dịch ở Bước 2 để gom các dòng rời thành khối câu hoàn chỉnh, bổ sung nhãn OCR đọc sót và điền bản dịch tiếng Việt. **Chỉ đưa vào `items` nhãn có chữ cần Việt hóa**; số, số trên trục, đơn vị (`nm`, `kJ/kg`), ký hiệu và công thức toán/lý/hóa (`E = mc²`, `F = ma`, `H₂O`) không cần dịch thì không đưa vào, để `apply` giữ nguyên nét gốc:
      ```json
      {
        "rotate": 0,
@@ -121,7 +121,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
      ```bash
      python3 -B scripts/translate_figure.py apply --img 'work/assets/<fig>.png' --spec 'work/<fig>_spec.json' --out 'work/assets/<fig>_vi.png'
      ```
-   - **Bắt buộc kiểm duyệt bằng mắt:** Mở xem `work/assets/<fig>_vi.png`; đảm bảo không sót chữ tiếng Anh, không tràn viền hay đè lên biểu tượng, dấu tiếng Việt sắc nét. Nếu chưa đạt, chỉnh `spec.json` rồi chạy lại `apply`. Ảnh đạt chuẩn sẽ được nhúng bằng `src="assets/<fig>_vi.png"` ở Bước 3 (và bỏ `<span class="fig-labels">` cho hình đó).
+   - **Bắt buộc kiểm duyệt bằng mắt:** Mở xem `work/assets/<fig>_vi.png`; đảm bảo không sót chữ tiếng Anh cần dịch, không tràn viền hay đè lên biểu tượng, dấu tiếng Việt sắc nét. Nếu chưa đạt, chỉnh `spec.json` rồi chạy lại `apply` — **tối đa 3 lần `apply` cho mỗi hình**. Sau lần thứ 3 vẫn còn lỗi: nếu chỉ là lỗi nhẹ không mất thông tin (vệt mờ nhỏ, cỡ chữ chưa đều) thì dùng ảnh đã dịch; nếu còn sót chữ tiếng Anh cần dịch hoặc xóa/đè mất nét hình, số liệu thì bỏ ảnh dịch, giữ `src="assets/<fig>.png"` và đưa nhãn vào `<span class="fig-labels">` như khi không bật Bước 2.5. Ảnh đạt chuẩn sẽ được nhúng bằng `src="assets/<fig>_vi.png"` ở Bước 3 (và bỏ `<span class="fig-labels">` cho hình đó).
 
 ### Bước 3: Nạp `si_layout.md` & Tái tạo Từng Trang vào `work/draft.html`
 

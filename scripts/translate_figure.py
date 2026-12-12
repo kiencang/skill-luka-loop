@@ -27,12 +27,12 @@ def main() -> None:
 
     sub.add_parser("check", help="Check availability of Tesseract OCR, OpenCV, Pillow, PyCairo, and Vietnamese fonts")
 
-    p_ocr = sub.add_parser("ocr", help="Run two-pass Tesseract OCR on a figure image and emit JSON boxes")
+    p_ocr = sub.add_parser("ocr", help="Find and read the text labels of a figure image (Tesseract, two stages) and emit JSON boxes")
     p_ocr.add_argument("--img", required=True)
     p_ocr.add_argument("--out", required=True)
     p_ocr.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270])
     p_ocr.add_argument("--lang", default="eng")
-    p_ocr.add_argument("--psm", type=int, default=None, help="one Tesseract page-segmentation mode (default: 3, 11, 12 and 6)")
+    p_ocr.add_argument("--psm", type=int, default=None, help="Tesseract page-segmentation mode of the whole-image passes (default: 3 and 11)")
     p_ocr.add_argument("--min-conf", type=float, default=30.0)
 
     p_apply = sub.add_parser("apply", help="Erase English text and render Vietnamese labels from a JSON spec")
