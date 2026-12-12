@@ -330,7 +330,7 @@ def _stroke_boxes(binary: Any, img_h: int) -> list[Box]:
     _n, _labels, stats, _c = cv2.connectedComponentsWithStats(255 - binary, connectivity=8)
     out: list[Box] = []
     for x, y, w, h, area in stats[1:]:
-        if 6 <= h <= max(12, 0.08 * img_h) and w <= 3 * h and area >= 0.1 * w * h and w * h <= 6000:
+        if 6 <= h <= max(32, 0.08 * img_h) and w <= 3 * h and area >= 0.1 * w * h and w * h <= 6000:
             out.append((int(x), int(y), int(x + w), int(y + h)))
     return out
 
