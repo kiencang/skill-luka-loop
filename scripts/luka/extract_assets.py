@@ -35,6 +35,14 @@ from book_splitter import (  # noqa: E402
     resolve_split,
     split_book,
 )
+from chunk_ops import (  # noqa: E402
+    DEFAULT_MAX_CHUNK_PAGES,
+    MAX_CHUNK_PAGES,
+    MIN_CHUNK_PAGES,
+    assemble_html_from_chunks,
+    check_md_chunks,
+    plan_chunks,
+)
 from figure_detector import extract_images  # noqa: E402
 from image_ops import _optimize_image_bytes, crop_from_json, render_pages  # noqa: E402
 from packager import embed_images_and_package  # noqa: E402
@@ -83,6 +91,7 @@ _SCALE = _number_in_range(float, 0.5, 10.0, "--scale")
 _QUALITY = _number_in_range(int, 1, 100, "--quality")
 _MAX_WIDTH = _number_in_range(int, 0, 10000, "--max-width")
 _MAX_CHAPTER_PAGES = _number_in_range(int, 10, 1000, "--max-chapter-pages")
+_MAX_CHUNK_PAGES = _number_in_range(int, MIN_CHUNK_PAGES, MAX_CHUNK_PAGES, "--max-pages")
 
 
 # ------------------------------------------------------------------------------
@@ -149,7 +158,9 @@ def _run_crop_json(args: argparse.Namespace) -> None:
 
 
 def _add_embed_images_args(ap: argparse.ArgumentParser) -> None:
-    ap.add_argument("--html", type=Path, required=True)
+    ap.add_argument("--html", type=Path, default=None)
+    ap.add_argument("--head", type=Path, default=None)
+    ap.add_argument("--plan", type=Path, default=None)
     ap.add_argument("--out-html", type=str, default="")
     ap.add_argument("--quality", type=_QUALITY, default=95)
     ap.add_argument("--max-width", type=_MAX_WIDTH, default=1400)
@@ -157,14 +168,45 @@ def _add_embed_images_args(ap: argparse.ArgumentParser) -> None:
 
 
 def _run_embed_images(args: argparse.Namespace) -> None:
+    has_html = args.html is not None and bool(str(args.html).strip())
+    has_head = args.head is not None and bool(str(args.head).strip())
+    has_plan = args.plan is not None and bool(str(args.plan).strip())
+    if has_html and (has_head or has_plan):
+        raise ValueError("Pass either --html OR (--head and --plan), not both.")
+    if has_head != has_plan:
+        raise ValueError("Both --head and --plan are required together when assembling chunked HTML.")
+    if not has_html and not has_head:
+        raise ValueError("Provide either --html or both --head and --plan.")
+
+    target_html = assemble_html_from_chunks(args.head, args.plan) if has_head else args.html
+    assert target_html is not None
     embed_images_and_package(
-        html_path=args.html,
+        html_path=target_html,
         optimize_image_bytes_fn=_optimize_image_bytes,
         out_html_path=args.out_html,
         quality=args.quality,
         max_width=args.max_width,
         clean_dir=args.clean_dir,
     )
+
+
+def _add_plan_chunks_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--manifest", type=Path, default=Path("work/assets/manifest.json"))
+    ap.add_argument("--out-dir", type=Path, default=Path("work/chunks"))
+    ap.add_argument("--max-pages", type=_MAX_CHUNK_PAGES, default=DEFAULT_MAX_CHUNK_PAGES)
+
+
+def _run_plan_chunks(args: argparse.Namespace) -> None:
+    plan_chunks(args.manifest, out_dir=args.out_dir, max_pages=args.max_pages)
+
+
+def _add_check_chunks_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--plan", type=Path, default=Path("work/chunks/plan.json"))
+    ap.add_argument("--glossary", type=Path, default=Path("work/glossary.md"))
+
+
+def _run_check_chunks(args: argparse.Namespace) -> None:
+    check_md_chunks(args.plan, glossary_path=args.glossary)
 
 
 def _add_inspect_book_args(ap: argparse.ArgumentParser) -> None:
@@ -232,6 +274,16 @@ _MODES: dict[
         "Crop PNG regions from JSON spec with optional auto-trim",
         _add_crop_json_args,
         _run_crop_json,
+    ),
+    "plan-chunks": (
+        "Split manifest.json into balanced page chunks (<= 15 pages) for long-document subagent translation",
+        _add_plan_chunks_args,
+        _run_plan_chunks,
+    ),
+    "check-chunks": (
+        "Verify Phase 2 chunk Markdown files cover pages 1..total_pages cleanly before Phase 3",
+        _add_check_chunks_args,
+        _run_check_chunks,
     ),
     "embed-images": (
         "Embed images in memory, run Auto-QA, inject the MathJax link guard and CSP",

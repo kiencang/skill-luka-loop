@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Figure extraction, page rendering and fallback cropping (Luka-Loop engine, PyMuPDF).
+"""Figure extraction, page rendering, fallback cropping and long-document chunk helpers (Luka-Loop engine).
 
-  extract  --pdf <in.pdf> [--out-dir work/assets] [--dpi 180] [--max-meta-bytes 16384] [--max-meta-words 20]
-  render   --pdf <in.pdf> [--out-dir work/pages] [--pages '1-8'] [--scale 2.5]
-  crop     --spec work/crop_spec.json [--out-dir work/assets]
+  extract      --pdf <in.pdf> [--out-dir work/assets] [--dpi 180] [--max-meta-bytes 16384] [--max-meta-words 20]
+  render       --pdf <in.pdf> [--out-dir work/pages] [--pages '1-8'] [--scale 2.5]
+  crop         --spec work/crop_spec.json [--out-dir work/assets]
+  plan-chunks  [--manifest work/assets/manifest.json] [--out-dir work/chunks] [--max-pages 15]
+  check-chunks [--plan work/chunks/plan.json] [--glossary work/glossary.md]
 """
 
 from __future__ import annotations
@@ -38,6 +40,15 @@ def main() -> None:
     p_crop.add_argument("--spec", required=True)
     p_crop.add_argument("--out-dir", default="work/assets")
 
+    p_plan = sub.add_parser("plan-chunks", help="Split manifest.json into balanced page chunks for subagents")
+    p_plan.add_argument("--manifest", default="work/assets/manifest.json")
+    p_plan.add_argument("--out-dir", default="work/chunks")
+    p_plan.add_argument("--max-pages", default="15")
+
+    p_check = sub.add_parser("check-chunks", help="Verify Phase 2 chunk Markdown files cover pages 1..N")
+    p_check.add_argument("--plan", default="work/chunks/plan.json")
+    p_check.add_argument("--glossary", default="work/glossary.md")
+
     a = ap.parse_args()
     if a.action == "extract":
         run([
@@ -52,8 +63,15 @@ def main() -> None:
         if a.pages.strip():
             argv.append(f"--pages={a.pages}")
         run([*argv, "--", a.pdf])
-    else:
+    elif a.action == "crop":
         run(["--mode", "crop-json", f"--spec={a.spec}", f"--out-dir={a.out_dir}"])
+    elif a.action == "plan-chunks":
+        run([
+            "--mode", "plan-chunks",
+            f"--manifest={a.manifest}", f"--out-dir={a.out_dir}", f"--max-pages={a.max_pages}",
+        ])
+    else:
+        run(["--mode", "check-chunks", f"--plan={a.plan}", f"--glossary={a.glossary}"])
 
 
 if __name__ == "__main__":

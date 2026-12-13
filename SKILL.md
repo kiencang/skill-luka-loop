@@ -54,6 +54,8 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
   - **Đầu ra `manifest.json` & stdout:** `pdf`, `dpi`, `total_pages`, `scanned_pages[]` (`1`-based), `manual_crop_pages[]` (`1`-based — trang công cụ **không tự tách hình** vì quá nặng với bộ dự phòng hoặc vượt giới hạn thời gian), và `figures[]` (`file`, `page`, `source` `"raster"|"vector"|"hybrid"`, `drawings` `int`, `placement` `"figure"|"table_cell"`, `box` `[x0, y0, x1, y1]` chuẩn hóa `0.0–1.0` **cùng hệ tọa độ với lệnh `crop`**, `width_px`, `height_px`, `caption`, `context`). Stdout luôn in `Resolved PDF -> <path>` và khối `=== MANIFEST JSON START ===` (nếu `<= --max-meta-bytes`) hoặc báo `Manifest too large for stdout` để đọc tệp theo từng đoạn.
   - **Fallback PDF scan / cắt hình thủ công:** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục** khi `scanned_pages` hoặc `manual_crop_pages` khác rỗng, hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót **hoặc cắt hỏng rõ ràng**.
 
+> **Tài liệu dài (`> 20` trang — Điều phối Subagent):** Nếu Bước 1 báo `total_pages > 20` (tới `500` trang) và môi trường hỗ trợ subagent, nạp và **đọc trọn 1 lần** [si_long_doc.md](./si_long_doc.md) rồi điều phối subagent theo từng khúc `<= 15` trang theo đúng quy trình trong tệp đó (không dịch/dựng trực tiếp cả tài liệu trong cùng một phiên). Nếu `total_pages <= 20` hoặc không có subagent, **không đọc `si_long_doc.md`** — đi tiếp **Bước 2 → Bước 4** bên dưới.
+
 ### Bước 2: Đối chiếu Ảnh & Dịch thuần sang Markdown (`work/translated.md`)
 
 1. **Kiểm kê ảnh & Đọc đối chiếu (không tốn lượt thừa):**
@@ -146,17 +148,21 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
 
 ### Bước 4: Đóng gói HTML, Auto-QA & Tự Dọn `work/` (`scripts/pack_html.py`)
 
-Chạy **đúng một lệnh** dưới đây: nhúng ảnh Base64 (giữ nguyên 100% HTML/CSS do AI tạo), chạy Auto-QA bảo toàn thiết kế, xuất **`artifacts/file_generation/ttl=63d/output/<tên_file_gốc>_layout_vi.html`** và tự xóa thư mục nháp `work/` (gồm cả `work/translated.md`, `work/glossary.md`, `work/draft.html`):
+Chạy **đúng một lệnh** dưới đây: nhúng ảnh Base64 (giữ nguyên 100% HTML/CSS do AI tạo), chạy Auto-QA bảo toàn thiết kế, xuất **`artifacts/file_generation/ttl=63d/output/<tên_file_gốc>_layout_vi.html`** và tự xóa thư mục nháp `work/` (gồm cả `work/translated.md`, `work/glossary.md`, `work/draft.html`, `work/chunks/`):
 
 ```bash
+# Tài liệu <= 20 trang (luồng trực tiếp):
 python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
+
+# Tài liệu > 20 trang (tự lắp ghép các khúc subagent -> work/draft.html rồi chạy Auto-QA & đóng gói):
+python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunks/plan.json' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
 ```
 
 - **Đặt tên tệp đầu ra & chống ghi đè:** Luôn đặt tên **ngắn gọn, thân thiện, chỉ gồm ASCII không dấu (`a-z`, `0-9`, `_`, `-`)**, tối đa khoảng **5–8 từ (≤ 60 ký tự trước `_layout_vi.html`)** để khi tải về trình duyệt không làm vỡ dấu tiếng Việt thành chuỗi `_`. Nếu tên PDF gốc đã ngắn gọn và rõ nghĩa (vd `bao-cao-2026.pdf`, `1001.1481.pdf`), giữ tên gốc không dấu kèm `_layout_vi.html`; nếu tên PDF gốc quá dài, có dấu tiếng Việt hoặc là tên tạm không rõ nghĩa, tóm gọn theo **từ khóa chính của tiêu đề** (vd `dieu_khien_du_bao_pin_lithium_ion_layout_vi.html`). Đồng thời đặt thẻ `<title>` trong `<head>` thật ngắn gọn bằng **ASCII không dấu (≤ 55 ký tự)** vì trình duyệt/Canvas dùng `<title>` làm tên tệp khi tải về. Công cụ `pack_html.py` cũng tự chuyển cả tên tệp đầu ra (≤ 72 ký tự) lẫn thẻ `<title>` (≤ 55 ký tự) sang ASCII không dấu và cắt gọn đúng ranh giới từ.
   - **Không tự gắn tên model AI** vào tên tệp (chỉ thêm nhãn phụ nếu người dùng chỉ định rõ).
   - **Tự tăng số `_2`, `_3` khi trùng:** Nếu tệp đích đã tồn tại, công cụ tự tạo thư mục (nếu chưa có) và tự đánh số `<tên>_layout_vi_2.html`, `_3`... — **KHÔNG** chạy thêm lệnh liệt kê/kiểm tra thư mục đầu ra trước hoặc sau Bước 4.
 - **Contract `pack_html.py`:**
-  - **Tham số:** `--html` *(bắt buộc)*, `--out` *(bắt buộc, `.html`)*, `--jpeg-quality <int>` *(`1–100`, mặc định `95`)*, `--max-width <int>` *(`0–10000`, mặc định `1400` px)*, `--clean-dir` *(tùy chọn; truyền `'work'` để tự xóa thư mục tạm **chỉ sau khi** `[QA PASS]` và HTML đã ghi xong; từ chối xóa thư mục khác `work/` hoặc thư mục chứa tệp đầu ra)*.
+  - **Tham số:** truyền **hoặc** `--html`, **hoặc** cặp `--head` + `--plan` *(bắt buộc chọn 1 trong 2)*; `--out` *(bắt buộc, `.html`)*, `--jpeg-quality <int>` *(`1–100`, mặc định `95`)*, `--max-width <int>` *(`0–10000`, mặc định `1400` px)*, `--clean-dir` *(tùy chọn; truyền `'work'` để tự xóa thư mục tạm **chỉ sau khi** `[QA PASS]` và HTML đã ghi xong; từ chối xóa thư mục khác `work/` hoặc thư mục chứa tệp đầu ra)*. Khi dùng `--head` + `--plan`, công cụ tự lắp ghép các `chunk_XX_sections.html` ra `work/draft.html`, nhấc `<style>` scoped `#pdf-page-N` lên `<head>`, kiểm đủ trang `1..total_pages` và chặn trang tụt `> 60%` số từ so với `chunk_XX.md` trước khi chạy 9 mục Auto-QA dưới đây.
   - **Tối ưu ảnh:** Ảnh chụp nhiều màu không có kênh alpha (`>= 200` cụm màu mẫu) được thử nén JPEG theo `--jpeg-quality` (giữ bản nhỏ hơn `<= 85%` nếu không resize); sơ đồ ít màu hoặc có kênh alpha giữ nguyên PNG. Ảnh vượt `--max-width` tự co theo tỷ lệ.
   - **Kiểm định Auto-QA (QA gate — chạy trước khi ghi tệp đầu ra — báo lỗi và dừng nếu vi phạm; khi fail KHÔNG tạo tệp đích và vẫn giữ nguyên `work/` để sửa):**
     1. HTML có đủ thẻ `<head>...</head>` và `<body>...</body>`.
@@ -168,8 +174,9 @@ python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_g
     7. `0` thẻ trung gian còn sót: comment `<!-- p:N -->`/`<!-- /p:N -->`, `<!-- cont -->`, `<!-- LUKA-CONTINUE -->` (kể cả khi lỡ viết thành chữ `&lt;!-- ... --&gt;`) và thẻ ngoặc vuông hiện thành chữ ngoài `<pre>`/`<code>`/`<textarea>` (`[HEADER]`, `[FOOTER]`, `[FIG: ...]`, `[/FIG]`, `[FIG-LABELS]`, `[DIAGRAM-A]`, `[CALLOUT]`, `[FN]`, `[TBL-IMG: ...]` cùng thẻ đóng tương ứng). Còn sót `<!-- cont -->` nghĩa là câu vắt qua hai trang chưa được nối: nối câu theo [si_layout.md](./si_layout.md) rồi mới xóa dấu.
     8. **Chia cột:** `0` khối `.col-grid` mà không cột nào chứa hình hay bảng (`<img>`, `<svg>`, `<table>`, `<figure>`…). Lỗi liệt kê các trang `pdf-page-N`: viết lại mỗi dải chỉ có chữ ở các trang đó thành **1 khối `.multi-column-flow`** theo Mục 3.1 của [si_layout.md](./si_layout.md), không giữ chỗ ngắt cột của bản gốc.
     9. **Font & khung trang:** mỗi trang là `<section id="pdf-page-N" class="pdf-page">`; `html { font-size: 18px; }` (ngoài `@media print` và media query màn hình nhỏ); `body` dùng `var(--font-sans)`, cỡ chữ `1rem`; mọi `font-family` (kể cả trong `style="..."` và dạng viết tắt `font:`) phải bắt đầu bằng `'Inter'` hoặc là `var(--font-mono)`, riêng `.cjk` dùng font CJK. Lỗi nêu đúng khai báo sai: sửa theo Base CSS ở Mục 2 của [si_layout.md](./si_layout.md).
-    - *Phục hồi khi QA fail:* Xem dòng báo lỗi, sửa thẳng `work/draft.html` rồi chạy lại đúng lệnh Bước 4 (không chạy lại Bước 1–2).
+    - *Phục hồi khi QA fail:* Xem dòng báo lỗi, sửa thẳng `work/draft.html` (hoặc sửa cục bộ đúng tệp `work/chunks/chunk_XX_sections.html` tương ứng với số trang báo lỗi khi chạy chế độ subagent) rồi chạy lại đúng lệnh Bước 4 (không chạy lại Bước 1–2).
   - **Đầu ra stdout xác nhận thành công (theo thứ tự):**
+    - `Assembled <K> chunks (<N> pages) -> work/draft.html` *(chỉ khi dùng `--head` + `--plan`)*
     - `[QA PASS] Base64 images: <N> | Tables: <T> (wrapper optional) | LaTeX/MathJax OK | Broken anchors: 0`
     - `Output collision avoided; auto-numbered -> <đường_dẫn>` *(nếu tệp cũ đã tồn tại)*
     - `Optimized <K>/<N> images (Quality=<Q>%, saved <S> KB raw)` *(nếu HTML có ảnh)*

@@ -16,7 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 DOCS = sorted(REPO_ROOT.glob("*.md"))
-INSTRUCTION_DOCS = [REPO_ROOT / n for n in ("SKILL.md", "si_translation.md", "si_layout.md", "si_split.md")]
+INSTRUCTION_DOCS = [REPO_ROOT / n for n in ("SKILL.md", "si_translation.md", "si_layout.md", "si_split.md", "si_long_doc.md")]
 
 # A command starts at `python3 -B scripts/<name>.py` and ends at a backtick or end of line.
 _CMD_RX = re.compile(r"python3 -B (scripts/[A-Za-z0-9_]+\.py)([^`\n]*)")
@@ -164,12 +164,16 @@ class TestDocumentedCommands(unittest.TestCase):
              "--max-meta-words=20", "--out-dir=work/assets"]),
             ("extract_pdf_assets.py", ["render", "--pdf", "a.pdf"], ["--scale=2.5", "--out-dir=work/pages"]),
             ("extract_pdf_assets.py", ["crop", "--spec", "s.json"], ["--out-dir=work/assets"]),
+            ("extract_pdf_assets.py", ["plan-chunks"], ["--manifest=work/assets/manifest.json", "--out-dir=work/chunks", "--max-pages=15"]),
+            ("extract_pdf_assets.py", ["check-chunks"], ["--plan=work/chunks/plan.json", "--glossary=work/glossary.md"]),
             ("pack_html.py", ["--html", "d.html", "--out", "o.html"], ["--quality=95", "--max-width=1400"]),
+            ("pack_html.py", ["--head", "work/theme_head.html", "--plan", "work/chunks/plan.json", "--out", "o.html"],
+             ["--head=work/theme_head.html", "--plan=work/chunks/plan.json", "--quality=95", "--max-width=1400"]),
             ("split_pdf_book.py", ["inspect", "--pdf", "b.pdf"], ["--max-chapter-pages=100"]),
             ("split_pdf_book.py", ["split", "--pdf", "b.pdf", "--spec", "p.json"],
              ["--out-dir=artifacts/file_generation/ttl=63d/intermediate/book-split"]),
         ]
-        skill_text = _read(REPO_ROOT / "SKILL.md") + _read(REPO_ROOT / "si_split.md")
+        skill_text = _read(REPO_ROOT / "SKILL.md") + _read(REPO_ROOT / "si_split.md") + _read(REPO_ROOT / "si_long_doc.md")
         for script, argv, expected in cases:
             with self.subTest(script=script, argv=argv):
                 forwarded = _forwarded_argv(script, argv)

@@ -1,0 +1,549 @@
+"""Tests for long-document chunk planning, Markdown verification, HTML assembly and CLI integration."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+LUKA_DIR = SCRIPTS_DIR / "luka"
+
+if str(LUKA_DIR) not in sys.path:
+    sys.path.insert(0, str(LUKA_DIR))
+
+import chunk_ops  # noqa: E402
+
+
+def _make_tiny_png(width: int = 8, height: int = 8, rgb: tuple[int, int, int] = (30, 100, 200)) -> bytes:
+    """Build a valid tiny RGB PNG using stdlib zlib only (no Pillow required)."""
+    raw_row = b"\x00" + bytes(rgb) * width
+    idat = zlib.compress(raw_row * height)
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+
+
+def _base_theme_head(with_mathjax: bool = False) -> str:
+    mj = (
+        '\n  <script id="MathJax-script" async '
+        'src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>'
+        if with_mathjax
+        else ""
+    )
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="vi">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        "  <title>Test Long Document</title>\n"
+        "  <style>\n"
+        "    :root { --font-sans: 'Inter', 'Segoe UI', Arial, sans-serif; --page-width: 780px; --page-pad-x: 52px; }\n"
+        "    html { font-size: 18px; }\n"
+        "    body { font-family: var(--font-sans); font-size: 1rem; }\n"
+        "    .pdf-page { max-width: var(--page-width); padding: 40px var(--page-pad-x); height: auto; }\n"
+        "  </style>"
+        f"{mj}\n"
+        "</head>\n"
+    )
+
+
+def _write_manifest(root: Path, total_pages: int, figures: list[dict] | None = None,
+                    scanned: list[int] | None = None, manual: list[int] | None = None) -> Path:
+    manifest_path = root / "work" / "assets" / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "pdf": str(root / "input" / "book.pdf"),
+        "dpi": 180,
+        "total_pages": total_pages,
+        "scanned_pages": scanned or [],
+        "manual_crop_pages": manual or [],
+        "figures": figures or [],
+    }
+    manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return manifest_path
+
+
+class TestPlanChunks(unittest.TestCase):
+    def test_balanced_chunk_splitting_and_manifest_filtering(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            figs = [
+                {"file": "fig_p2_1.png", "page": 2, "source": "raster"},
+                {"file": "fig_p14_1.png", "page": 14, "source": "vector"},
+                {"file": "fig_p38_1.png", "page": 38, "source": "hybrid"},
+                {"file": "fig_p50_1.png", "page": 50, "source": "raster"},
+            ]
+            manifest = _write_manifest(root, total_pages=50, figures=figs, scanned=[5, 42], manual=[26])
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                plan = chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", max_pages=15, repo_root=root)
+
+            self.assertEqual(plan["total_pages"], 50)
+            self.assertEqual([(c["start_page"], c["end_page"]) for c in plan["chunks"]], [
+                (1, 13), (14, 26), (27, 38), (39, 50),
+            ])
+            self.assertEqual([c["figure_count"] for c in plan["chunks"]], [1, 1, 1, 1])
+            self.assertEqual(plan["chunks"][0]["scanned_pages"], [5])
+            self.assertEqual(plan["chunks"][1]["manual_crop_pages"], [26])
+            self.assertEqual(plan["chunks"][3]["scanned_pages"], [42])
+            self.assertEqual(plan["draft_html"], "work/draft.html")
+
+            # Verify LF endings and per-chunk manifest contents
+            plan_bytes = (root / "work" / "chunks" / "plan.json").read_bytes()
+            self.assertNotIn(b"\r\n", plan_bytes)
+            c2_manifest = json.loads((root / plan["chunks"][1]["manifest_file"]).read_text(encoding="utf-8"))
+            self.assertEqual([f["file"] for f in c2_manifest["figures"]], ["fig_p14_1.png"])
+            self.assertEqual(c2_manifest["manual_crop_pages"], [26])
+            self.assertEqual(c2_manifest["scanned_pages"], [])
+            self.assertIn("Planned 4 chunks for 50 pages", buf.getvalue())
+
+    def test_plan_chunks_validation_rejects_bad_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = _write_manifest(root, total_pages=25)
+            with self.assertRaisesRegex(ValueError, "--max-pages"):
+                chunk_ops.plan_chunks(manifest, max_pages=4, repo_root=root)
+            with self.assertRaisesRegex(ValueError, "--max-pages"):
+                chunk_ops.plan_chunks(manifest, max_pages=51, repo_root=root)
+
+            bad = _write_manifest(root, total_pages=501)
+            with self.assertRaisesRegex(ValueError, "total_pages"):
+                chunk_ops.plan_chunks(bad, repo_root=root)
+
+            bool_manifest = root / "work" / "assets" / "bool.json"
+            bool_manifest.write_text('{"total_pages": true, "figures": []}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "total_pages"):
+                chunk_ops.plan_chunks(bool_manifest, repo_root=root)
+
+
+class TestCheckMdChunks(unittest.TestCase):
+    def _setup_two_chunks(self, root: Path, total_pages: int = 24) -> Path:
+        manifest = _write_manifest(root, total_pages=total_pages)
+        with contextlib.redirect_stdout(io.StringIO()):
+            chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", max_pages=15, repo_root=root)
+        return root / "work" / "chunks" / "plan.json"
+
+    def test_check_md_chunks_pass_latex_glossary_and_fig_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._setup_two_chunks(root, total_pages=22)
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+
+            for idx, ch in enumerate(plan["chunks"]):
+                blocks = []
+                for p in range(ch["start_page"], ch["end_page"] + 1):
+                    extra = ""
+                    if p == 5:
+                        extra = "\n[FIG: fig_p5_1.png]\nHình 1.\n[FIG-LABELS] Speed -> Tốc độ [/FIG-LABELS]\n[/FIG]\n"
+                    if idx == 1 and p == 18:
+                        extra = "\nCông thức \\( x < y \\) trong văn bản.\n"
+                    blocks.append(f"<!-- p:{p} -->\nNội dung trang {p}.{extra}\n<!-- /p:{p} -->")
+                (root / ch["md_file"]).write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
+
+            (root / "work" / "glossary.md").write_text(
+                "# Glossary\n- step response → đáp ứng bậc thang [đã chú thích lần đầu]\n* gain → độ lợi\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                res = chunk_ops.check_md_chunks(plan_path, glossary_path=root / "work" / "glossary.md", repo_root=root)
+
+            self.assertEqual(res["chunks"], 2)
+            self.assertEqual(res["pages"], 22)
+            self.assertTrue(res["has_latex"])
+            self.assertEqual(res["fig_label_blocks"], 1)
+            self.assertEqual(res["glossary_entries"], 2)
+            self.assertIn("[CHUNKS MD PASS]", buf.getvalue())
+            self.assertIn("Has LaTeX: yes", buf.getvalue())
+
+    def test_check_md_chunks_ignores_latex_inside_code_spans(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._setup_two_chunks(root, total_pages=10)
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            ch = plan["chunks"][0]
+            blocks = [
+                f"<!-- p:{p} -->\nVí dụ mã `\\( x \\)` và:\n```\n\\[ y \\]\n```\n<!-- /p:{p} -->"
+                for p in range(1, 11)
+            ]
+            (root / ch["md_file"]).write_text("\n".join(blocks), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = chunk_ops.check_md_chunks(plan_path, repo_root=root)
+            self.assertFalse(res["has_latex"])
+            self.assertEqual(res["glossary_entries"], 0)
+
+    def test_check_md_chunks_rejects_missing_empty_unclosed_and_out_of_order_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._setup_two_chunks(root, total_pages=12)
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            md_path = root / plan["chunks"][0]["md_file"]
+
+            # Missing page 6 and empty page 3
+            blocks = []
+            for p in range(1, 13):
+                if p == 6:
+                    continue
+                body = "   " if p == 3 else f"Nội dung trang {p}"
+                blocks.append(f"<!-- p:{p} -->\n{body}\n<!-- /p:{p} -->")
+            md_path.write_text("\n".join(blocks), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"missing page blocks.*\[6\]") as cm:
+                chunk_ops.check_md_chunks(plan_path, repo_root=root)
+            self.assertIn("page 3 block", str(cm.exception))
+
+            # Out of order
+            bad_order = [f"<!-- p:{p} -->\nTrang {p}\n<!-- /p:{p} -->" for p in [2, 1, *range(3, 13)]]
+            md_path.write_text("\n".join(bad_order), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                chunk_ops.check_md_chunks(plan_path, repo_root=root)
+
+            # Unclosed page tag
+            unclosed = [f"<!-- p:{p} -->\nTrang {p}" if p == 12 else f"<!-- p:{p} -->\nTrang {p}\n<!-- /p:{p} -->"
+                        for p in range(1, 13)]
+            md_path.write_text("\n".join(unclosed), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing closing tag"):
+                chunk_ops.check_md_chunks(plan_path, repo_root=root)
+
+
+class TestAssembleHtmlFromChunks(unittest.TestCase):
+    def _build_fixture(self, root: Path, total_pages: int = 22) -> tuple[Path, Path, dict]:
+        manifest = _write_manifest(root, total_pages=total_pages)
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan = chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", max_pages=15, repo_root=root)
+        head = root / "work" / "theme_head.html"
+        head.write_text(_base_theme_head(), encoding="utf-8", newline="\n")
+        return head, root / "work" / "chunks" / "plan.json", plan
+
+    def test_assemble_hoists_top_level_style_and_keeps_nested_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            head, plan_path, plan = self._build_fixture(root, total_pages=22)
+
+            for idx, ch in enumerate(plan["chunks"]):
+                style_hdr = f"<style>#pdf-page-{ch['start_page']} .accent {{ color: #0369a1; }}</style>\n"
+                secs = []
+                for p in range(ch["start_page"], ch["end_page"] + 1):
+                    inner = '<section class="subbox"><p>Khối con hợp lệ.</p></section>' if p == 1 else ""
+                    secs.append(
+                        f'<section id="pdf-page-{p}" class="pdf-page" data-page="{p}">'
+                        f"<p>Nội dung đầy đủ trang {p}.</p>{inner}</section>"
+                    )
+                (root / ch["html_file"]).write_text(style_hdr + "\n".join(secs) + "\n", encoding="utf-8", newline="\n")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                draft = chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+
+            text = draft.read_text(encoding="utf-8")
+            self.assertNotIn("\r\n", draft.read_bytes().decode("latin1"))
+            head_end = text.index("</head>")
+            body_start = text.index("<body>")
+            # Both scoped styles hoisted into <head> and stripped from <body>
+            self.assertIn("#pdf-page-1 .accent", text[:head_end])
+            self.assertIn("#pdf-page-12 .accent", text[:head_end])
+            self.assertNotIn("<style>", text[body_start:])
+            self.assertIn('<section id="pdf-page-22"', text[body_start:])
+            self.assertIn("Assembled 2 chunks (22 pages)", buf.getvalue())
+
+    def test_assemble_accepts_empty_body_shell_in_theme_head_but_rejects_body_content(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            head, plan_path, plan = self._build_fixture(root, total_pages=6)
+            ch = plan["chunks"][0]
+            secs = "\n".join(
+                f'<section id="pdf-page-{p}" class="pdf-page"><p>Trang {p}</p></section>' for p in range(1, 7)
+            )
+            (root / ch["html_file"]).write_text(secs, encoding="utf-8")
+
+            head.write_text(_base_theme_head() + "<body>\n<!-- placeholder -->\n</body></html>\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                draft = chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+            self.assertTrue(draft.is_file())
+
+            head.write_text(_base_theme_head() + "<body><p>Unexpected</p></body></html>\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "contains body content"):
+                chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+
+    def test_assemble_rejects_wrapper_tags_nested_pages_and_missing_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            head, plan_path, plan = self._build_fixture(root, total_pages=6)
+            html_file = root / plan["chunks"][0]["html_file"]
+
+            # Wrapper tags
+            html_file.write_text(
+                "<!DOCTYPE html><html><body>"
+                + "".join(f'<section id="pdf-page-{p}" class="pdf-page"><p>T{p}</p></section>' for p in range(1, 7))
+                + "</body></html>",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "wrapper tags"):
+                chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+
+            # Nested pdf-page-2 inside unclosed pdf-page-1
+            html_file.write_text(
+                '<section id="pdf-page-1" class="pdf-page"><p>T1</p>'
+                '<section id="pdf-page-2" class="pdf-page"><p>T2</p></section>'
+                + "".join(f'<section id="pdf-page-{p}" class="pdf-page"><p>T{p}</p></section>' for p in range(3, 7)),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "nested page section"):
+                chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+
+    def test_assemble_catches_severe_content_drop_but_ignores_fig_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            head, plan_path, plan = self._build_fixture(root, total_pages=6)
+            ch = plan["chunks"][0]
+
+            long_para = " ".join(f"từ{i}" for i in range(1, 101))  # 100 words
+            md_blocks = []
+            html_blocks = []
+            for p in range(1, 7):
+                if p == 4:
+                    # Page 4: 100 prose words in MD, truncated to 10 words in HTML -> must FAIL
+                    md_blocks.append(f"<!-- p:4 -->\n{long_para}\n<!-- /p:4 -->")
+                    html_blocks.append('<section id="pdf-page-4" class="pdf-page"><p>Bị tóm tắt quá ngắn.</p></section>')
+                elif p == 5:
+                    # Page 5: 15 prose words + 100 words inside [FIG-LABELS] (omitted when Step 2.5 translates figure)
+                    md_blocks.append(
+                        f"<!-- p:5 -->\nHình minh họa cho kết quả thí nghiệm chính.\n"
+                        f"[FIG: fig_p5_1.png]\nHình 5: Kết quả.\n[FIG-LABELS] {long_para} [/FIG-LABELS]\n[/FIG]\n<!-- /p:5 -->"
+                    )
+                    html_blocks.append(
+                        '<section id="pdf-page-5" class="pdf-page"><p>Hình minh họa cho kết quả thí nghiệm chính.</p>'
+                        '<figure><figcaption>Hình 5: Kết quả.</figcaption></figure></section>'
+                    )
+                else:
+                    md_blocks.append(f"<!-- p:{p} -->\n{long_para}\n<!-- /p:{p} -->")
+                    html_blocks.append(f'<section id="pdf-page-{p}" class="pdf-page"><p>{long_para}</p></section>')
+
+            (root / ch["md_file"]).write_text("\n".join(md_blocks), encoding="utf-8")
+            (root / ch["html_file"]).write_text("\n".join(html_blocks), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, r"pdf-page-4.*severe content drop") as cm:
+                chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+            # Page 5 must NOT trigger false positive
+            self.assertNotIn("pdf-page-5", str(cm.exception))
+
+            # Fix page 4 -> assembly passes
+            html_blocks[3] = f'<section id="pdf-page-4" class="pdf-page"><p>{long_para}</p></section>'
+            (root / ch["html_file"]).write_text("\n".join(html_blocks), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                draft = chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+            self.assertTrue(draft.is_file())
+
+    def test_assemble_does_not_hoist_style_inside_svg(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            head, plan_path, plan = self._build_fixture(root, total_pages=6)
+            ch = plan["chunks"][0]
+            secs = [
+                '<section id="pdf-page-1" class="pdf-page"><svg><style>rect{fill:red}</style></svg></section>',
+                *(f'<section id="pdf-page-{p}" class="pdf-page"><p>Trang {p}</p></section>' for p in range(2, 7)),
+            ]
+            (root / ch["html_file"]).write_text("\n".join(secs), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                draft = chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=root)
+            body = draft.read_text(encoding="utf-8").split("<body>", 1)[1]
+            # The foreign <style> remains inside <svg> so Auto-QA #6 catches and rejects it
+            self.assertIn("<svg><style>", body)
+
+
+class TestChunkPathSecurity(unittest.TestCase):
+    def test_traversal_outside_workspace_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as outer:
+            outer_path = Path(outer)
+            ws = outer_path / "workspace"
+            ws.mkdir()
+            outside_manifest = outer_path / "secret.json"
+            outside_manifest.write_text('{"total_pages": 10, "figures": []}', encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "outside workspace"):
+                chunk_ops.plan_chunks(outside_manifest, repo_root=ws)
+
+            manifest = _write_manifest(ws, total_pages=10)
+            with contextlib.redirect_stdout(io.StringIO()):
+                chunk_ops.plan_chunks(manifest, out_dir=ws / "work" / "chunks", repo_root=ws)
+
+            # Tamper plan.json to point html_file outside workspace
+            plan_path = ws / "work" / "chunks" / "plan.json"
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            plan["chunks"][0]["html_file"] = "../secret.json"
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            head = ws / "work" / "theme_head.html"
+            head.write_text(_base_theme_head(), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "outside workspace"):
+                chunk_ops.assemble_html_from_chunks(head, plan_path, repo_root=ws)
+
+    def test_symlink_rejected_when_supported(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = _write_manifest(root, total_pages=10)
+            link = root / "work" / "assets" / "link_manifest.json"
+            try:
+                os.symlink(manifest, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("OS/user cannot create symlinks without elevated privilege")
+            with self.assertRaisesRegex(ValueError, "symlink/junction"):
+                chunk_ops.plan_chunks(link, repo_root=root)
+
+
+class TestChunkCliEndToEnd(unittest.TestCase):
+    def test_e2e_plan_check_and_pack_html_chunks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            assets = ws / "work" / "assets"
+            assets.mkdir(parents=True)
+            (assets / "fig_p1_1.png").write_bytes(_make_tiny_png(16, 16, (20, 90, 180)))
+            (assets / "fig_p22_1.png").write_bytes(_make_tiny_png(16, 16, (180, 90, 20)))
+            _write_manifest(
+                ws,
+                total_pages=22,
+                figures=[
+                    {"file": "fig_p1_1.png", "page": 1, "source": "raster"},
+                    {"file": "fig_p22_1.png", "page": 22, "source": "raster"},
+                ],
+            )
+
+            # 1. plan-chunks via CLI
+            p1 = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "extract_pdf_assets.py"), "plan-chunks"],
+                cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stderr)
+            self.assertIn("Planned 2 chunks for 22 pages", p1.stdout)
+
+            plan = json.loads((ws / "work" / "chunks" / "plan.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(plan["chunks"]), 2)
+
+            # 2. Write Phase 2 Markdown chunks + glossary and run check-chunks
+            for ch in plan["chunks"]:
+                md_blocks = []
+                for p in range(ch["start_page"], ch["end_page"] + 1):
+                    math_txt = " Công thức \\( x < y \\)." if p == 18 else ""
+                    md_blocks.append(f"<!-- p:{p} -->\nNội dung tiếng Việt đầy đủ trang {p}.{math_txt}\n<!-- /p:{p} -->")
+                (ws / ch["md_file"]).write_text("\n\n".join(md_blocks) + "\n", encoding="utf-8", newline="\n")
+            (ws / "work" / "glossary.md").write_text("- torque → mô-men xoắn [đã chú thích lần đầu]\n", encoding="utf-8")
+
+            p2 = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "extract_pdf_assets.py"), "check-chunks"],
+                cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(p2.returncode, 0, p2.stderr)
+            self.assertIn("[CHUNKS MD PASS] Chunks: 2/2 | Pages: 22/22 | Has LaTeX: yes", p2.stdout)
+            self.assertIn("Glossary entries: 1", p2.stdout)
+
+            # 3. Write theme_head.html + Phase 3 HTML chunks
+            (ws / "work" / "theme_head.html").write_text(_base_theme_head(with_mathjax=True), encoding="utf-8", newline="\n")
+            for ch in plan["chunks"]:
+                secs = [f"<style>#pdf-page-{ch['start_page']} .tag {{ color: #1d4ed8; }}</style>"]
+                for p in range(ch["start_page"], ch["end_page"] + 1):
+                    img_html = ""
+                    if p == 1:
+                        img_html = '<figure><img src="assets/fig_p1_1.png" alt="Hình 1"></figure>'
+                    elif p == 22:
+                        img_html = '<figure><img src="assets/fig_p22_1.png" alt="Hình 22"></figure>'
+                    math_html = " Công thức \\( x < y \\)." if p == 18 else ""
+                    secs.append(
+                        f'<section id="pdf-page-{p}" class="pdf-page" data-page="{p}">'
+                        f'<p class="tag">Nội dung tiếng Việt đầy đủ trang {p}.{math_html}</p>{img_html}</section>'
+                    )
+                (ws / ch["html_file"]).write_text("\n".join(secs) + "\n", encoding="utf-8", newline="\n")
+
+            # 4. Assemble + Auto-QA + package + clean work/ via pack_html.py
+            out_rel = "artifacts/file_generation/ttl=63d/output/book_layout_vi.html"
+            p3 = subprocess.run(
+                [
+                    sys.executable, "-B", str(SCRIPTS_DIR / "pack_html.py"),
+                    "--head", "work/theme_head.html",
+                    "--plan", "work/chunks/plan.json",
+                    "--out", out_rel,
+                    "--clean-dir", "work",
+                ],
+                cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(p3.returncode, 0, p3.stderr + p3.stdout)
+            self.assertIn("Assembled 2 chunks (22 pages) -> work/draft.html", p3.stdout)
+            self.assertIn("[QA PASS] Base64 images: 2", p3.stdout)
+            self.assertIn("Injected MathJax link guard", p3.stdout)
+            self.assertIn("Cleaned temp directory", p3.stdout)
+
+            out_file = ws / out_rel
+            self.assertTrue(out_file.is_file())
+            self.assertFalse((ws / "work").exists())
+            html_out = out_file.read_text(encoding="utf-8")
+            self.assertIn("data:image/", html_out)
+            self.assertIn('id="pdf-page-1"', html_out)
+            self.assertIn('id="pdf-page-22"', html_out)
+            self.assertIn("Content-Security-Policy", html_out)
+            self.assertIn("#pdf-page-12 .tag", html_out.split("</head>", 1)[0])
+
+    def test_e2e_pack_html_qa_failure_preserves_work_dir_and_creates_no_output(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            _write_manifest(ws, total_pages=6)
+            subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "extract_pdf_assets.py"), "plan-chunks"],
+                cwd=ws, check=True, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            (ws / "work" / "theme_head.html").write_text(_base_theme_head(), encoding="utf-8")
+            # Deliberately include a text-only .col-grid on page 4 (Auto-QA #8 violation)
+            secs = [
+                '<section id="pdf-page-4" class="pdf-page"><div class="col-grid"><div><p>A</p></div><div><p>B</p></div></div></section>'
+                if p == 4
+                else f'<section id="pdf-page-{p}" class="pdf-page"><p>Trang {p}</p></section>'
+                for p in range(1, 7)
+            ]
+            (ws / "work" / "chunks" / "chunk_01_sections.html").write_text("\n".join(secs), encoding="utf-8")
+
+            out_rel = "artifacts/file_generation/ttl=63d/output/fail_layout_vi.html"
+            proc = subprocess.run(
+                [
+                    sys.executable, "-B", str(SCRIPTS_DIR / "pack_html.py"),
+                    "--head", "work/theme_head.html",
+                    "--plan", "work/chunks/plan.json",
+                    "--out", out_rel,
+                    "--clean-dir", "work",
+                ],
+                cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("ERROR:", proc.stderr)
+            self.assertIn("pdf-page-4", proc.stderr)
+            self.assertFalse((ws / out_rel).exists())
+            self.assertTrue((ws / "work" / "chunks" / "chunk_01_sections.html").is_file())
+
+    def test_pack_html_cli_argument_exclusivity(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for extra in (
+                ["--out", "o.html"],
+                ["--html", "d.html", "--head", "h.html", "--plan", "p.json", "--out", "o.html"],
+                ["--head", "h.html", "--out", "o.html"],
+            ):
+                proc = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPTS_DIR / "pack_html.py"), *extra],
+                    cwd=td, capture_output=True, text=True, encoding="utf-8", timeout=30,
+                )
+                self.assertEqual(proc.returncode, 2, f"Expected argparse error for {extra}: {proc.stderr}")
+
+
+if __name__ == "__main__":
+    unittest.main()
