@@ -2,6 +2,13 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.25] - 2026-12-13
+- Bộ dự phòng tách hình (khi không dùng PyMuPDF): không còn từ chối oan các tệp PDF mở xem bình thường nhưng có đặt mật khẩu hạn chế in/sao chép (*owner password*, rất phổ biến ở sách giáo khoa và bài báo khoa học); vẫn chặn đúng các tệp khóa mật khẩu mở tệp.
+- Bộ dự phòng tách hình tiết kiệm bộ nhớ hơn và tránh tràn RAM trên trang khổ lớn hoặc khi tách hình ở độ phân giải cao: chỉ kết xuất đúng vùng hình cần cắt khi cả trang vượt trần 25 triệu điểm ảnh, thu hồi ngay bộ nhớ sau khi đóng tệp PDF, và chặn sớm ảnh nhúng quá lớn trước khi giải mã.
+- Dịch chữ trên ảnh (Bước 2.5): tăng cường an toàn đường dẫn (chỉ đọc/ghi trong thư mục làm việc), kiểm tra kích thước ảnh trước khi giải mã để tránh tràn RAM, kiểm tra chặt thông số đầu vào và báo lỗi rõ ràng hơn. Kết quả nhận dạng nhãn giữ nguyên.
+- Tách hình song song trên tài liệu nhiều trang: dừng sớm ngay khi vượt giới hạn 1.000 hình và không còn để sót ảnh tạm trong thư mục làm việc khi dừng sớm hoặc chuyển về chạy đơn luồng. Logic tách hình không đổi, kết quả đo DocLayNet giữ nguyên.
+- README: dung lượng gói cập nhật thành khoảng 280 KB.
+
 ## [1.0.24] - 2026-12-13
 - Cập nhật `THIRD_PARTY_NOTICES.md` và `README.md` để bổ sung đầy đủ thông tin giấy phép cho các thư viện và công cụ bên thứ ba dùng trong tùy chọn dịch chữ trên ảnh (Tesseract OCR, `pytesseract`, OpenCV, NumPy, PyCairo tùy chọn, Fontconfig và các phông chữ hệ thống); mã nguồn và chỉ dẫn cho Agent không đổi.
 
