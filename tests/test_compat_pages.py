@@ -223,6 +223,43 @@ class TestPages(unittest.TestCase):
             cdoc = compat.open("dummy.pdf")
         self.assertTrue(cdoc.needs_pass)
 
+    def test_close_releases_reader_writer_and_all_caches_idempotently(self) -> None:
+        import _pymupdf_compat as compat
+        from PIL import Image
+
+        page, _pdf = self._open(lambda _doc, p: p.insert_text((72, 72), "Cleanup check"))
+        cdoc = page.parent
+        reader = cdoc._reader
+        self.assertIsNotNone(reader)
+        stream = reader.stream
+        self.assertFalse(stream.closed)
+
+        # Populate caches that close() must clear.
+        _ = page.get_text()
+        cdoc._pdfimages_cache[0] = {5: Image.new("RGB", (2, 2))}
+        cdoc._xref_page[5] = 0
+        cdoc._page_labels_cache = ["1"]
+        cdoc._toc_to_write.append([1, "Ch1", 1])
+
+        cdoc.close()
+        self.assertTrue(stream.closed)
+        self.assertIsNone(cdoc._reader)
+        self.assertIsNone(cdoc._plumber)
+        self.assertEqual(cdoc._render_cache, {})
+        self.assertEqual(cdoc._pages_cache, {})
+        self.assertEqual(cdoc._pdfimages_cache, {})
+        self.assertEqual(cdoc._xref_page, {})
+        self.assertIsNone(cdoc._page_labels_cache)
+        self.assertEqual(cdoc._toc_to_write, [])
+        # Calling close() a second time is safe.
+        cdoc.close()
+
+        wdoc = compat.open()
+        self.assertIsNotNone(wdoc._writer)
+        wdoc.close()
+        self.assertIsNone(wdoc._writer)
+        wdoc.close()
+
 
 if __name__ == "__main__":
     unittest.main()

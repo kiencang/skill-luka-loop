@@ -2358,8 +2358,26 @@ class Document:
             except Exception:
                 pass
             self._plumber = None
+        if self._reader is not None:
+            try:
+                if hasattr(self._reader, "close"):
+                    self._reader.close()
+            except Exception:
+                pass
+            self._reader = None
+        if self._writer is not None:
+            try:
+                if hasattr(self._writer, "close"):
+                    self._writer.close()
+            except Exception:
+                pass
+            self._writer = None
         self._render_cache.clear()
         self._pages_cache.clear()
+        self._pdfimages_cache.clear()
+        self._xref_page.clear()
+        self._page_labels_cache = None
+        self._toc_to_write.clear()
 
     def _get_plumber_page(self, index: int):
         if self._plumber is None:
