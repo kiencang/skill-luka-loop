@@ -2,6 +2,12 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.26] - 2026-12-13
+- Chế độ dịch tài liệu dài (`> 20` trang) bằng subagent (`si_long_doc.md`): với tài liệu trên 20 trang, Agent chính tự chia thành các khúc cân bằng tối đa 15 trang và giao cho các subagent mới xử lý trong ngữ cảnh sạch thay vì dồn toàn bộ vào một phiên dài — nhờ vậy các trang sau (nhất là từ trang 40 trở đi) vẫn tuân thủ đầy đủ cả chỉ dẫn dịch lẫn chỉ dẫn bố cục ngang với tài liệu ngắn chỉ bằng một câu lệnh duy nhất. Tài liệu từ 20 trang trở xuống giữ nguyên luồng trực tiếp và không phải nạp thêm chỉ dẫn tài liệu dài.
+- Giữ liền mạch toàn cuốn khi chia khúc: pha dịch chạy tuần tự để nối thông bảng thuật ngữ (`work/glossary.md`) và gối đầu 1 trang ranh giới cho câu hoặc bảng vắt giữa hai khúc (không dịch trùng); pha dựng bố cục tự chọn tối thiểu 10 trang tiêu biểu rải đều trên toàn tài liệu để chốt một bộ giao diện chung trước khi dựng các khúc song song cuốn chiếu, sau đó tự lắp ghép, kiểm tra đủ 100% số trang và chặn trang bị mất phần lớn nội dung trước khi đóng gói HTML.
+- Làm rõ các thuật ngữ kỹ thuật trong chỉ dẫn cho Agent (`SKILL.md`, `si_long_doc.md`, `si_translation.md`, `si_layout.md`) bằng cách mở ngoặc kèm thuật ngữ tiếng Anh chuẩn cho những khái niệm dễ hiểu nhầm (bảng xoay 90° dựng nằm ngang theo chiều đọc bình thường, chạy song song cuốn chiếu, không tái sử dụng subagent cũ, các kiểu đường nối sơ đồ).
+- README: dung lượng gói cập nhật thành khoảng 300 KB.
+
 ## [1.0.25] - 2026-12-13
 - Bộ dự phòng tách hình (khi không dùng PyMuPDF): không còn từ chối oan các tệp PDF mở xem bình thường nhưng có đặt mật khẩu hạn chế in/sao chép (*owner password*, rất phổ biến ở sách giáo khoa và bài báo khoa học); vẫn chặn đúng các tệp khóa mật khẩu mở tệp.
 - Bộ dự phòng tách hình tiết kiệm bộ nhớ hơn và tránh tràn RAM trên trang khổ lớn hoặc khi tách hình ở độ phân giải cao: chỉ kết xuất đúng vùng hình cần cắt khi cả trang vượt trần 25 triệu điểm ảnh, thu hồi ngay bộ nhớ sau khi đóng tệp PDF, và chặn sớm ảnh nhúng quá lớn trước khi giải mã.
