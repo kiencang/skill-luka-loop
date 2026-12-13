@@ -6,19 +6,27 @@ for curved arc labels. Designed for agent-in-the-loop figure localization (`ocr`
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import unicodedata
 from pathlib import Path
 from typing import Any
 
+from image_ops import assert_safe_image_file
 from path_guards import (
+    _norm_abs_str,
+    _path_key,
+    _validate_non_fs_prefix,
     assert_local_no_unc_path,
     assert_safe_output_path,
     get_allowed_crop_input_roots,
+    get_repo_root,
+    is_reparse_point,
     resolve_safe_crop_input_file,
 )
 
@@ -26,6 +34,14 @@ from path_guards import (
 MAX_IMAGE_FILE_BYTES = 50 * 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_IMAGE_DIM = 16000
+MAX_SPEC_JSON_BYTES = 10 * 1024 * 1024
+MAX_SPEC_ITEMS = 1000
+
+_VALID_ERASE_MODES = frozenset({"auto", "solid", "inpaint_dark", "inpaint_light", "inpaint_both", "none"})
+_VALID_ALIGNS = frozenset({"left", "center", "right"})
+_VALID_VALIGNS = frozenset({"top", "middle", "bottom"})
+_VALID_OUT_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+_VALID_TESS_LANG_RE = re.compile(r"^[A-Za-z0-9_+-]{1,64}$")
 
 # Tesseract page-segmentation modes of the whole-image passes of `ocr` when --psm is not given.
 DEFAULT_PSMS = (3, 11)
@@ -91,19 +107,243 @@ def _resolve_font_path(weight: str = "medium") -> str:
     )
 
 
+def _get_workspace_roots() -> list[str]:
+    """Return canonical workspace roots (never expanded by user-supplied --spec or --out parents)."""
+    root = get_repo_root()
+    return get_allowed_crop_input_roots(json_dir=root, dest_dir=root)
+
+
+def _resolve_workspace_output_file(
+    out_path: Path | str,
+    allowed_roots: list[str],
+    *,
+    label: str = "--out",
+    expected_exts: frozenset[str],
+) -> Path:
+    """Confine an output file strictly inside the workspace with safe extension and no reparse points."""
+    safe_out = assert_safe_output_path(out_path, label=label, is_directory=False)
+    assert safe_out is not None
+    norm_out = _norm_abs_str(safe_out)
+    out_key = _path_key(norm_out)
+    matched_root = None
+    for root in allowed_roots:
+        if out_key.startswith(_path_key(root) + os.sep):
+            matched_root = root
+            break
+    if not matched_root:
+        raise ValueError(f"Path traversal blocked: {label} '{out_path}' resolves outside workspace ({norm_out})")
+    if os.path.lexists(matched_root) and is_reparse_point(matched_root):
+        raise ValueError(f"Blocked reparse point (symlink/junction) at workspace root: {matched_root}")
+    if safe_out.suffix.lower() not in expected_exts:
+        allowed_str = ", ".join(sorted(expected_exts))
+        raise ValueError(f"Refusing invalid output file extension for {label} (expected one of {allowed_str}): {out_path}")
+    return safe_out
+
+
+def _resolve_workspace_spec_file(spec_path: Path | str, allowed_roots: list[str]) -> Path:
+    """Confine `--spec` strictly inside the workspace, blocking symlinks, non-JSON files, and oversized payloads."""
+    raw = str(spec_path or "").strip()
+    if not raw:
+        raise ValueError("--spec is required.")
+    _validate_non_fs_prefix(raw, "--spec")
+    assert_local_no_unc_path(raw, "--spec")
+    abs_spec = _norm_abs_str(raw)
+    abs_key = _path_key(abs_spec)
+    matched_root = None
+    for root in allowed_roots:
+        if abs_key.startswith(_path_key(root) + os.sep):
+            matched_root = root
+            break
+    if not matched_root:
+        raise ValueError(f"Path traversal blocked: --spec '{spec_path}' resolves outside workspace ({abs_spec})")
+    if os.path.lexists(matched_root) and is_reparse_point(matched_root):
+        raise ValueError(f"Blocked reparse point (symlink/junction) at workspace root: {matched_root}")
+
+    rel = abs_spec[len(matched_root) :].lstrip("\\/")
+    probe = matched_root
+    for seg in re.split(r"[\\/]+", rel):
+        if not seg:
+            continue
+        probe = os.path.join(probe, seg)
+        if not os.path.lexists(probe):
+            raise FileNotFoundError(f"Spec JSON not found: {spec_path}")
+        if is_reparse_point(probe):
+            raise ValueError(f"Blocked reparse point (symlink/junction) in --spec path: {probe}")
+
+    p = Path(abs_spec)
+    if not p.is_file():
+        raise FileNotFoundError(f"Spec JSON not found: {spec_path}")
+    if p.suffix.lower() != ".json":
+        raise ValueError(f"Refusing non-JSON --spec file (must end with '.json'): {spec_path}")
+    size_bytes = p.stat().st_size
+    if size_bytes > MAX_SPEC_JSON_BYTES:
+        raise ValueError(
+            f"Refusing oversized --spec file ({size_bytes:,} bytes > {MAX_SPEC_JSON_BYTES:,} byte limit): {spec_path}"
+        )
+    return p
+
+
 def _check_safe_image(img_path: Path) -> None:
-    if not img_path.is_file():
-        raise FileNotFoundError(f"Image file not found: {img_path}")
-    size_bytes = img_path.stat().st_size
-    if size_bytes > MAX_IMAGE_FILE_BYTES:
-        raise ValueError(f"Refusing oversized image ({size_bytes:,} bytes): {img_path}")
+    """Check file size and image header dimensions before decoding pixels into memory."""
+    assert_safe_image_file(img_path)
 
 
-def _validate_rotation(rotate: int) -> int:
-    rot = int(rotate) % 360
+def _check_pil_header_before_decode(img_path: Path) -> None:
+    """Fallback header-dimension check via Pillow (covers TIFF/PPM/JP2/EXIF-heavy JPEGs) before cv2.imread."""
+    try:
+        from PIL import Image, UnidentifiedImageError
+    except ImportError:
+        return
+    try:
+        with Image.open(img_path) as im:
+            w, h = im.size
+    except Image.DecompressionBombError as exc:
+        raise ValueError(f"Refusing decompression-bomb / oversized image: {img_path}") from exc
+    except (UnidentifiedImageError, OSError):
+        return
+    if w <= 0 or h <= 0 or max(w, h) > MAX_IMAGE_DIM or (w * h) > MAX_IMAGE_PIXELS:
+        raise ValueError(
+            f"Refusing decompression-bomb / oversized image ({w}x{h} = {w * h:,} px; "
+            f"limit {MAX_IMAGE_DIM}px/edge, {MAX_IMAGE_PIXELS:,} px total): {img_path}"
+        )
+
+
+def _validate_rotation(rotate: Any) -> int:
+    if isinstance(rotate, bool) or not isinstance(rotate, int):
+        raise ValueError(f"Invalid --rotate value {rotate!r}; must be one of 0, 90, 180, 270 (clockwise degrees).")
+    rot = rotate % 360
     if rot not in (0, 90, 180, 270):
         raise ValueError(f"Invalid --rotate value {rotate}; must be one of 0, 90, 180, 270 (clockwise degrees).")
     return rot
+
+
+def _validate_finite_number(val: Any, field: str) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)):
+        raise ValueError(f"Invalid numeric value for '{field}': {val!r}")
+    return float(val)
+
+
+def _validate_int_in_range(val: Any, field: str, lo: int, hi: int) -> int:
+    if isinstance(val, bool) or not isinstance(val, int) or val < lo or val > hi:
+        raise ValueError(f"Invalid '{field}' value {val!r}; expected integer in {lo}..{hi}.")
+    return val
+
+
+def _validate_rgb(val: Any, field: str) -> list[int]:
+    if not isinstance(val, (list, tuple)) or len(val) != 3:
+        raise ValueError(f"Invalid RGB triple for '{field}': expected 3 numbers [r, g, b], got {val!r}")
+    rgb: list[int] = []
+    for ch in val:
+        n = _validate_finite_number(ch, field)
+        if n < 0 or n > 255:
+            raise ValueError(f"RGB channel out of range (0..255) for '{field}': {val!r}")
+        rgb.append(int(round(n)))
+    return rgb
+
+
+def _validate_box_structure(box: Any, field: str) -> None:
+    if not isinstance(box, list) or len(box) != 4:
+        raise ValueError(f"Expected 4-element box [x0, y0, x1, y1] for '{field}', got: {box!r}")
+    for v in box:
+        _validate_finite_number(v, field)
+
+
+def _validate_spec_payload(spec: Any, spec_path: Path) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Validate figure-translation spec structure and parameter bounds before decoding the image."""
+    if not isinstance(spec, dict):
+        raise ValueError(f"Figure translation spec must be a JSON object: {spec_path}")
+    rot = _validate_rotation(spec.get("rotate", 0))
+
+    items = spec.get("items")
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        raise ValueError(f"Spec 'items' must be a JSON array: {spec_path}")
+    if len(items) > MAX_SPEC_ITEMS:
+        raise ValueError(f"Spec 'items' exceeds safety limit ({len(items)} > {MAX_SPEC_ITEMS}): {spec_path}")
+
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise ValueError(f"Spec items[{idx}] must be a JSON object.")
+        erase_raw = item.get("erase_box") if item.get("erase_box") is not None else item.get("box")
+        if erase_raw is None:
+            raise ValueError(f"Spec items[{idx}] missing 'erase_box' or 'box'.")
+        _validate_box_structure(erase_raw, f"items[{idx}].erase_box")
+        if item.get("draw_box") is not None:
+            _validate_box_structure(item["draw_box"], f"items[{idx}].draw_box")
+        if item.get("erase_mode") is not None:
+            mode = str(item["erase_mode"]).strip().lower()
+            if mode not in _VALID_ERASE_MODES:
+                raise ValueError(
+                    f"Invalid erase_mode '{item['erase_mode']}' in items[{idx}]; "
+                    f"expected one of {sorted(_VALID_ERASE_MODES)}."
+                )
+        if item.get("bg_color") is not None:
+            _validate_rgb(item["bg_color"], f"items[{idx}].bg_color")
+        if item.get("color") is not None:
+            _validate_rgb(item["color"], f"items[{idx}].color")
+        min_sz = _validate_int_in_range(item["min_size"], f"items[{idx}].min_size", 1, 500) if item.get("min_size") is not None else None
+        max_sz = _validate_int_in_range(item["max_size"], f"items[{idx}].max_size", 1, 500) if item.get("max_size") is not None else None
+        if min_sz is not None and max_sz is not None and max_sz < min_sz:
+            raise ValueError(f"Invalid font size bounds in items[{idx}]: max_size ({max_sz}) < min_size ({min_sz}).")
+        if item.get("pad") is not None:
+            _validate_int_in_range(item["pad"], f"items[{idx}].pad", 0, 100)
+        if item.get("line_spacing") is not None:
+            ls = _validate_finite_number(item["line_spacing"], f"items[{idx}].line_spacing")
+            if ls < 0.5 or ls > 5.0:
+                raise ValueError(f"Invalid line_spacing in items[{idx}]: {ls} (expected 0.5..5.0).")
+        if item.get("align") is not None and str(item["align"]).strip().lower() not in _VALID_ALIGNS:
+            raise ValueError(f"Invalid align '{item['align']}' in items[{idx}]; expected one of {sorted(_VALID_ALIGNS)}.")
+        if item.get("valign") is not None and str(item["valign"]).strip().lower() not in _VALID_VALIGNS:
+            raise ValueError(f"Invalid valign '{item['valign']}' in items[{idx}]; expected one of {sorted(_VALID_VALIGNS)}.")
+
+    curved_items = spec.get("curved_items")
+    if curved_items is None:
+        curved_items = []
+    if not isinstance(curved_items, list):
+        raise ValueError(f"Spec 'curved_items' must be a JSON array: {spec_path}")
+    if len(curved_items) > MAX_SPEC_ITEMS:
+        raise ValueError(f"Spec 'curved_items' exceeds safety limit ({len(curved_items)} > {MAX_SPEC_ITEMS}): {spec_path}")
+
+    needs_cairo = False
+    for idx, c_item in enumerate(curved_items):
+        if not isinstance(c_item, dict):
+            raise ValueError(f"Spec curved_items[{idx}] must be a JSON object.")
+        _validate_finite_number(c_item.get("cx"), f"curved_items[{idx}].cx")
+        _validate_finite_number(c_item.get("cy"), f"curved_items[{idx}].cy")
+        radius = _validate_finite_number(c_item.get("radius"), f"curved_items[{idx}].radius")
+        if radius <= 0:
+            raise ValueError(f"Invalid radius in curved_items[{idx}]: {radius} (must be > 0).")
+        _validate_finite_number(c_item.get("center_angle_deg"), f"curved_items[{idx}].center_angle_deg")
+        if c_item.get("font_size") is not None:
+            fs = _validate_finite_number(c_item["font_size"], f"curved_items[{idx}].font_size")
+            if fs <= 0 or fs > 500:
+                raise ValueError(f"Invalid font_size in curved_items[{idx}]: {fs} (expected 0 < font_size <= 500).")
+        if c_item.get("letter_spacing") is not None:
+            _validate_finite_number(c_item["letter_spacing"], f"curved_items[{idx}].letter_spacing")
+        if c_item.get("color") is not None:
+            _validate_rgb(c_item["color"], f"curved_items[{idx}].color")
+        if c_item.get("erase_arc") is not None:
+            arc = c_item["erase_arc"]
+            if not isinstance(arc, dict):
+                raise ValueError(f"Spec curved_items[{idx}].erase_arc must be a JSON object.")
+            r_in = _validate_finite_number(arc.get("r_in"), f"curved_items[{idx}].erase_arc.r_in")
+            r_out = _validate_finite_number(arc.get("r_out"), f"curved_items[{idx}].erase_arc.r_out")
+            if r_in < 0 or r_out <= r_in:
+                raise ValueError(f"Invalid arc radii in curved_items[{idx}].erase_arc: require 0 <= r_in < r_out.")
+            _validate_finite_number(arc.get("start_angle_deg"), f"curved_items[{idx}].erase_arc.start_angle_deg")
+            _validate_finite_number(arc.get("end_angle_deg"), f"curved_items[{idx}].erase_arc.end_angle_deg")
+            if arc.get("bg_color") is not None:
+                _validate_rgb(arc["bg_color"], f"curved_items[{idx}].erase_arc.bg_color")
+        if str(c_item.get("text", "")).strip():
+            needs_cairo = True
+
+    if needs_cairo and importlib.util.find_spec("cairo") is None:
+        raise RuntimeError(
+            "Spec contains 'curved_items' text, which requires optional dependency 'pycairo' (cairo), "
+            "but PyCairo is not installed in this environment."
+        )
+    return rot, items, curved_items
 
 
 def _rotate_bgr(img_bgr: Any, rotate: int) -> Any:
@@ -474,12 +714,23 @@ def ocr_figure(
     Readings of both stages that pass _keep_reading compete per place; the one with more confident text wins.
     """
     assert_local_no_unc_path(img_path, "--img")
-    safe_out = assert_safe_output_path(out_json, label="--out", is_directory=False)
-    assert safe_out is not None
-    allowed_roots = get_allowed_crop_input_roots(json_dir=safe_out.parent, dest_dir=safe_out.parent)
+    allowed_roots = _get_workspace_roots()
+    safe_out = _resolve_workspace_output_file(
+        out_json, allowed_roots, label="--out", expected_exts=frozenset({".json"})
+    )
     safe_in = resolve_safe_crop_input_file(str(img_path), allowed_roots)
     _check_safe_image(safe_in)
     rot = _validate_rotation(rotate)
+    if not isinstance(lang, str) or not _VALID_TESS_LANG_RE.fullmatch(lang.strip()):
+        raise ValueError(f"Invalid --lang value {lang!r}; expected Tesseract language code (e.g. 'eng').")
+    lang = lang.strip()
+    if psm is not None:
+        _validate_int_in_range(psm, "--psm", 0, 13)
+    min_conf_val = _validate_finite_number(min_conf, "--min-conf")
+    if min_conf_val < 0.0 or min_conf_val > 100.0:
+        raise ValueError(f"--min-conf must be between 0 and 100 (got {min_conf})")
+    min_conf = min_conf_val
+    _check_pil_header_before_decode(safe_in)
 
     import cv2
 
@@ -502,11 +753,11 @@ def ocr_figure(
     bin_dark = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 12)
     bin_light = cv2.adaptiveThreshold(inv, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 12)
 
-    psms = (int(psm),) if psm else DEFAULT_PSMS
+    psms = (int(psm),) if psm is not None else DEFAULT_PSMS
     word_boxes: list[Box] = []
     readings: list[dict[str, Any]] = []
     passes = [(f"{tag}/psm{m}", src, m) for m in psms for tag, src in (("normal", gray), ("inverted", inv))]
-    sparse = 11 if not psm else int(psm)
+    sparse = 11 if psm is None else int(psm)
     passes += [(f"binary/psm{sparse}", bin_dark, sparse), (f"binary-inverted/psm{sparse}", bin_light, sparse)]
     for tag, src, mode in passes:
         boxes, found = _tesseract_pass(src, lang, mode, min_conf, tag)
@@ -574,7 +825,7 @@ def ocr_figure(
         "lines": enriched,
     }
     safe_out.parent.mkdir(parents=True, exist_ok=True)
-    safe_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"OCR detected {len(enriched)} lines ({w}x{h}, rotate={rot}) -> {safe_out}")
     return safe_out
 
@@ -582,7 +833,7 @@ def ocr_figure(
 def _resolve_box_px(box: list[float], w: int, h: int) -> tuple[int, int, int, int]:
     if not isinstance(box, list) or len(box) != 4:
         raise ValueError(f"Expected 4-element box [x0, y0, x1, y1], got: {box}")
-    vals = [float(v) for v in box]
+    vals = [_validate_finite_number(v, "box") for v in box]
     if all(0.0 <= v <= 1.0 for v in vals) and vals[2] <= 1.0 and vals[3] <= 1.0 and (vals[2] - vals[0]) <= 1.0:
         x0, y0, x1, y1 = int(round(vals[0] * w)), int(round(vals[1] * h)), int(round(vals[2] * w)), int(round(vals[3] * h))
     else:
@@ -716,7 +967,12 @@ def _erase_curved_arc(img_bgr: Any, arc_cfg: dict[str, Any], cx: float, cy: floa
 
 def _draw_curved_text_cairo(pil_img: Any, item: dict[str, Any]) -> Any:
     """Draw curved Vietnamese text along a circular arc using PyCairo."""
-    import cairo
+    try:
+        import cairo
+    except ImportError as exc:
+        raise RuntimeError(
+            "curved_items requires optional dependency 'pycairo' (cairo), which is not installed in this environment."
+        ) from exc
     import cv2
     import numpy as np
     from PIL import Image
@@ -724,14 +980,17 @@ def _draw_curved_text_cairo(pil_img: Any, item: dict[str, Any]) -> Any:
     text = unicodedata.normalize("NFC", str(item.get("text", "")))
     if not text:
         return pil_img
-    cx = float(item["cx"])
-    cy = float(item["cy"])
-    radius = float(item["radius"])
-    center_angle_deg = float(item["center_angle_deg"])
-    font_size = float(item.get("font_size", 28))
+    cx = _validate_finite_number(item["cx"], "cx")
+    cy = _validate_finite_number(item["cy"], "cy")
+    radius = _validate_finite_number(item["radius"], "radius")
+    if radius <= 0:
+        raise ValueError(f"Invalid curved text radius: {radius} (must be > 0).")
+    center_angle_deg = _validate_finite_number(item["center_angle_deg"], "center_angle_deg")
+    font_size = _validate_finite_number(item.get("font_size", 28), "font_size")
     clockwise = bool(item.get("clockwise", True))
-    letter_spacing = float(item.get("letter_spacing", 1.2))
-    rgb = item.get("color", [255, 255, 255])
+    letter_spacing = _validate_finite_number(item.get("letter_spacing", 1.2), "letter_spacing")
+    raw_rgb = item.get("color")
+    rgb = _validate_rgb(raw_rgb, "color") if raw_rgb is not None else [255, 255, 255]
     color_rgba = (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, 1.0)
     font_family = str(item.get("font_family", "Inter"))
 
@@ -850,20 +1109,17 @@ def _draw_fitted_text(
 def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
     """Erase English text and render Vietnamese labels onto a figure PNG according to a JSON spec."""
     assert_local_no_unc_path(img_path, "--img")
-    assert_local_no_unc_path(spec_path, "--spec")
-    safe_out = assert_safe_output_path(out_path, label="--out", is_directory=False)
-    assert safe_out is not None
-
-    allowed_roots = get_allowed_crop_input_roots(json_dir=spec_path.parent, dest_dir=safe_out.parent)
+    allowed_roots = _get_workspace_roots()
+    safe_out = _resolve_workspace_output_file(
+        out_path, allowed_roots, label="--out", expected_exts=_VALID_OUT_IMAGE_EXTS
+    )
     safe_in = resolve_safe_crop_input_file(str(img_path), allowed_roots)
     _check_safe_image(safe_in)
-    if not spec_path.is_file():
-        raise FileNotFoundError(f"Spec JSON not found: {spec_path}")
+    safe_spec = _resolve_workspace_spec_file(spec_path, allowed_roots)
 
-    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
-    if not isinstance(spec, dict):
-        raise ValueError(f"Figure translation spec must be a JSON object: {spec_path}")
-    rot = _validate_rotation(int(spec.get("rotate", 0)))
+    spec = json.loads(safe_spec.read_text(encoding="utf-8-sig"))
+    rot, items, curved_items = _validate_spec_payload(spec, safe_spec)
+    _check_pil_header_before_decode(safe_in)
 
     import cv2
     from PIL import Image, ImageDraw
@@ -879,30 +1135,24 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
     h, w = img_bgr.shape[:2]
 
     # 1. Erase curved arc text regions first (if any)
-    curved_items = spec.get("curved_items") or []
     for c_item in curved_items:
-        if isinstance(c_item, dict) and isinstance(c_item.get("erase_arc"), dict):
+        if isinstance(c_item.get("erase_arc"), dict):
             _erase_curved_arc(img_bgr, c_item["erase_arc"], float(c_item["cx"]), float(c_item["cy"]))
 
     # 2. Erase all rectangular text regions
-    items = spec.get("items") or []
     resolved_items: list[tuple[dict[str, Any], tuple[int, int, int, int], list[int]]] = []
     for item in items:
-        if not isinstance(item, dict):
-            continue
-        erase_box_raw = item.get("erase_box") or item.get("box")
-        if erase_box_raw is None:
-            raise ValueError(f"Spec item missing 'erase_box' or 'box': {item}")
+        erase_box_raw = item.get("erase_box") if item.get("erase_box") is not None else item.get("box")
         erase_px = _resolve_box_px(erase_box_raw, w, h)
-        draw_raw = item.get("draw_box") or erase_box_raw
+        draw_raw = item.get("draw_box") if item.get("draw_box") is not None else erase_box_raw
         draw_px = _resolve_box_px(draw_raw, w, h)
 
         _, fg_bgr = _erase_rect_region(
             img_bgr,
             erase_px,
-            erase_mode=str(item.get("erase_mode", "auto")),
-            bg_rgb=item.get("bg_color"),
-            pad=int(item.get("pad", 3)),
+            erase_mode=str(item.get("erase_mode") or "auto"),
+            bg_rgb=_validate_rgb(item["bg_color"], "bg_color") if item.get("bg_color") is not None else None,
+            pad=int(item.get("pad", 3)) if item.get("pad") is not None else 3,
         )
         resolved_items.append((item, draw_px, fg_bgr))
 
@@ -911,7 +1161,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
     # 3. Draw curved Vietnamese labels with PyCairo (if requested)
     if curved_items:
         for c_item in curved_items:
-            if isinstance(c_item, dict) and str(c_item.get("text", "")).strip():
+            if str(c_item.get("text", "")).strip():
                 pil_img = _draw_curved_text_cairo(pil_img, c_item)
 
     # 4. Draw horizontal Vietnamese labels with Pillow (libraqm)
@@ -926,14 +1176,14 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             font_cache[weight] = _resolve_font_path(weight)
 
         if "color" in item and item["color"] is not None:
-            rgb = item["color"]
-            color_rgb = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+            rgb = _validate_rgb(item["color"], "color")
+            color_rgb = (rgb[0], rgb[1], rgb[2])
         else:
             color_rgb = (int(detected_fg_bgr[2]), int(detected_fg_bgr[1]), int(detected_fg_bgr[0]))  # original text colour
 
-        default_max = max(14, min(42, int((draw_px[3] - draw_px[1]) * 0.72)))
-        max_size = int(item.get("max_size", default_max))
-        min_size = int(item.get("min_size", 11))
+        min_size = int(item["min_size"]) if item.get("min_size") is not None else 11
+        default_max = max(min_size, min(42, max(14, int((draw_px[3] - draw_px[1]) * 0.72))))
+        max_size = int(item["max_size"]) if item.get("max_size") is not None else default_max
         _draw_fitted_text(
             draw,
             draw_px,
@@ -942,9 +1192,9 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             max_size=max_size,
             min_size=min_size,
             color_rgb=color_rgb,
-            align=str(item.get("align", "left")),
-            valign=str(item.get("valign", "middle")),
-            line_spacing=float(item.get("line_spacing", 1.18)),
+            align=str(item.get("align") or "left").strip().lower(),
+            valign=str(item.get("valign") or "middle").strip().lower(),
+            line_spacing=float(item["line_spacing"]) if item.get("line_spacing") is not None else 1.18,
         )
 
     safe_out.parent.mkdir(parents=True, exist_ok=True)

@@ -11,11 +11,13 @@ import importlib.util
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_ROOT / "scripts"
@@ -76,11 +78,17 @@ class BoxAndRotationTests(unittest.TestCase):
             ft._resolve_box_px([50, 50, 50, 80], 200, 200)
         with self.assertRaises(ValueError):
             ft._resolve_box_px([1, 2, 3], 200, 200)
+        with self.assertRaises(ValueError):
+            ft._resolve_box_px([True, 0, 10, 10], 200, 200)  # type: ignore[list-item]
+        with self.assertRaises(ValueError):
+            ft._resolve_box_px([float("nan"), 0, 10, 10], 200, 200)
 
     def test_rotation_accepts_right_angles_only(self) -> None:
         self.assertEqual(ft._validate_rotation(450), 90)
         with self.assertRaises(ValueError):
             ft._validate_rotation(45)
+        with self.assertRaises(ValueError):
+            ft._validate_rotation(True)
 
 
 class ReadingRuleTests(unittest.TestCase):
@@ -193,6 +201,172 @@ class CliGuardTests(_Workspace):
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("Invalid --rotate", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def _write_fake_png_header(self, path: Path, width: int, height: int) -> None:
+        # Minimal PNG signature + IHDR chunk claiming width x height (no pixel payload needed for header peek).
+        ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + b"\x00\x00\x00\x00")
+
+    def test_external_spec_or_out_cannot_widen_allowed_image_roots(self) -> None:
+        # Regression: --spec / --out outside workspace must be rejected and never grant read access to --img there.
+        with tempfile.TemporaryDirectory() as other:
+            ext_dir = Path(other)
+            ext_img = ext_dir / "fig.png"
+            ext_spec = ext_dir / "fig_spec.json"
+            ext_out_json = ext_dir / "fig_ocr.json"
+            ext_out_png = ext_dir / "fig_vi.png"
+            ext_img.write_bytes(b"not really a png")
+            ext_spec.write_text('{"items": []}', encoding="utf-8")
+
+            p_ocr = self.run_cli("ocr", "--img", str(ext_img), "--out", str(ext_out_json))
+            self.assertEqual(p_ocr.returncode, 1)
+            self.assertIn("ERROR: Path traversal blocked", p_ocr.stderr)
+            self.assertNotIn("Traceback", p_ocr.stderr)
+            self.assertFalse(ext_out_json.exists())
+
+            p_apply = self.run_cli(
+                "apply", "--img", str(ext_img), "--spec", str(ext_spec), "--out", str(ext_out_png)
+            )
+            self.assertEqual(p_apply.returncode, 1)
+            self.assertIn("ERROR: Path traversal blocked", p_apply.stderr)
+            self.assertNotIn("Traceback", p_apply.stderr)
+            self.assertFalse(ext_out_png.exists())
+
+            # Even when --img and --out are inside workspace, an external --spec is refused.
+            (self.ws / "work" / "assets" / "fig.png").write_bytes(b"not really a png")
+            p_ext_spec = self.run_cli(
+                "apply", "--img", "work/assets/fig.png", "--spec", str(ext_spec), "--out", "work/assets/fig_vi.png"
+            )
+            self.assertEqual(p_ext_spec.returncode, 1)
+            self.assertIn("ERROR: Path traversal blocked", p_ext_spec.stderr)
+            self.assertNotIn("Traceback", p_ext_spec.stderr)
+
+    def test_non_json_spec_and_bad_output_extensions_are_rejected(self) -> None:
+        (self.ws / "work" / "assets" / "fig.png").write_bytes(b"not really a png")
+        (self.ws / "work" / "fig_spec.txt").write_text('{"items": []}', encoding="utf-8")
+        (self.ws / "work" / "fig_spec.json").write_text('{"items": []}', encoding="utf-8")
+
+        p_spec = self.run_cli(
+            "apply", "--img", "work/assets/fig.png", "--spec", "work/fig_spec.txt", "--out", "work/assets/fig_vi.png"
+        )
+        self.assertEqual(p_spec.returncode, 1)
+        self.assertIn("ERROR: Refusing non-JSON --spec", p_spec.stderr)
+        self.assertNotIn("Traceback", p_spec.stderr)
+
+        p_ocr_ext = self.run_cli("ocr", "--img", "work/assets/fig.png", "--out", "work/fig_ocr.txt")
+        self.assertEqual(p_ocr_ext.returncode, 1)
+        self.assertIn("ERROR: Refusing invalid output file extension", p_ocr_ext.stderr)
+
+        p_apply_ext = self.run_cli(
+            "apply", "--img", "work/assets/fig.png", "--spec", "work/fig_spec.json", "--out", "work/assets/fig_vi.html"
+        )
+        self.assertEqual(p_apply_ext.returncode, 1)
+        self.assertIn("ERROR: Refusing invalid output file extension", p_apply_ext.stderr)
+
+    def test_decompression_bomb_png_is_rejected_before_cv2_decode(self) -> None:
+        bomb = self.ws / "work" / "assets" / "bomb.png"
+        self._write_fake_png_header(bomb, 20000, 20000)
+        (self.ws / "work" / "fig_spec.json").write_text('{"items": []}', encoding="utf-8")
+
+        p_ocr = self.run_cli("ocr", "--img", "work/assets/bomb.png", "--out", "work/fig_ocr.json")
+        self.assertEqual(p_ocr.returncode, 1)
+        self.assertIn("decompression-bomb / oversized image", p_ocr.stderr)
+        self.assertNotIn("Traceback", p_ocr.stderr)
+
+        p_apply = self.run_cli(
+            "apply", "--img", "work/assets/bomb.png", "--spec", "work/fig_spec.json", "--out", "work/assets/fig_vi.png"
+        )
+        self.assertEqual(p_apply.returncode, 1)
+        self.assertIn("decompression-bomb / oversized image", p_apply.stderr)
+        self.assertNotIn("Traceback", p_apply.stderr)
+
+    def test_ocr_rejects_invalid_lang_psm_and_min_conf_cleanly(self) -> None:
+        (self.ws / "work" / "assets" / "fig.png").write_bytes(b"not really a png")
+        for extra, expected in (
+            (["--lang", "eng --psm 6"], "Invalid --lang"),
+            (["--psm", "99"], "Invalid '--psm'"),
+            (["--min-conf", "150"], "--min-conf must be between 0 and 100"),
+        ):
+            with self.subTest(extra=extra):
+                proc = self.run_cli("ocr", "--img", "work/assets/fig.png", "--out", "work/fig_ocr.json", *extra)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("ERROR:", proc.stderr)
+                self.assertIn(expected, proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+
+    def test_apply_validates_spec_item_bounds_and_curved_items(self) -> None:
+        (self.ws / "work" / "assets" / "fig.png").write_bytes(b"not really a png")
+        bad_specs = [
+            ("bool rotate", {"rotate": True, "items": []}, "Invalid --rotate"),
+            ("bad erase_mode", {"items": [{"erase_box": [0, 0, 10, 10], "erase_mode": "typo"}]}, "Invalid erase_mode"),
+            ("min_size zero", {"items": [{"erase_box": [0, 0, 10, 10], "min_size": 0}]}, "Invalid 'items[0].min_size'"),
+            ("max < min", {"items": [{"erase_box": [0, 0, 10, 10], "min_size": 20, "max_size": 12}]}, "max_size (12) < min_size (20)"),
+            ("bad rgb", {"items": [{"erase_box": [0, 0, 10, 10], "color": [300, 0, 0]}]}, "RGB channel out of range"),
+            ("non-positive curved radius", {"curved_items": [{"cx": 50, "cy": 50, "radius": 0, "center_angle_deg": 0, "text": "A"}]}, "Invalid radius"),
+            ("bad erase_arc radii", {"curved_items": [{"cx": 50, "cy": 50, "radius": 40, "center_angle_deg": 0, "erase_arc": {"r_in": 50, "r_out": 40, "start_angle_deg": 0, "end_angle_deg": 90}}]}, "Invalid arc radii"),
+        ]
+        for label, payload, expected in bad_specs:
+            with self.subTest(case=label):
+                (self.ws / "work" / "fig_spec.json").write_text(json.dumps(payload), encoding="utf-8")
+                proc = self.run_cli(
+                    "apply", "--img", "work/assets/fig.png", "--spec", "work/fig_spec.json", "--out", "work/assets/fig_vi.png"
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("ERROR:", proc.stderr)
+                self.assertIn(expected, proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+
+    def test_curved_items_without_pycairo_fails_with_clear_runtime_error(self) -> None:
+        spec = {"curved_items": [{"cx": 50, "cy": 50, "radius": 40, "center_angle_deg": 0, "text": "Nhãn cong"}]}
+        with mock.patch.object(ft.importlib.util, "find_spec", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "pycairo"):
+                ft._validate_spec_payload(spec, Path("work/fig_spec.json"))
+
+    def test_spec_file_size_limit_is_enforced(self) -> None:
+        spec_file = self.ws / "work" / "big_spec.json"
+        spec_file.write_text('{"items": []}', encoding="utf-8")
+        old_cwd = os.getcwd()
+        os.chdir(self.ws)
+        try:
+            roots = ft._get_workspace_roots()
+            with mock.patch.object(ft, "MAX_SPEC_JSON_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "Refusing oversized --spec"):
+                    ft._resolve_workspace_spec_file(Path("work/big_spec.json"), roots)
+        finally:
+            os.chdir(old_cwd)
+
+    def test_translate_figure_does_not_import_pymupdf(self) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                f"import sys; sys.path.insert(0, {str(SCRIPTS / 'luka')!r}); "
+                "import figure_translator; assert 'pymupdf' not in sys.modules and '_pymupdf_compat' not in sys.modules",
+            ],
+            cwd=self.ws,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX symlink check")
+    def test_symlink_spec_is_blocked_on_posix(self) -> None:
+        (self.ws / "work" / "assets" / "fig.png").write_bytes(b"not really a png")
+        with tempfile.TemporaryDirectory() as other:
+            ext_spec = Path(other) / "fig_spec.json"
+            ext_spec.write_text('{"items": []}', encoding="utf-8")
+            link = self.ws / "work" / "link_spec.json"
+            os.symlink(ext_spec, link)
+            proc = self.run_cli(
+                "apply", "--img", "work/assets/fig.png", "--spec", "work/link_spec.json", "--out", "work/assets/fig_vi.png"
+            )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("ERROR: Blocked reparse point", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
 
 
 @unittest.skipUnless(HAS_DEPS, "needs Tesseract, OpenCV, pytesseract and a Vietnamese-capable font")

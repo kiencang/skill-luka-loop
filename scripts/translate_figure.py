@@ -21,7 +21,15 @@ if _LUKA_DIR not in sys.path:
 from figure_translator import apply_figure_spec, check_dependencies, ocr_figure  # noqa: E402
 
 
+def _configure_utf8_stdio() -> None:
+    """Ensure stdout/stderr emit UTF-8 on Windows even when piped under cp1252."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> None:
+    _configure_utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="action", required=True)
 
@@ -41,22 +49,26 @@ def main() -> None:
     p_apply.add_argument("--out", required=True)
 
     args = ap.parse_args()
-    if args.action == "check":
-        status = check_dependencies()
-        print(json.dumps(status, ensure_ascii=False, indent=2))
-        if not status["ok"]:
-            sys.exit(1)
-    elif args.action == "ocr":
-        ocr_figure(
-            Path(args.img),
-            Path(args.out),
-            rotate=args.rotate,
-            lang=args.lang,
-            psm=args.psm,
-            min_conf=args.min_conf,
-        )
-    else:
-        apply_figure_spec(Path(args.img), Path(args.spec), Path(args.out))
+    try:
+        if args.action == "check":
+            status = check_dependencies()
+            print(json.dumps(status, ensure_ascii=False, indent=2))
+            if not status["ok"]:
+                sys.exit(1)
+        elif args.action == "ocr":
+            ocr_figure(
+                Path(args.img),
+                Path(args.out),
+                rotate=args.rotate,
+                lang=args.lang,
+                psm=args.psm,
+                min_conf=args.min_conf,
+            )
+        else:
+            apply_figure_spec(Path(args.img), Path(args.spec), Path(args.out))
+    except (ValueError, FileNotFoundError, RuntimeError, TimeoutError, PermissionError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
