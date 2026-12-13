@@ -118,7 +118,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
        "curved_items": []
      }
      ```
-     *(Trường tùy chọn của mỗi phần tử trong `items`: `erase_mode` `"auto"|"solid"|"inpaint_dark"|"inpaint_light"|"inpaint_both"|"none"`, `bg_color` `[r,g,b]`, `color` `[r,g,b]` (mặc định lấy màu chữ gốc trong khung), `min_size`, `line_spacing`, `pad`. `curved_items` dùng PyCairo cho chữ chạy cong theo cung tròn: `text`, `cx`, `cy`, `radius`, `center_angle_deg`, `font_size`, `clockwise`, `color`, `letter_spacing`, và `erase_arc` `{r_in, r_out, start_angle_deg, end_angle_deg, bg_color}`.)*
+     *(Trường tùy chọn của mỗi phần tử trong `items`: `angle` (độ xoay ngược chiều kim đồng hồ cho riêng nhãn đó, mặc định `0`; dùng `90` cho nhãn trục tung trái đọc từ dưới lên, `-90` cho trục tung phải, hoặc góc xiên như `45`/`-30` — không cần PyCairo), `erase_mode` `"auto"|"solid"|"inpaint_dark"|"inpaint_light"|"inpaint_both"|"none"`, `bg_color` `[r,g,b]`, `color` `[r,g,b]` (mặc định lấy màu chữ gốc trong khung), `min_size`, `line_spacing`, `pad`. `curved_items` dùng PyCairo cho chữ chạy cong theo cung tròn: `text`, `cx`, `cy`, `radius`, `center_angle_deg`, `font_size`, `clockwise`, `color`, `letter_spacing`, và `erase_arc` `{r_in, r_out, start_angle_deg, end_angle_deg, bg_color}`.)*
    - **Xóa chữ & ghi đè tiếng Việt (`apply`):**
      ```bash
      python3 -B scripts/translate_figure.py apply --img 'work/assets/<fig>.png' --spec 'work/<fig>_spec.json' --out 'work/assets/<fig>_vi.png'

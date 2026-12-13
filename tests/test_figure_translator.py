@@ -90,6 +90,30 @@ class BoxAndRotationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ft._validate_rotation(True)
 
+    def test_rotated_text_box_size_swaps_for_vertical_and_inverts_slanted(self) -> None:
+        self.assertEqual(ft._rotated_text_box_size(30, 180, 90, 1000), (180, 30))
+        self.assertEqual(ft._rotated_text_box_size(30, 180, -90, 1000), (180, 30))
+        self.assertEqual(ft._rotated_text_box_size(30, 180, 270, 1000), (180, 30))
+        self.assertEqual(ft._rotated_text_box_size(180, 30, 0, 1000), (180, 30))
+        self.assertEqual(ft._rotated_text_box_size(180, 30, 180, 1000), (180, 30))
+        # A 140x20 label rotated 30 deg CCW has AABB ~131x87 -> exact inversion recovers ~140x20.
+        tw30, th30 = ft._rotated_text_box_size(131, 87, 30, 1000)
+        self.assertAlmostEqual(tw30, 140, delta=3)
+        self.assertAlmostEqual(th30, 20, delta=3)
+        # Near 45 deg falls back cleanly without negative or oversized dimensions.
+        tw45, th45 = ft._rotated_text_box_size(113, 113, 45, 500)
+        self.assertTrue(100 <= tw45 <= 500 and 20 <= th45 <= 113)
+
+    def test_validate_spec_payload_checks_item_angle(self) -> None:
+        for ok_ang in (0, 90, -90, 270, 45.5, -360, 360):
+            spec = {"items": [{"erase_box": [10, 10, 50, 120], "text": "Nhãn", "angle": ok_ang}]}
+            _, items, _ = ft._validate_spec_payload(spec, Path("spec.json"))
+            self.assertEqual(len(items), 1)
+        for bad_ang in (True, "90", float("nan"), float("inf"), 361, -361):
+            spec = {"items": [{"erase_box": [10, 10, 50, 120], "text": "Nhãn", "angle": bad_ang}]}
+            with self.assertRaises(ValueError):
+                ft._validate_spec_payload(spec, Path("spec.json"))
+
 
 class ReadingRuleTests(unittest.TestCase):
     """The OCR rules that decide what a label is and where it ends (no Tesseract needed)."""
@@ -514,6 +538,116 @@ class EndToEndTests(_Workspace):
 
         with Image.open(self.ws / "work" / "assets" / "fig_vi.png") as out:
             self.assertEqual(out.size, (640, 220))
+
+    def test_rotated_item_angle_replaces_vertical_y_axis_and_slanted_label(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (560, 380), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 18)
+        draw.text((210, 16), "Temperature", font=font_bold, fill=(15, 23, 42))
+
+        # Draw vertical Y-axis English label (90 deg CCW, bottom-to-top) in the left margin.
+        tmp = Image.new("RGBA", (180, 32), (255, 255, 255, 0))
+        ImageDraw.Draw(tmp).text((6, 4), "Pressure (kPa)", font=font_bold, fill=(15, 23, 42, 255))
+        rot_en = tmp.transpose(Image.Transpose.ROTATE_90)
+        img.paste(rot_en, (20, 100), rot_en)
+        img.save(self.ws / "work" / "assets" / "chart.png")
+
+        y_box = [18, 96, 56, 284]
+        spec = {
+            "rotate": 0,
+            "items": [
+                {"erase_box": [195, 10, 360, 44], "text": "Nhiệt độ", "weight": "bold", "align": "center", "max_size": 18},
+                {"erase_box": y_box, "draw_box": y_box, "text": "Áp suất (kPa)", "weight": "bold", "angle": 90, "max_size": 18},
+                {"erase_box": [380, 60, 520, 180], "erase_mode": "none", "text": "Tăng nhanh", "weight": "bold", "angle": 45, "max_size": 16, "color": [15, 23, 42]},
+            ],
+        }
+        (self.ws / "work" / "chart_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/chart.png", "--spec", "work/chart_spec.json", "--out", "work/assets/chart_vi.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "chart_vi.png") as out:
+            self.assertEqual(out.size, (560, 380))
+            px = out.convert("RGB")
+            dark_y = [
+                (x, y)
+                for x in range(12, 62)
+                for y in range(85, 295)
+                if sum(px.getpixel((x, y))) < 380
+            ]
+            self.assertTrue(dark_y, "vertical Vietnamese Y-axis label produced no ink")
+            x_span = max(x for x, _ in dark_y) - min(x for x, _ in dark_y)
+            y_span = max(y for _, y in dark_y) - min(y for _, y in dark_y)
+            self.assertGreater(y_span, 2.5 * max(1, x_span), f"Y-axis text was not vertical (x_span={x_span}, y_span={y_span})")
+            leaked_right = [
+                (x, y)
+                for x in range(68, 120)
+                for y in range(96, 284)
+                if sum(px.getpixel((x, y))) < 380
+            ]
+            self.assertEqual(leaked_right, [], "vertical Y-axis label leaked horizontally into the plot area")
+
+            dark_slanted = [
+                (x, y)
+                for x in range(370, 535)
+                for y in range(45, 195)
+                if sum(px.getpixel((x, y))) < 380
+            ]
+            self.assertTrue(dark_slanted, "slanted 45-degree Vietnamese label produced no ink")
+
+    def test_vietnamese_diacritics_vertical_alignment_is_balanced_and_stays_inside_box(self) -> None:
+        from PIL import Image
+
+        img = Image.new("RGB", (400, 180), (255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "blank.png")
+
+        spec = {
+            "items": [
+                {
+                    "erase_box": [40, 20, 360, 56],
+                    "erase_mode": "none",
+                    "text": "ĐIỀU KHIỂN NHIỆT ĐỘ",
+                    "weight": "bold",
+                    "align": "center",
+                    "valign": "middle",
+                    "max_size": 20,
+                    "color": [0, 0, 0],
+                },
+                {
+                    "erase_box": [40, 95, 360, 145],
+                    "erase_mode": "none",
+                    "text": "CỔNG ĐIỆN ÁP",
+                    "weight": "bold",
+                    "align": "center",
+                    "valign": "bottom",
+                    "max_size": 20,
+                    "color": [0, 0, 0],
+                },
+            ]
+        }
+        (self.ws / "work" / "align_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/blank.png", "--spec", "work/align_spec.json", "--out", "work/assets/align_vi.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "align_vi.png") as out:
+            px = out.convert("RGB")
+            mid_ys = [y for x in range(40, 360) for y in range(10, 68) if sum(px.getpixel((x, y))) < 700]
+            self.assertTrue(mid_ys, "middle-aligned Vietnamese label produced no ink")
+            top_margin = min(mid_ys) - 20
+            bot_margin = (56 - 1) - max(mid_ys)
+            self.assertLessEqual(abs(top_margin - bot_margin), 3, f"unbalanced vertical centering: top={top_margin}, bot={bot_margin}")
+            self.assertGreaterEqual(min(mid_ys), 19)
+            self.assertLessEqual(max(mid_ys), 56)
+
+            bot_ys = [y for x in range(40, 360) for y in range(95, 165) if sum(px.getpixel((x, y))) < 700]
+            self.assertTrue(bot_ys, "bottom-aligned Vietnamese label produced no ink")
+            self.assertLessEqual(max(bot_ys), 146, f"Vietnamese subdot leaked past bottom edge y=145: max_y={max(bot_ys)}")
+            self.assertGreaterEqual(max(bot_ys), 139, f"bottom-aligned text sat too high: max_y={max(bot_ys)}")
 
 
 if __name__ == "__main__":

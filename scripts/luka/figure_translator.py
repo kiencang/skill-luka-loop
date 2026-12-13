@@ -296,6 +296,10 @@ def _validate_spec_payload(spec: Any, spec_path: Path) -> tuple[int, list[dict[s
             raise ValueError(f"Invalid align '{item['align']}' in items[{idx}]; expected one of {sorted(_VALID_ALIGNS)}.")
         if item.get("valign") is not None and str(item["valign"]).strip().lower() not in _VALID_VALIGNS:
             raise ValueError(f"Invalid valign '{item['valign']}' in items[{idx}]; expected one of {sorted(_VALID_VALIGNS)}.")
+        if item.get("angle") is not None:
+            ang = _validate_finite_number(item["angle"], f"items[{idx}].angle")
+            if ang < -360.0 or ang > 360.0:
+                raise ValueError(f"Invalid angle in items[{idx}]: {ang} (expected -360..360 degrees).")
 
     curved_items = spec.get("curved_items")
     if curved_items is None:
@@ -1048,6 +1052,24 @@ def _wrap_text(draw: Any, text: str, font: Any, max_w: int) -> list[str]:
     return lines
 
 
+def _measure_text_block(
+    draw: Any,
+    lines: list[str],
+    font: Any,
+    line_spacing: float,
+) -> tuple[float, float, list[tuple[int, int, int, int]], float, float]:
+    """Return (max_line_width, visual_ink_height, line_bboxes, top_ink_offset, line_step)."""
+    if not lines:
+        return 0.0, 0.0, [], 0.0, 0.0
+    bbs = [draw.textbbox((0, 0), ln, font=font) for ln in lines]
+    max_lw = float(max(b[2] - b[0] for b in bbs))
+    lh = float(font.size) * line_spacing
+    top_ink = float(bbs[0][1])
+    bot_ink = (len(bbs) - 1) * lh + float(bbs[-1][3])
+    ink_h = max(0.0, bot_ink - top_ink)
+    return max_lw, ink_h, bbs, top_ink, lh
+
+
 def _draw_fitted_text(
     draw: Any,
     box_px: tuple[int, int, int, int],
@@ -1056,7 +1078,7 @@ def _draw_fitted_text(
     *,
     max_size: int,
     min_size: int = 11,
-    color_rgb: tuple[int, int, int] = (17, 24, 39),
+    color_rgb: tuple[int, int, int] | tuple[int, int, int, int] = (17, 24, 39),
     align: str = "left",
     valign: str = "middle",
     line_spacing: float = 1.18,
@@ -1067,43 +1089,132 @@ def _draw_fitted_text(
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
 
-    chosen_font = None
-    chosen_lines = None
-    chosen_lh = None
-
+    chosen = None
     for size in range(max_size, min_size - 1, -1):
         font = ImageFont.truetype(font_path, size)
         lines = _wrap_text(draw, text, font, bw)
-        max_lw = max((draw.textbbox((0, 0), ln, font=font)[2] - draw.textbbox((0, 0), ln, font=font)[0]) for ln in lines) if lines else 0
-        lh = size * line_spacing
-        if max_lw <= bw + 2 and (lh * len(lines)) <= bh + 4:
-            chosen_font, chosen_lines, chosen_lh = font, lines, lh
+        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
+        if max_lw <= bw + 2 and ink_h <= bh + 2:
+            chosen = (font, lines, bbs, top_ink, ink_h, lh)
             break
 
-    if chosen_font is None:
-        chosen_font = ImageFont.truetype(font_path, min_size)
-        chosen_lines = _wrap_text(draw, text, chosen_font, bw)
-        chosen_lh = min_size * line_spacing
+    if chosen is None:
+        font = ImageFont.truetype(font_path, min_size)
+        lines = _wrap_text(draw, text, font, bw)
+        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
+        chosen = (font, lines, bbs, top_ink, ink_h, lh)
 
-    total_h = chosen_lh * len(chosen_lines)
+    chosen_font, chosen_lines, chosen_bbs, top_ink, ink_h, chosen_lh = chosen
+    if not chosen_lines:
+        return
+
     if valign == "top":
-        cur_y = float(y0)
+        base_y = float(y0) - top_ink
     elif valign == "bottom":
-        cur_y = float(y1) - total_h
+        base_y = float(y1) - ink_h - top_ink
     else:
-        cur_y = float(y0) + (bh - total_h) / 2.0
+        base_y = float(y0) + (bh - ink_h) / 2.0 - top_ink
 
-    for ln in chosen_lines:
-        bb = draw.textbbox((0, 0), ln, font=chosen_font)
+    for idx, (ln, bb) in enumerate(zip(chosen_lines, chosen_bbs)):
         lw = bb[2] - bb[0]
         if align == "center":
-            lx = x0 + (bw - lw) / 2.0
+            lx = x0 + (bw - lw) / 2.0 - bb[0]
         elif align == "right":
-            lx = x1 - lw
+            lx = x1 - lw - bb[0]
         else:
-            lx = float(x0)
-        draw.text((lx, cur_y), ln, font=chosen_font, fill=color_rgb)
-        cur_y += chosen_lh
+            lx = float(x0) - bb[0]
+        draw.text((lx, base_y + idx * chosen_lh), ln, font=chosen_font, fill=color_rgb)
+
+
+def _rotated_text_box_size(bw: int, bh: int, angle_deg: float, max_dim: int) -> tuple[int, int]:
+    """Compute horizontal layout dimensions `(text_w, text_h)` for a label rotated by `angle_deg` CCW inside `(bw, bh)`."""
+    rad = math.radians(angle_deg)
+    c = abs(math.cos(rad))
+    s = abs(math.sin(rad))
+    if s >= 0.999:
+        return max(1, bh), max(1, bw)
+    if c >= 0.999:
+        return max(1, bw), max(1, bh)
+
+    denom = c * c - s * s
+    if abs(denom) > 0.15:
+        est_w = (bw * c - bh * s) / denom
+        est_h = (bh * c - bw * s) / denom
+        if est_w >= 8.0 and est_h >= 8.0:
+            return (
+                max(1, min(max_dim, int(round(est_w)))),
+                max(1, min(max_dim, int(round(est_h)))),
+            )
+    diag = math.hypot(bw, bh)
+    text_w = max(1, min(max_dim, int(round(max(float(max(bw, bh)), 0.85 * diag)))))
+    text_h = max(1, min(max_dim, int(round(max(12.0, min(bw, bh) * 0.45)))))
+    return text_w, text_h
+
+
+def _draw_rotated_fitted_text(
+    pil_img: Any,
+    box_px: tuple[int, int, int, int],
+    text: str,
+    font_path: str,
+    *,
+    angle_deg: float,
+    max_size: int,
+    min_size: int = 11,
+    color_rgb: tuple[int, int, int] = (17, 24, 39),
+    align: str = "center",
+    valign: str = "middle",
+    line_spacing: float = 1.18,
+) -> Any:
+    """Render `text` rotated by `angle_deg` degrees counter-clockwise (90 = vertical bottom-to-top) centered on `box_px`."""
+    from PIL import Image, ImageDraw
+
+    x0, y0, x1, y1 = box_px
+    bw = max(1, x1 - x0)
+    bh = max(1, y1 - y0)
+    max_dim = max(pil_img.width, pil_img.height, 1)
+    text_w, text_h = _rotated_text_box_size(bw, bh, angle_deg, max_dim)
+
+    pad = 6
+    canvas = Image.new("RGBA", (text_w + 2 * pad, text_h + 2 * pad), (0, 0, 0, 0))
+    cdraw = ImageDraw.Draw(canvas)
+    _draw_fitted_text(
+        cdraw,
+        (pad, pad, pad + text_w, pad + text_h),
+        text,
+        font_path,
+        max_size=max_size,
+        min_size=min_size,
+        color_rgb=(color_rgb[0], color_rgb[1], color_rgb[2], 255),
+        align=align,
+        valign=valign,
+        line_spacing=line_spacing,
+    )
+
+    norm_ang = angle_deg % 360.0
+    if abs(norm_ang - 90.0) < 1e-6:
+        rotated = canvas.transpose(Image.Transpose.ROTATE_90)
+    elif abs(norm_ang - 180.0) < 1e-6:
+        rotated = canvas.transpose(Image.Transpose.ROTATE_180)
+    elif abs(norm_ang - 270.0) < 1e-6:
+        rotated = canvas.transpose(Image.Transpose.ROTATE_270)
+    else:
+        rotated = canvas.rotate(angle_deg, resample=Image.Resampling.BICUBIC, expand=True)
+
+    dst_x = (x0 + x1 - rotated.width) // 2
+    dst_y = (y0 + y1 - rotated.height) // 2
+
+    # Clip cleanly if the padded rotated canvas extends past the image edge.
+    src_x0 = max(0, -dst_x)
+    src_y0 = max(0, -dst_y)
+    src_x1 = min(rotated.width, pil_img.width - dst_x)
+    src_y1 = min(rotated.height, pil_img.height - dst_y)
+    if src_x1 <= src_x0 or src_y1 <= src_y0:
+        return pil_img
+
+    cropped = rotated.crop((src_x0, src_y0, src_x1, src_y1))
+    base = pil_img.convert("RGBA") if pil_img.mode != "RGBA" else pil_img
+    base.alpha_composite(cropped, (max(0, dst_x), max(0, dst_y)))
+    return base.convert("RGB") if pil_img.mode == "RGB" else base
 
 
 def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
@@ -1164,7 +1275,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             if str(c_item.get("text", "")).strip():
                 pil_img = _draw_curved_text_cairo(pil_img, c_item)
 
-    # 4. Draw horizontal Vietnamese labels with Pillow (libraqm)
+    # 4. Draw rectangular (horizontal or rotated) Vietnamese labels with Pillow (libraqm)
     draw = ImageDraw.Draw(pil_img)
     font_cache: dict[str, str] = {}
     for item, draw_px, detected_fg_bgr in resolved_items:
@@ -1181,21 +1292,53 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
         else:
             color_rgb = (int(detected_fg_bgr[2]), int(detected_fg_bgr[1]), int(detected_fg_bgr[0]))  # original text colour
 
+        angle_deg = float(item["angle"]) if item.get("angle") is not None else 0.0
+        has_rotation = abs(angle_deg % 360.0) > 1e-6 and abs((angle_deg % 360.0) - 360.0) > 1e-6
+
         min_size = int(item["min_size"]) if item.get("min_size") is not None else 11
-        default_max = max(min_size, min(42, max(14, int((draw_px[3] - draw_px[1]) * 0.72))))
+        if has_rotation:
+            _, layout_h = _rotated_text_box_size(
+                max(1, draw_px[2] - draw_px[0]),
+                max(1, draw_px[3] - draw_px[1]),
+                angle_deg,
+                max(pil_img.width, pil_img.height, 1),
+            )
+            default_max = max(min_size, min(42, max(14, int(layout_h * 0.72))))
+        else:
+            default_max = max(min_size, min(42, max(14, int((draw_px[3] - draw_px[1]) * 0.72))))
         max_size = int(item["max_size"]) if item.get("max_size") is not None else default_max
-        _draw_fitted_text(
-            draw,
-            draw_px,
-            text,
-            font_cache[weight],
-            max_size=max_size,
-            min_size=min_size,
-            color_rgb=color_rgb,
-            align=str(item.get("align") or "left").strip().lower(),
-            valign=str(item.get("valign") or "middle").strip().lower(),
-            line_spacing=float(item["line_spacing"]) if item.get("line_spacing") is not None else 1.18,
-        )
+        align = str(item.get("align") or ("center" if has_rotation else "left")).strip().lower()
+        valign = str(item.get("valign") or "middle").strip().lower()
+        line_spacing = float(item["line_spacing"]) if item.get("line_spacing") is not None else 1.18
+
+        if has_rotation:
+            pil_img = _draw_rotated_fitted_text(
+                pil_img,
+                draw_px,
+                text,
+                font_cache[weight],
+                angle_deg=angle_deg,
+                max_size=max_size,
+                min_size=min_size,
+                color_rgb=color_rgb,
+                align=align,
+                valign=valign,
+                line_spacing=line_spacing,
+            )
+            draw = ImageDraw.Draw(pil_img)
+        else:
+            _draw_fitted_text(
+                draw,
+                draw_px,
+                text,
+                font_cache[weight],
+                max_size=max_size,
+                min_size=min_size,
+                color_rgb=color_rgb,
+                align=align,
+                valign=valign,
+                line_spacing=line_spacing,
+            )
 
     safe_out.parent.mkdir(parents=True, exist_ok=True)
     pil_img.save(str(safe_out), optimize=True)
