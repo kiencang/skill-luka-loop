@@ -1,0 +1,104 @@
+# Chất lượng đọc nhãn trên ảnh (dịch ảnh, Bước 2.5)
+
+Đo bước `python3 scripts/translate_figure.py ocr` bằng [`dev/figure_ocr_bench.py`](figure_ocr_bench.py) trên 100 sơ đồ khoa học có đáp án. Tóm tắt từng phiên bản nằm trong [`dev/results/figure-ocr/`](results/figure-ocr/).
+
+## Bộ ảnh (không có trong repo)
+
+- 100 sơ đồ PNG từ Wikimedia Commons (CC BY-SA / CC0 / PD), rộng 765–1280 px, cao từ 503 px trở lên. Lĩnh vực gồm sinh học, y học, hóa, lý, địa chất, kỹ thuật; có cả biểu đồ, ảnh minh họa 3D, nhãn trên dải màu và chữ trắng trên ô màu.
+- Bộ ảnh nằm ở `no-upload-dev/images_translation_test/`. Thư mục này bị `.gitignore` chặn, và hook cục bộ từ chối commit hoặc push bất cứ thứ gì trong `no-upload-dev/`. **Không đưa ảnh, SVG, đáp án hay ảnh khung (overlay) lên repo**; chỉ số liệu tổng hợp được ghi vào đây. Test hồi quy trong `tests/` chỉ dùng ảnh tự vẽ.
+- Cấu trúc thư mục dữ liệu ghi ở đầu `figure_ocr_bench.py`:
+  - `<tập>/manifest.csv`: các cột `id`, `filename`, `sample_ocr_words`;
+  - `_svg/<id>.svg`: SVG gốc của ảnh, nếu có;
+  - `manual_gt.json`: đáp án chép tay;
+  - `_gt/`: đáp án do lệnh `gt` dựng;
+  - `<lượt chạy>/`: kết quả của từng lần `run`.
+- Đáp án: 73 ảnh lấy chữ từ SVG gốc (`<text>`, `<tspan>`, `flowRoot`, chọn bản tiếng Anh trong `<switch>`, bỏ phần ẩn). 27 ảnh còn lại là PNG gốc hoặc SVG đã chuyển chữ thành nét vẽ, nên được chép tay bằng cách nhìn ảnh. Đáp án có nhiễu nhỏ: ảnh 02 có lớp chữ ẩn, ảnh 31 chỉ có đáp án một phần.
+
+## Môi trường đo
+
+Số liệu chỉ so sánh được khi đo trong môi trường giống Gemini Task: Debian 12 (bookworm), Tesseract 5.3.0 với `eng.traineddata` bản tessdata_fast, Python 3.11.2, OpenCV 4.11.0, numpy 2.1.3, Pillow 11.1.0, font Inter (gói `fonts-inter`), Noto và DejaVu. Phiên bản Tesseract hoặc font khác cho kết quả khác.
+
+Trên Windows, dựng một bản WSL như vậy:
+
+```powershell
+# rootfs Debian 12 chính thức: github.com/debuerreotype/docker-debian-artifacts, nhánh dist-amd64, bookworm/oci/blobs (đối chiếu sha256 với manifest)
+wsl --import debian12-ocr C:\Users\<user>\wsl\debian12-ocr rootfs.tar.gz
+```
+
+```bash
+# trong WSL (root)
+apt-get update && apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core fonts-dejavu fonts-noto-core fonts-inter fontconfig python3 python3-venv poppler-utils
+python3 -m venv /opt/ocr
+/opt/ocr/bin/pip install opencv-python-headless==4.11.0.86 numpy==2.1.3 pillow==11.1.0 pytesseract -r scripts/requirements.txt
+```
+
+Gỡ bản WSL này bằng `wsl --unregister debian12-ocr`.
+
+CI trên GitHub chỉ cài font DejaVu, không có Inter. Một thay đổi qua được trong `debian12-ocr` vẫn có thể hỏng trên CI: chạy lại `tests.test_figure_translator` sau khi tạm ẩn `/usr/share/fonts/opentype/inter` và `/usr/share/fonts/truetype/noto` (rồi `fc-cache -f`) để thử trường hợp đó. Nhớ trả font về chỗ cũ sau khi thử.
+
+## Cách đo
+
+```bash
+# chạy từ gốc repo, bằng Python của môi trường trên (ví dụ /opt/ocr/bin/python trong debian12-ocr)
+python dev/figure_ocr_bench.py gt                  # dựng _gt/ từ _svg/ và manual_gt.json (chạy được cả trên Windows)
+python dev/figure_ocr_bench.py run _ocr10          # chạy ocr trên mọi ảnh bằng mã hiện tại, 6 tiến trình song song
+python dev/figure_ocr_bench.py score _ocr10 -v     # chấm; -v in từng ảnh, --ids 16 052 chỉ chấm vài ảnh
+python dev/figure_ocr_bench.py score _ocr10 --save 1.0.24   # ghi tóm tắt vào dev/results/figure-ocr/1.0.24.json
+python dev/figure_ocr_bench.py overlay _ocr10 16 052        # vẽ khung lên ảnh: _ocr10/overlay/<id>.png
+```
+
+Gọi WSL từ Git Bash trên Windows bằng `MSYS_NO_PATHCONV=1 wsl.exe -d debian12-ocr -- bash -c "cd /mnt/c/.../skill-luka-loop-main && /opt/ocr/bin/python -B dev/figure_ocr_bench.py run _ocr10"`. Nên viết lệnh phức tạp vào một tệp `.sh` rồi chạy tệp đó, vì dấu `$` truyền qua `wsl.exe` dễ bị hiểu sai.
+
+Lệnh `run` tự đặt `OMP_THREAD_LIMIT=1`. Nếu chạy nhiều Tesseract song song mà mỗi tiến trình mở nhiều luồng OpenMP, CPU bị quá tải và mỗi ảnh chậm khoảng 20 lần (khoảng 115 s thay vì 5 s). Mã sản phẩm cũng tự đặt biến này.
+
+**Chỉ số:**
+- *Nhãn tìm được*: dòng nhãn trong đáp án có ít nhất 60% từ xuất hiện trong kết quả OCR.
+- *Từ tìm được*: số từ khác nhau trong đáp án được OCR tìm thấy.
+- *Dòng rác*: dòng OCR không chứa từ nào của đáp án, ví dụ hình vẽ bị đọc thành chữ hoặc nhãn bị đọc sai lệch. Mỗi dòng rác là một chỗ `apply` có thể xóa nhầm vào hình.
+- *Từ mẫu*: các từ trong cột `sample_ocr_words` của `manifest.csv`.
+
+"Từ" ở đây là chuỗi dài ít nhất 2 ký tự có chữ cái. Số không được tính, vì số không cần dịch nên không bắt buộc phải đọc được và cũng không bị coi là rác. Từ dài từ 5 ký tự trở lên được tính là khớp nếu chỉ sai 1 ký tự.
+
+Số liệu không đo được chất lượng khung chữ: khung lấn sang mũi tên, vạch chia hay nét hình. Sau mỗi thay đổi, mở vài ảnh khung (overlay) bằng lệnh `overlay` để xem tận mắt; khung hồng là dòng đọc lại, khung xanh là dòng từ lần quét cả ảnh.
+
+## Kết quả
+
+| Phiên bản | Nhãn tìm được | Từ tìm được | Dòng rác | Từ mẫu | Giây/ảnh (6 song song) |
+|---|---|---|---|---|---|
+| [1.0.22](results/figure-ocr/1.0.22.json): psm 3, 11, 12, 6 × (ảnh thường, ảnh đảo màu) | 87,1% (1722/1977) | 85,1% | 37,4% (1079/2882) | 96,7% | 15,0 |
+| [1.0.23](results/figure-ocr/1.0.23.json): hai giai đoạn (dưới đây) | **88,6%** (1751/1977) | **87,9%** | **11,6%** (246/2129) | **97,3%** | **11,1** |
+
+Chạy đơn lẻ, bản 1.0.23 mất 4–13 giây mỗi ảnh.
+
+## Thiết kế OCR (bản 1.0.23)
+
+1. **Quét cả ảnh:**
+   - Tesseract chế độ phân đoạn (psm) 3 và 11 trên ảnh xám và ảnh đảo màu.
+   - psm 11 trên ảnh nhị phân hóa cục bộ (adaptive Gaussian, khối 31, C 12), cho cả chữ tối và chữ sáng.
+   - Mọi khung từ được gom thành ứng viên dòng: hai khung nối với nhau khi chồng dọc ≥ 0,5, chênh chiều cao ≤ 1,6 lần và khe ≤ 0,9 lần chiều cao chữ. Chuỗi khung nối xéo qua hình vẽ, cao hơn 1,8 lần trung vị, được tách lại.
+   - Chỗ không có từ nào thì dò cụm nét có dáng chữ: cao từ 6 px đến max(32 px, 8% chiều cao ảnh), ít nhất 3 ký tự, rộng ≥ 1,5 lần cao.
+2. **Đọc lại từng dòng:**
+   - Cắt dòng kèm lề 0,35 lần chiều cao chữ, phóng để chữ cao khoảng 36 px, nhị phân hóa Otsu ngay trong vùng cắt (đảo màu nếu viền tối).
+   - Ghép các vùng cắt thành tấm lớn để Tesseract psm 6 chạy ít lần.
+   - Giữ các từ nằm trong ứng viên, cắt bỏ token rời ở hai đầu, và tách nhãn ở khoảng trống lớn hơn 1,5 lần chiều cao chữ (token yếu không được nối hai nhãn).
+3. **Chọn kết quả:**
+   - Giữ một dòng khi có ≥ 2 chữ hoặc số, và độ tin cậy ≥ 85 (hoặc ≥ 70 nếu có từ 4 ký tự trở lên).
+   - Dòng ngắn ≤ 3 ký tự phải được ít nhất 2 lần đọc xác nhận. Bỏ chuỗi một ký tự lặp lại ("444444") và dòng ngắn cao bất thường.
+   - Các lần đọc cùng chỗ thì giữ lần có điểm cao nhất (độ tin cậy × số ký tự).
+
+Test hồi quy bằng ảnh tự vẽ nằm trong `tests/test_figure_translator.py`: nhãn trên dải màu giữa hình vẽ, hình vẽ không chữ thì không ra nhãn, cùng các test luật (`_keep_reading`, `_split_at_gaps`, `_strip_line_glyphs`, `_group_into_lines`, `_same_place`).
+
+## Thử nghiệm đã bỏ
+
+- **Bỏ khung hẹp mà cao** (rộng < 0,2 × số ký tự × chiều cao): mất chữ dọc thật ("GAUGE BOSONS", "LEPTONS").
+- **Tách nhãn ở khe 0,8 lần chiều cao chữ** thay vì 1,5: tách được nhãn dính ("Combustion Low-pressure Nozzle") nhưng cắt đôi câu thật ("Titration of a Weak Acid with a", "Learning rate 19%").
+- **Quét psm 6 trên cả ảnh**: gộp nhiều hàng chữ thành một dòng.
+- **Cắt mọi token dưới 2 ký tự ở đầu và cuối nhãn**: mất "W" trong "W boson". Nay chỉ cắt token đơn có độ tin cậy dưới 80.
+
+## Điểm yếu còn lại
+
+- Chữ xoay hoặc nghiêng ("Water: 9.1 ton", nhãn trục dọc): cần `--rotate`, hoặc Agent tự bổ sung khi lập `spec.json`.
+- Chữ rất nhạt trên nền nhạt.
+- Nhãn đứng sát nhau trên cùng một hàng vẫn bị đọc dính: Agent tách lại khi lập `spec.json`.
+- Số, đơn vị và công thức ngắn đôi khi bị bỏ sót. Chấp nhận được, vì `SKILL.md` dặn không dịch những thứ này.
+- Lỗi của `apply` (chưa sửa): chữ dính liền nét hình ở mép khung không bị xóa. Nguyên nhân là `_erase_rect_region` bỏ qua mọi mảng lớn chạm mép khung, để giữ nguyên viền ô màu bao quanh nhãn. Hướng sửa: với mảng chạm mép, vẫn xóa phần nét mảnh có dáng chữ, chỉ giữ lại phần dày (dùng phép mở hình thái, morphological opening).

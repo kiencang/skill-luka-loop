@@ -9,3 +9,7 @@ Mỗi thư mục là một lượt đo, đặt tên theo phiên bản phát hàn
 | [1.0.11](1.0.11/) | `c103582558a57200` | không đổi, xem 1.0.7 |
 
 Kết quả PyMuPDF chỉ đo lại khi mã tách hình (`scripts/luka/figure_detector`) đổi, vì khi đó fingerprint của PyMuPDF đổi theo; các bản sửa chỉ nằm trong bộ dự phòng không đổi nó. Không ghi đè thư mục của bản cũ.
+
+## Đọc nhãn trên ảnh (`figure-ocr/`)
+
+Tệp `figure-ocr/<phiên bản>.json` là tóm tắt do `python dev/figure_ocr_bench.py score <lượt chạy> --save <phiên bản>` ghi ra: tỉ lệ nhãn, từ, dòng rác, từ mẫu và giây mỗi ảnh trên 100 sơ đồ. Cách đo và bảng so sánh xem [`dev/figure_ocr.md`](../figure_ocr.md). Không ghi đè tệp của bản cũ.
