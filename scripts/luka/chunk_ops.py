@@ -34,6 +34,7 @@ MAX_CHUNK_TEXT_BYTES = 32 * 1024 * 1024  # 32 MB ceiling for one chunk Markdown 
 
 MIN_MD_WORDS_FOR_DROP_CHECK = 40
 MIN_HTML_WORD_RATIO = 0.40
+MIN_CSS_SAMPLE_PAGES = 10
 
 _PAGE_OPEN_RX = re.compile(r"<!--\s*p:\s*(\d+)\s*-->", re.IGNORECASE)
 _PAGE_CLOSE_RX = re.compile(r"<!--\s*/p:\s*(\d+)\s*-->", re.IGNORECASE)
@@ -50,6 +51,11 @@ _MD_MARKER_TAG_RX = re.compile(
 )
 _WORD_RX = re.compile(r"\w+", re.UNICODE)
 _GLOSSARY_ITEM_RX = re.compile(r"^\s*[-*]\s+\S")
+_MD_TABLE_SEP_RX = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$", re.MULTILINE)
+_MD_CALLOUT_RX = re.compile(r"\[CALLOUT\]", re.IGNORECASE)
+_MD_FIGURE_RX = re.compile(r"\[(?:FIG:|DIAGRAM-A\]|TBL-IMG:)", re.IGNORECASE)
+_MD_BLOCK_MATH_RX = re.compile(r"\\\[")
+_MD_FOOTNOTE_RX = re.compile(r"\[FN\]", re.IGNORECASE)
 
 _DOC_WRAPPER_TAGS = frozenset({"html", "head", "body"})
 _FOREIGN_ROOTS = frozenset({"svg", "math"})
@@ -431,6 +437,97 @@ def _count_md_comparable_words(md_page_body: str) -> int:
     return len(_WORD_RX.findall(text))
 
 
+def _select_css_sample_pages(
+    all_pages_md: dict[int, str],
+    total_pages: int,
+    min_samples: int = MIN_CSS_SAMPLE_PAGES,
+) -> list[tuple[int, str]]:
+    """Pick >= `min_samples` representative pages across the full document for Global CSS inspection.
+
+    Prioritizes structural archetypes (first, body, table, figure, callout, block math, footnotes, end),
+    then fills remaining slots up to `min(min_samples, len(all_pages_md))` via farthest-point gap filling
+    so every section of a long book is inspected before locking `work/theme_head.html`.
+    """
+    selected: list[tuple[int, str]] = []
+    used: set[int] = set()
+
+    def _add(pno: int | None, reason: str) -> None:
+        if pno is not None and pno not in used and pno in all_pages_md:
+            selected.append((pno, reason))
+            used.add(pno)
+
+    word_counts = {p: _count_md_comparable_words(body) for p, body in all_pages_md.items()}
+    ordered_pages = sorted(all_pages_md)
+    if not ordered_pages:
+        return []
+
+    # 1. Cover / first page
+    _add(ordered_pages[0], "first")
+
+    # 2. First substantial body page after page 1 (avoids cover/TOC biasing 1-col vs 2-col width)
+    body_page = next((p for p in ordered_pages if p >= 2 and word_counts[p] >= 80), None)
+    if body_page is None:
+        non_first = [p for p in ordered_pages if p >= 2 and word_counts[p] > 0]
+        if non_first:
+            body_page = max(non_first, key=lambda p: (word_counts[p], -p))
+    _add(body_page, "body")
+
+    def _first_matching(pred_rx: re.Pattern[str]) -> int | None:
+        for p in ordered_pages:
+            if p >= 2 and p not in used and pred_rx.search(all_pages_md[p]):
+                return p
+        for p in ordered_pages:
+            if p not in used and pred_rx.search(all_pages_md[p]):
+                return p
+        return None
+
+    # 3-7. Structural archetypes across the document
+    _add(_first_matching(_MD_TABLE_SEP_RX), "table")
+    _add(_first_matching(_MD_FIGURE_RX), "figure")
+    _add(_first_matching(_MD_CALLOUT_RX), "callout")
+    _add(_first_matching(_MD_BLOCK_MATH_RX), "math")
+    _add(_first_matching(_MD_FOOTNOTE_RX), "footnote")
+
+    # 8. End / references / appendix page
+    if ordered_pages[-1] not in used:
+        _add(ordered_pages[-1], "end")
+
+    # 9. Fill largest page gaps evenly across the document until reaching at least `min_samples`
+    target = min(max(1, min_samples), len(ordered_pages))
+    while len(selected) < target:
+        chosen = sorted(used)
+        # Find the widest uncovered interval between already-chosen pages (including boundaries)
+        best_gap: tuple[int, int, int] | None = None  # (gap_width, left_page, right_page)
+        for left, right in zip(chosen, chosen[1:]):
+            gap = right - left
+            if gap > 1 and (best_gap is None or gap > best_gap[0]):
+                best_gap = (gap, left, right)
+        if best_gap is None:
+            # Fallback: pick any remaining unused page
+            remaining = [p for p in ordered_pages if p not in used]
+            if not remaining:
+                break
+            _add(remaining[0], "spread")
+            continue
+
+        _, left, right = best_gap
+        midpoint = (left + right) / 2.0
+        in_gap = [p for p in ordered_pages if left < p < right and p not in used]
+        if not in_gap:
+            remaining = [p for p in ordered_pages if p not in used]
+            if not remaining:
+                break
+            _add(remaining[0], "spread")
+            continue
+        substantial = [p for p in in_gap if word_counts[p] >= 50]
+        pool = substantial if substantial else in_gap
+        pick = min(pool, key=lambda p: (abs(p - midpoint), p))
+        _add(pick, "spread")
+
+    selected.sort(key=lambda item: item[0])
+    return selected
+
+
 def check_md_chunks(
     plan_path: str | Path = "work/chunks/plan.json",
     glossary_path: str | Path = "work/glossary.md",
@@ -447,6 +544,7 @@ def check_md_chunks(
     has_latex = False
     fig_label_blocks = 0
     total_checked_pages = 0
+    all_pages_md: dict[int, str] = {}
 
     for ch in chunks:
         cid = ch["id"]
@@ -463,6 +561,7 @@ def check_md_chunks(
         pages, page_errs = _parse_md_pages(md_text, f"{cid} ({md_rel})", ch["start_page"], ch["end_page"])
         errors.extend(page_errs)
         total_checked_pages += len(pages)
+        all_pages_md.update(pages)
         if _has_latex_outside_code(md_text):
             has_latex = True
         fig_label_blocks += len(_FIG_LABELS_BLOCK_RX.findall(md_text))
@@ -488,11 +587,15 @@ def check_md_chunks(
         bullet_list = "\n".join(f"  - {e}" for e in errors)
         raise ValueError(f"Chunk Markdown check FAILED ({len(errors)} issue(s)):\n{bullet_list}")
 
+    sample_pages = _select_css_sample_pages(all_pages_md, total_pages)
+    sample_str = ", ".join(f"{p} ({reason})" for p, reason in sample_pages)
+
     latex_flag = "yes" if has_latex else "no"
     print(
         f"[CHUNKS MD PASS] Chunks: {len(chunks)}/{len(chunks)} | Pages: {total_checked_pages}/{total_pages} | "
         f"Has LaTeX: {latex_flag} | Fig-label blocks: {fig_label_blocks} | Glossary entries: {glossary_entries}"
     )
+    print(f"Sample pages for Global CSS ({len(sample_pages)} pages): {sample_str}")
     return {
         "chunks": len(chunks),
         "pages": total_checked_pages,
@@ -500,6 +603,7 @@ def check_md_chunks(
         "has_latex": has_latex,
         "fig_label_blocks": fig_label_blocks,
         "glossary_entries": glossary_entries,
+        "sample_pages": [{"page": p, "reason": reason} for p, reason in sample_pages],
     }
 
 

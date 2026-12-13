@@ -221,6 +221,48 @@ class TestCheckMdChunks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing closing tag"):
                 chunk_ops.check_md_chunks(plan_path, repo_root=root)
 
+    def test_check_md_chunks_selects_at_least_10_representative_css_sample_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._setup_two_chunks(root, total_pages=50)
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            prose = " ".join(f"chữ{i}" for i in range(1, 95))  # 94 words (>= 80)
+
+            for ch in plan["chunks"]:
+                blocks = []
+                for p in range(ch["start_page"], ch["end_page"] + 1):
+                    if p in (1, 2, 3):
+                        body = f"Trang bìa hoặc mục lục ngắn {p}."  # < 80 words -> skipped for `body`
+                    elif p == 8:
+                        body = f"{prose}\n\n| Cột A | Cột B |\n|---|---|\n| 1 | 2 |"
+                    elif p == 12:
+                        body = f"{prose}\n\n[FIG: fig_p12_1.png]\nHình 1\n[/FIG]"
+                    elif p == 22:
+                        body = f"{prose}\n\n[CALLOUT]\n**Định lý 1:** Nội dung.\n[/CALLOUT]"
+                    else:
+                        body = prose
+                    blocks.append(f"<!-- p:{p} -->\n{body}\n<!-- /p:{p} -->")
+                (root / ch["md_file"]).write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                res = chunk_ops.check_md_chunks(plan_path, repo_root=root)
+
+            samples = res["sample_pages"]
+            pages = [s["page"] for s in samples]
+            reasons = {s["page"]: s["reason"] for s in samples}
+            self.assertGreaterEqual(len(samples), 10)
+            self.assertEqual(pages, sorted(set(pages)))
+            self.assertEqual(reasons[1], "first")
+            self.assertEqual(reasons[4], "body")
+            self.assertEqual(reasons[8], "table")
+            self.assertEqual(reasons[12], "figure")
+            self.assertEqual(reasons[22], "callout")
+            self.assertEqual(reasons[50], "end")
+            # Remaining slots must be spread across the second half (23..49) rather than clustered at the front
+            self.assertTrue(any(30 <= p <= 45 for p in pages), f"Expected mid/late spread pages in {pages}")
+            self.assertIn("Sample pages for Global CSS (10 pages):", buf.getvalue())
+
 
 class TestAssembleHtmlFromChunks(unittest.TestCase):
     def _build_fixture(self, root: Path, total_pages: int = 22) -> tuple[Path, Path, dict]:

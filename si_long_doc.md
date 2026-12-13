@@ -33,9 +33,10 @@ python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/man
 - Mỗi **Subagent Dịch** thực hiện trong ngữ cảnh sạch:
   1. Đọc trực tiếp `<WORKDIR>/skills/user/skill-luka-loop/si_translation.md` ([si_translation.md](./si_translation.md)) và `<WORKDIR>/work/chunks/chunk_XX_manifest.json`.
   2. Mở xem ảnh hình tách được của khúc mình và ảnh trang `work/pages/page_<p>.png` (tự chạy `cd '<WORKDIR>' && python3 -B scripts/extract_pdf_assets.py render --pdf '<PDF_PATH>' --out-dir 'work/pages' --pages '<p1>-<p2>'` từng cụm `5–8` trang nếu chưa có hoặc không đọc trực tiếp được PDF theo trang; giữ nguyên ảnh `work/pages/` để Pha Layout dùng lại). Xử lý cắt tay (`crop`) cho ảnh Nhóm B sót/hỏng trong khúc nếu có (ghi spec riêng `work/chunks/chunk_XX_crop_spec.json`).
-  3. **Nối thuật ngữ & câu vắt trang:**
+  3. **Nối thuật ngữ & ngữ cảnh ranh giới khúc (gối đầu 1 trang, không dịch trùng):**
      - *Khúc 1:* tạo mới `<WORKDIR>/work/glossary.md` theo Mục 3 của [si_translation.md](./si_translation.md).
-     - *Từ Khúc 2 trở đi:* đọc `<WORKDIR>/work/glossary.md` (ghi nối thêm thuật ngữ mới phát sinh, không sửa đè mục cũ) và đọc ~20 dòng cuối của `chunk_{XX-1}.md` để nối mượt câu vắt trang (`<!-- cont -->`).
+     - *Từ Khúc 2 trở đi (nhìn lùi):* đọc `<WORKDIR>/work/glossary.md` (ghi nối thêm thuật ngữ mới phát sinh, không sửa đè mục cũ) và đọc **~20 dòng cuối của `chunk_{XX-1}.md`** để giữ liền mạch văn phong, đại từ và mục đang viết dở; nếu cuối khúc trước có `<!-- cont -->` hoặc bảng vắt trang, mở xem lại ảnh `work/pages/page_<start_page - 1>.png` (đã có sẵn trên đĩa) và ghép theo mảnh câu nối Agent chính chuyển sang.
+     - *Mọi khúc trừ khúc cuối (nhìn tới):* nếu cuối trang `end_page` kết thúc giữa chừng một câu hoặc bảng vắt sang trang `end_page + 1`, mở xem thêm đúng **1 trang `work/pages/page_<end_page + 1>.png`** (render thêm trang đó nếu chưa có — khúc sau sẽ dùng lại) để dịch trọn câu gốc, đặt mảnh đầu + `<!-- cont -->` vào cuối `end_page` (**tuyệt đối không** ghi `<!-- p:end_page+1 -->` vào `chunk_XX.md`), và gửi kèm 1 dòng mảnh câu nối tiếp sang trang `end_page + 1` trong báo cáo ngắn trả về Agent chính để truyền sang khúc kế tiếp.
   4. Ghi trọn bản dịch khúc ra `<WORKDIR>/work/chunks/chunk_XX.md` (đủ cặp `<!-- p:N --> ... <!-- /p:N -->` cho mọi trang của khúc theo đúng Bước 2 của [`SKILL.md`](./SKILL.md) và [si_translation.md](./si_translation.md)).
 - Sau khi khúc cuối hoàn tất, Agent chính chạy lệnh kiểm tra toàn vẹn Pha Dịch:
 
@@ -43,7 +44,7 @@ python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/man
 python3 -B scripts/extract_pdf_assets.py check-chunks --plan 'work/chunks/plan.json' --glossary 'work/glossary.md'
 ```
 
-- **Contract `check-chunks`:** `--plan` *(mặc định `work/chunks/plan.json`)*, `--glossary` *(mặc định `work/glossary.md`)*. In `[CHUNKS MD PASS] Chunks: <K>/<K> | Pages: <N>/<N> | Has LaTeX: yes|no | Fig-label blocks: <M> | Glossary entries: <G>`. Nếu báo thiếu/rỗng trang ở khúc nào, gọi sửa cục bộ đúng khúc đó rồi chạy lại `check-chunks`.
+- **Contract `check-chunks`:** `--plan` *(mặc định `work/chunks/plan.json`)*, `--glossary` *(mặc định `work/glossary.md`)*. In 2 dòng: `[CHUNKS MD PASS] Chunks: <K>/<K> | Pages: <N>/<N> | Has LaTeX: yes|no | Fig-label blocks: <M> | Glossary entries: <G>` và `Sample pages for Global CSS (<S> pages): <p1> (first), <p2> (body), ...` (tự chọn tối thiểu `10` trang tiêu biểu rải đều trên toàn tài liệu theo nội dung thật để Bước 4a mở xem đúng đích danh). Nếu báo thiếu/rỗng trang ở khúc nào, gọi sửa cục bộ đúng khúc đó rồi chạy lại `check-chunks`.
 
 ---
 
@@ -59,9 +60,9 @@ Nếu người dùng bật công tắc dịch ảnh và `check-chunks` báo có 
 ## 4. Pha Dựng Layout (chốt khung 1 lần → chạy song song cuốn chiếu)
 
 ### 4a. Chốt Global CSS (`work/theme_head.html`)
-- Nạp [si_layout.md](./si_layout.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_layout.md`) và mở xem 3–4 ảnh trang tiêu biểu (trang đầu, trang có bảng, trang có hình/hộp).
+- Nạp [si_layout.md](./si_layout.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_layout.md`), rồi mở xem toàn bộ các ảnh trang tiêu biểu do `check-chunks` liệt kê ở dòng `Sample pages for Global CSS` (tối thiểu `10` trang rải đều từ đầu, giữa đến cuối toàn bộ tài liệu gồm trang đầu, thân bài, bảng, hình/sơ đồ, callout, công thức/chú thích và phần cuối; mở song song `1–2` lượt, `5` ảnh/lượt; tự `render` các trang chưa có trong `work/pages/` bằng một lệnh `--pages 'p1,p2,...'`).
 - Ghi **1 tệp duy nhất** `work/theme_head.html` chứa trọn `<!DOCTYPE html>` đến hết `</head>`:
-  - Global CSS chuẩn Mục 2 của [si_layout.md](./si_layout.md) (font `'Inter'`, `html { font-size: 18px; }`, `--page-width` và `--page-pad-x`, bảng biến màu `--doc-*`, các class lặp lại cho toàn tài liệu).
+  - Global CSS chuẩn Mục 2 của [si_layout.md](./si_layout.md) (font `'Inter'`, `html { font-size: 18px; }`, `--page-width` và `--page-pad-x` chọn theo bố cục thân bài chính, bảng biến màu `--doc-*`, các class lặp lại cho toàn tài liệu). Với các class đặc thù định nghĩa thêm (hộp ví dụ, nhãn chương, kiểu bảng…), ghi kèm 1 dòng comment CSS ngắn (`/* ... */`) ngay trên class để mọi Subagent Layout ở Bước 4b dùng đồng bộ.
   - Nhúng đúng 1 thẻ `<script id="MathJax-script" ...>` bản `3.2.2` nếu `check-chunks` báo `Has LaTeX: yes`.
   - **Không** viết nội dung trong `<body>`.
 
