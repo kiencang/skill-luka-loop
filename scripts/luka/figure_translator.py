@@ -849,6 +849,62 @@ def _resolve_box_px(box: list[float], w: int, h: int) -> tuple[int, int, int, in
     return x0, y0, x1, y1
 
 
+def _structural_edge_mask(mask: Any) -> Any:
+    """Return pixels of thick edge-touching background/shape regions or straight border/axis lines.
+
+    Used by `_erase_rect_region` so page background around a pill/badge and straight box borders or
+    chart axes touching the erase box remain intact while thin text strokes attached to them are erased.
+    """
+    import cv2
+    import numpy as np
+
+    rh, rw = mask.shape
+    protected = np.zeros_like(mask)
+    if rh < 4 or rw < 4:
+        return protected
+
+    blob_k = max(9, min(15, int(round(min(rh, rw) * 0.25)) | 1))
+    k_blob = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (blob_k, blob_k))
+    k_blob_guard = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+
+    line_w = min(rw, max(20, int(round(rw * 0.40))))
+    line_h = min(rh, max(16, int(round(rh * 0.70))))
+    k_hline = cv2.getStructuringElement(cv2.MORPH_RECT, (line_w, 1)) if line_w >= 16 else None
+    k_vline = cv2.getStructuringElement(cv2.MORPH_RECT, (1, line_h)) if line_h >= 14 else None
+
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    for k in range(1, n):
+        cx, cy, cw, ch = stats[k, :4]
+        touches = cx == 0 or cy == 0 or cx + cw >= rw or cy + ch >= rh
+        if not (touches and (ch >= 0.8 * rh or cw >= 0.5 * rw)):
+            continue
+        comp = (labels == k).astype(np.uint8) * 255
+
+        # 1) Thick solid regions touching the ROI border (e.g., white page around a rounded pill/badge).
+        # BORDER_REPLICATE keeps outer edges of a page-margin strip from eroding away during opening.
+        raw_blob = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_blob, borderType=cv2.BORDER_REPLICATE)
+        keep_blob = np.zeros_like(comp)
+        if np.any(raw_blob):
+            bn, blabels, bstats, _ = cv2.connectedComponentsWithStats(raw_blob, connectivity=8)
+            for bk in range(1, bn):
+                bx, by, bcw, bch = bstats[bk, :4]
+                if bx == 0 or by == 0 or bx + bcw >= rw or by + bch >= rh:
+                    keep_blob[blabels == bk] = 255
+            if np.any(keep_blob):
+                keep_blob = cv2.dilate(keep_blob, k_blob_guard, iterations=1)
+
+        # 2) Long straight horizontal/vertical border or axis lines (exact pixels, no outward dilation into text).
+        keep_struct = keep_blob
+        if k_hline is not None:
+            keep_struct = cv2.bitwise_or(keep_struct, cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_hline))
+        if k_vline is not None:
+            keep_struct = cv2.bitwise_or(keep_struct, cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_vline))
+
+        if np.any(keep_struct):
+            protected = cv2.bitwise_or(protected, cv2.bitwise_and(comp, keep_struct))
+    return protected
+
+
 def _erase_rect_region(
     img_bgr: Any,
     box_px: tuple[int, int, int, int],
@@ -860,8 +916,9 @@ def _erase_rect_region(
     """Erase the text strokes inside `box_px`; return the polarity and the original text colour (BGR).
 
     Only stroke pixels are touched: a uniform background is restored by filling them with its colour, any other
-    background by TELEA inpainting. Large regions that touch the box edge (the page around a pill or badge that
-    the box overlaps) are left alone, so the shape the label sits in keeps its outline and colour.
+    background by TELEA inpainting. Thick edge-touching background regions (page around a pill/badge) and long
+    straight border/axis lines are preserved via morphological opening so shapes keep their outline while thin
+    text strokes attached to them are still erased cleanly.
     """
     import cv2
     import numpy as np
@@ -895,17 +952,14 @@ def _erase_rect_region(
     else:
         mask = (np.abs(gray - bg_lum) > 22).astype(np.uint8) * 255
 
-    # Drop big regions touching the box edge: page background around the shape, not text strokes.
-    rh, rw = mask.shape
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    for k in range(1, n):
-        cx, cy, cw, ch = stats[k, :4]
-        touches = cx == 0 or cy == 0 or cx + cw >= rw or cy + ch >= rh
-        if touches and (ch >= 0.8 * rh or cw >= 0.5 * rw):
-            mask[labels == k] = 0
+    # Preserve structural edge-touching regions (page background around pills, box borders, chart axes)
+    # while keeping attached thin text strokes in the erase mask.
+    protected = _structural_edge_mask(mask)
+    mask[protected > 0] = 0
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     mask = cv2.dilate(mask, kernel, iterations=1)
+    mask[protected > 0] = 0
 
     if bg_rgb is not None:
         fill = [int(bg_rgb[2]), int(bg_rgb[1]), int(bg_rgb[0])]

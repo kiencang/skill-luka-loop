@@ -649,6 +649,67 @@ class EndToEndTests(_Workspace):
             self.assertLessEqual(max(bot_ys), 146, f"Vietnamese subdot leaked past bottom edge y=145: max_y={max(bot_ys)}")
             self.assertGreaterEqual(max(bot_ys), 139, f"bottom-aligned text sat too high: max_y={max(bot_ys)}")
 
+    def test_text_touching_box_border_and_axis_is_erased_while_line_stays_intact(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (440, 220), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 22)
+
+        # Horizontal border at y=74 touched directly by descenders ('y', 'g', 'p') of the label.
+        draw.rectangle([30, 36, 360, 74], fill=(248, 250, 252), outline=(15, 23, 42), width=2)
+        draw.text((65, 48), "Enzyme pygp", font=font_bold, fill=(15, 23, 42))
+
+        # Vertical wall at x=40 touched directly on the left by a capital letter, plus tight pad=0 box.
+        draw.line([(40, 110), (40, 195)], fill=(15, 23, 42), width=2)
+        draw.text((41, 136), "Flow", font=font_bold, fill=(15, 23, 42))
+        img.save(self.ws / "work" / "assets" / "edge_touch.png")
+
+        # Erase-only (empty text) so we can assert every pixel of the English text is gone while borders remain.
+        spec = {
+            "items": [
+                {"erase_box": [60, 44, 290, 76], "text": ""},
+                {"erase_box": [38, 132, 120, 166], "text": ""},
+            ]
+        }
+        (self.ws / "work" / "edge_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/edge_touch.png",
+            "--spec",
+            "work/edge_spec.json",
+            "--out",
+            "work/assets/edge_erased.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "edge_erased.png") as out:
+            px = out.convert("RGB")
+            # Interior of top box above the border line must be clean (0 residual English strokes).
+            leftover_top = [
+                (x, y)
+                for x in range(62, 285)
+                for y in range(44, 71)
+                if sum(px.getpixel((x, y))) < 500
+            ]
+            self.assertEqual(leftover_top, [], f"residual text pixels left above border: {len(leftover_top)}")
+            # Horizontal bottom border at y=73..74 must still be dark and intact across the erased span.
+            border_dark = sum(1 for x in range(65, 280) if min(sum(px.getpixel((x, y))) for y in (73, 74)) < 200)
+            self.assertGreater(border_dark, 200, f"horizontal border was damaged (dark px={border_dark}/215)")
+
+            # Interior right of vertical wall (x >= 44) must have 0 residual strokes of "Flow".
+            leftover_vert = [
+                (x, y)
+                for x in range(44, 118)
+                for y in range(132, 166)
+                if sum(px.getpixel((x, y))) < 500
+            ]
+            self.assertEqual(leftover_vert, [], f"residual text pixels left beside vertical line: {len(leftover_vert)}")
+            # Vertical wall at x=40..41 must stay dark and intact across the erased span.
+            wall_dark = sum(1 for y in range(132, 166) if min(sum(px.getpixel((x, y))) for x in (40, 41)) < 200)
+            self.assertGreater(wall_dark, 30, f"vertical wall was damaged (dark px={wall_dark}/34)")
+
 
 if __name__ == "__main__":
     unittest.main()

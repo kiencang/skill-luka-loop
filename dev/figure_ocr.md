@@ -101,4 +101,4 @@ Test hồi quy bằng ảnh tự vẽ nằm trong `tests/test_figure_translator.
 - Chữ rất nhạt trên nền nhạt.
 - Nhãn đứng sát nhau trên cùng một hàng vẫn bị đọc dính: Agent tách lại khi lập `spec.json`.
 - Số, đơn vị và công thức ngắn đôi khi bị bỏ sót. Chấp nhận được, vì `SKILL.md` dặn không dịch những thứ này.
-- Lỗi của `apply` (chưa sửa): chữ dính liền nét hình ở mép khung không bị xóa. Nguyên nhân là `_erase_rect_region` bỏ qua mọi mảng lớn chạm mép khung, để giữ nguyên viền ô màu bao quanh nhãn. Hướng sửa: với mảng chạm mép, vẫn xóa phần nét mảnh có dáng chữ, chỉ giữ lại phần dày (dùng phép mở hình thái, morphological opening).
+- Lỗi của `apply` (đã sửa bằng `_structural_edge_mask`): trước đây `_erase_rect_region` bỏ qua toàn bộ mảng liên thông chạm mép khung để giữ viền ô màu/nền trang quanh hộp pill, khiến chữ dính liền đường viền hộp hoặc trục đồ thị bị xóa sót. Nay dùng phép mở hình thái (*morphological opening*): chỉ bảo vệ vùng nền đặc dày chạm mép (`BORDER_REPLICATE`) và đường kẻ ngang/dọc thẳng dài, còn các nét chữ mảnh dính vào chúng vẫn bị xóa sạch.
