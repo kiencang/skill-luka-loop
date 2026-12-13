@@ -5,7 +5,7 @@
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
 </p>
 
-Link tải Skill Luka Loop: [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+Link tải Skill Luka Loop: [skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
 Ưu điểm chính:
 - Giúp cải thiện chất lượng, bao gồm cả bản dịch & cách trình bày;
