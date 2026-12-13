@@ -29,7 +29,7 @@ Và một việc mà bạn có thể làm với Task (Nhiệm vụ) đó là d�
 
 Task cung cấp một máy tính ảo để người dùng có thể thực thi các công việc phức tạp gần tương tự trên chính máy cá nhân, do vậy chúng ta được cung cấp **sức mạnh lớn hơn** & **an toàn hơn**.
 
-Một khác biệt đáng kể nữa giữ Gemini Task và khung chat thông thường đó là khả năng hoàn thành nhiệm vụ ngay cả khi bạn tắt máy, vì nhiệm vụ được thực hiện riêng trên máy ảo của Gemini cho đến khi hoàn thành, không phụ thuộc vào việc chờ đợi câu trả lời như khung chat thông thường.
+Một khác biệt đáng kể nữa giữa Gemini Task và khung chat thông thường đó là khả năng hoàn thành nhiệm vụ ngay cả khi bạn tắt máy, vì nhiệm vụ được thực hiện riêng trên máy ảo của Gemini cho đến khi hoàn thành, không phụ thuộc vào việc chờ đợi câu trả lời như khung chat thông thường.
 
 Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini, giúp bạn dịch các tài liệu khoa học từ Anh sang Việt dễ dàng hơn.
 
