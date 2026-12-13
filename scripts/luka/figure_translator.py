@@ -849,11 +849,18 @@ def _resolve_box_px(box: list[float], w: int, h: int) -> tuple[int, int, int, in
     return x0, y0, x1, y1
 
 
-def _structural_edge_mask(mask: Any) -> Any:
-    """Return pixels of thick edge-touching background/shape regions or straight border/axis lines.
+def _structural_edge_mask(
+    mask: Any,
+    *,
+    roi_bgr: Any = None,
+    fg_bgr: list[int] | None = None,
+    pad: int = 3,
+) -> Any:
+    """Return pixels of thick edge-touching background/shape regions or straight border/axis/grid lines.
 
-    Used by `_erase_rect_region` so page background around a pill/badge and straight box borders or
-    chart axes touching the erase box remain intact while thin text strokes attached to them are erased.
+    Used by `_erase_rect_region` so page background around a pill/badge, straight box borders or chart axes
+    touching the erase box, and distinct-color gridlines/contours stay intact while thin text strokes
+    attached to or crossing them are erased cleanly.
     """
     import cv2
     import numpy as np
@@ -867,10 +874,49 @@ def _structural_edge_mask(mask: Any) -> Any:
     k_blob = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (blob_k, blob_k))
     k_blob_guard = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
 
-    line_w = min(rw, max(20, int(round(rw * 0.40))))
-    line_h = min(rh, max(16, int(round(rh * 0.70))))
+    line_w = min(rw, max(20, int(round(rw * 0.45))))
+    line_h = min(rh, max(16, int(round(rh * 0.85))))
     k_hline = cv2.getStructuringElement(cv2.MORPH_RECT, (line_w, 1)) if line_w >= 16 else None
     k_vline = cv2.getStructuringElement(cv2.MORPH_RECT, (1, line_h)) if line_h >= 14 else None
+
+    fg_vec = np.array(fg_bgr, dtype=np.float32) if (roi_bgr is not None and fg_bgr is not None) else None
+    roi_f = roi_bgr.astype(np.float32) if roi_bgr is not None else None
+    edge_y = max(6, pad + 4)
+    edge_x = max(6, pad + 4)
+
+    def _filter_line_pixels(line_mask: Any, *, horizontal: bool) -> Any:
+        if fg_vec is None or roi_f is None or not np.any(line_mask):
+            return line_mask
+        out = np.zeros_like(line_mask)
+        if horizontal:
+            for r in np.where(np.any(line_mask > 0, axis=1))[0]:
+                cols = np.where(line_mask[r] > 0)[0]
+                pts = roi_f[r, cols]
+                d_fg = np.linalg.norm(pts - fg_vec, axis=1)
+                k_top = max(1, int(len(d_fg) * 0.35))
+                line_col = np.median(pts[np.argsort(d_fg)[-k_top:]], axis=0)
+                if float(np.linalg.norm(line_col - fg_vec)) >= 50.0:
+                    # Distinct-color line (gridline / colored contour): protect only line pixels, never crossing text ink.
+                    d_line = np.linalg.norm(pts - line_col, axis=1)
+                    keep = (d_line <= 45.0) & (d_line < 0.8 * d_fg)
+                    out[r, cols[keep]] = 255
+                elif (r < edge_y or r >= rh - edge_y) and (cols[0] == 0 or cols[-1] == rw - 1):
+                    # Same-color line as text ink: protect only straight box borders / axes along the ROI perimeter.
+                    out[r, cols] = 255
+        else:
+            for c in np.where(np.any(line_mask > 0, axis=0))[0]:
+                rows = np.where(line_mask[:, c] > 0)[0]
+                pts = roi_f[rows, c]
+                d_fg = np.linalg.norm(pts - fg_vec, axis=1)
+                k_top = max(1, int(len(d_fg) * 0.35))
+                line_col = np.median(pts[np.argsort(d_fg)[-k_top:]], axis=0)
+                if float(np.linalg.norm(line_col - fg_vec)) >= 50.0:
+                    d_line = np.linalg.norm(pts - line_col, axis=1)
+                    keep = (d_line <= 45.0) & (d_line < 0.8 * d_fg)
+                    out[rows[keep], c] = 255
+                elif (c < edge_x or c >= rw - edge_x) and (rows[0] == 0 or rows[-1] == rh - 1):
+                    out[rows, c] = 255
+        return out
 
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     for k in range(1, n):
@@ -893,12 +939,15 @@ def _structural_edge_mask(mask: Any) -> Any:
             if np.any(keep_blob):
                 keep_blob = cv2.dilate(keep_blob, k_blob_guard, iterations=1)
 
-        # 2) Long straight horizontal/vertical border or axis lines (exact pixels, no outward dilation into text).
+        # 2) Long straight horizontal/vertical border, axis, or grid lines (exact pixels, zero-padded border so
+        # edge-touching letter stems are never falsely extended by OpenCV's default 255 erosion border).
         keep_struct = keep_blob
         if k_hline is not None:
-            keep_struct = cv2.bitwise_or(keep_struct, cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_hline))
+            raw_h = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_hline, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            keep_struct = cv2.bitwise_or(keep_struct, _filter_line_pixels(raw_h, horizontal=True))
         if k_vline is not None:
-            keep_struct = cv2.bitwise_or(keep_struct, cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_vline))
+            raw_v = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_vline, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            keep_struct = cv2.bitwise_or(keep_struct, _filter_line_pixels(raw_v, horizontal=False))
 
         if np.any(keep_struct):
             protected = cv2.bitwise_or(protected, cv2.bitwise_and(comp, keep_struct))
@@ -916,9 +965,9 @@ def _erase_rect_region(
     """Erase the text strokes inside `box_px`; return `(fg_mode, fg_bgr, erased_pixels)`.
 
     Only stroke pixels are touched: a uniform background is restored by filling them with its colour, any other
-    background by TELEA inpainting. Thick edge-touching background regions (page around a pill/badge) and long
-    straight border/axis lines are preserved via morphological opening so shapes keep their outline while thin
-    text strokes attached to them are still erased cleanly.
+    background by TELEA inpainting. Thick edge-touching background regions (page around a pill/badge), straight
+    border/axis lines at the ROI perimeter, and distinct-color gridlines/contours are preserved while text
+    strokes attached to or crossing them are erased cleanly.
     """
     import cv2
     import numpy as np
@@ -953,11 +1002,12 @@ def _erase_rect_region(
         mask = (np.abs(gray - bg_lum) > 22).astype(np.uint8) * 255
 
     # Preserve structural edge-touching regions (page background around pills, box borders, chart axes)
-    # while keeping attached thin text strokes in the erase mask.
-    protected = _structural_edge_mask(mask)
+    # and distinct-color gridlines while keeping attached or crossing text strokes in the erase mask.
+    protected = _structural_edge_mask(mask, roi_bgr=roi, fg_bgr=appear["fg_bgr"], pad=pad)
     mask[protected > 0] = 0
 
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    dilate_k = 3 if min(roi.shape[:2]) <= 18 else 5
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilate_k, dilate_k))
     mask = cv2.dilate(mask, kernel, iterations=1)
     mask[protected > 0] = 0
     erased_px = int(np.count_nonzero(mask))

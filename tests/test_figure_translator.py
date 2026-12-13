@@ -975,6 +975,111 @@ class EndToEndTests(_Workspace):
         for dx in (-140, -70, 70, 140):
             self.assertLess(int(np.sum(img_bgr[cy, cx + dx])), 100, f"arc border at dx={dx} was damaged")
 
+    def test_text_crossing_gridlines_and_colored_contour_is_fully_erased(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (440, 220), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 24)
+
+        # Top panel: pastel orange chart with thin grey vertical gridlines crossed by black bold text.
+        draw.rectangle([20, 16, 420, 108], fill=(245, 215, 170))
+        for gx in range(44, 410, 26):
+            draw.line([(gx, 16), (gx, 108)], fill=(185, 165, 138), width=1)
+        draw.text((48, 46), "Triple point", font=font_bold, fill=(0, 0, 0))
+
+        # Bottom panel: white background with a vertical light-pink contour running behind 'C' of "Cecum".
+        draw.line([(72, 125), (72, 205)], fill=(255, 180, 180), width=5)
+        draw.text((68, 150), "Cecum", font=font_bold, fill=(0, 0, 0))
+        img.save(self.ws / "work" / "assets" / "grid_contour.png")
+
+        spec = {
+            "items": [
+                # Tight vertical bounds with pad=0 also exercises zero-padded morphological opening on tall stems ('l', 'p').
+                {"erase_box": [42, 46, 210, 78], "pad": 0, "text": ""},
+                {"erase_box": [62, 146, 175, 182], "erase_mode": "solid", "bg_color": [255, 255, 255], "text": ""},
+            ]
+        }
+        (self.ws / "work" / "grid_contour_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/grid_contour.png",
+            "--spec",
+            "work/grid_contour_spec.json",
+            "--out",
+            "work/assets/grid_contour_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "grid_contour_out.png") as out:
+            px = out.convert("RGB")
+            # Zero black text remnants along vertical gridlines in top panel.
+            dark_top = [(x, y) for x in range(42, 210) for y in range(46, 78) if sum(px.getpixel((x, y))) < 250]
+            self.assertEqual(dark_top, [], f"black text remnants left along gridlines: {len(dark_top)}")
+            # Zero black 'C' sliver left on top of pink contour in bottom panel.
+            dark_bot = [(x, y) for x in range(62, 175) for y in range(146, 182) if sum(px.getpixel((x, y))) < 250]
+            self.assertEqual(dark_bot, [], f"black text remnants left on pink contour: {len(dark_bot)}")
+            # Pink contour above and below "Cecum" stays pink and intact.
+            for py in (144, 183):
+                r, g, b = px.getpixel((72, py))
+                self.assertGreater(r, 230)
+                self.assertLess(g, 210)
+                self.assertLess(b, 210)
+
+    def test_narrow_bar_label_with_pad_zero_erases_cleanly_without_bleeding_outside(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (300, 120), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        # 14px-tall dark grey piston bar with 2px medium-grey outer border.
+        draw.rectangle([40, 48, 260, 65], fill=(130, 130, 130))
+        draw.rectangle([42, 50, 258, 63], fill=(70, 70, 70))
+        font_sm = ImageFont.truetype(ft._resolve_font_path("regular"), 11)
+        draw.text((120, 50), "Piston", font=font_sm, fill=(255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "narrow_bar.png")
+
+        spec = {
+            "items": [
+                {
+                    "erase_box": [112, 50, 180, 63],
+                    "draw_box": [95, 50, 205, 63],
+                    "pad": 0,
+                    "erase_mode": "inpaint_light",
+                    "text": "Pít-tông",
+                    "color": [255, 255, 255],
+                    "align": "center",
+                    "valign": "middle",
+                    "max_size": 11,
+                }
+            ]
+        }
+        (self.ws / "work" / "narrow_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/narrow_bar.png",
+            "--spec",
+            "work/narrow_spec.json",
+            "--out",
+            "work/assets/narrow_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "narrow_out.png") as out:
+            px = out.convert("RGB")
+            # White region immediately outside the bar border (y=44..47 and y=66..72) must remain pure white.
+            smudge = [
+                (x, y)
+                for x in range(100, 200)
+                for y in (*range(44, 48), *range(66, 73))
+                if px.getpixel((x, y)) != (255, 255, 255)
+            ]
+            self.assertEqual(smudge, [], f"narrow bar erase bled into white area: {len(smudge)} px")
+            # White Vietnamese text rendered inside the bar.
+            bright = [(x, y) for x in range(105, 195) for y in range(50, 63) if sum(px.getpixel((x, y))) > 600]
+            self.assertGreater(len(bright), 30, "Vietnamese text was not rendered inside narrow bar")
+
 
 if __name__ == "__main__":
     unittest.main()
