@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.28] - 2026-12-14
+- Chế độ dịch tài liệu dài (`> 20` trang, `si_long_doc.md`): Agent chính nay hiển thị một dòng cập nhật tiến độ ngắn gọn bằng tiếng Việt theo thời gian thực ở mỗi mốc chuyển pha và chuyển khúc (sau khi chia khúc, sau từng khúc dịch, sau khi chốt giao diện chung, khi dựng bố cục song song và khi bắt đầu đóng gói) mà không dừng giữa chừng — giúp bạn luôn theo dõi được quá trình dịch thay vì chỉ thấy thông báo chung `All subagents completed`.
+
 ## [1.0.27] - 2026-12-14
 - Cải thiện độ ổn định của chế độ dịch tài liệu dài bằng subagent (`si_long_doc.md`):
   - Khúc dài trên 6 trang nay được **ghi nối dần** theo từng lô (5–6 trang khi dịch, 3–4 trang ngay sau khi xem lại trang gốc ở pha dựng bố cục) thay vì ghi một lần cả 15 trang, giúp tránh chạm giới hạn độ dài đầu ra mỗi lượt và tránh phải viết lại khúc.
