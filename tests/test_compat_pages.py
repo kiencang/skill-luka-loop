@@ -60,6 +60,26 @@ class TestRawImage(unittest.TestCase):
                 {"/BitsPerComponent": 8, "/ColorSpace": "/DeviceRGB"}, b"\x00" * 5, 2, 2
             )
 
+    def test_indexed_palette_rejects_huge_hival(self) -> None:
+        import _pymupdf_compat as compat
+        from pypdf.generic import ArrayObject, ByteStringObject, NameObject, NumberObject
+
+        cs = ArrayObject(
+            [NameObject("/Indexed"), NameObject("/DeviceRGB"), NumberObject(999999), ByteStringObject(b"\x00\x00\x00")]
+        )
+        with self.assertRaisesRegex(ValueError, "hival"):
+            compat._raw_pdf_image({"/BitsPerComponent": 8, "/ColorSpace": cs}, bytes([0, 0, 0, 0]), 2, 2)
+
+    def test_pixmap_file_rejects_oversized_strip_bomb_before_decode(self) -> None:
+        import _pymupdf_compat as compat
+
+        # Tiny PPM header (format not peeked by image_ops._peek_image_dimensions) claiming 500000x100 (50 MP, >16000px edge).
+        with tempfile.TemporaryDirectory() as tmp:
+            ppm = Path(tmp) / "strip_bomb.ppm"
+            ppm.write_bytes(b"P6\n500000 100\n255\n")
+            with self.assertRaisesRegex(ValueError, "decompression-bomb / oversized image"):
+                compat.Pixmap(str(ppm))
+
 
 @unittest.skipUnless(HAS_COMPAT_LIBS, "fallback libraries are needed")
 class TestRows(unittest.TestCase):

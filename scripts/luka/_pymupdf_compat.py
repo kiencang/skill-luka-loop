@@ -373,6 +373,8 @@ def _raw_pdf_image(obj: Any, raw: bytes, w: int, h: int) -> Image.Image:
     sub = {1: ";1", 2: ";2", 4: ";4", 8: ""}[bpc]
     if kind == "indexed":
         (bkind, bn, _), hival, table = extra
+        if hival < 0 or hival > 255:
+            raise ValueError(f"Invalid /Indexed palette hival={hival} (PDF limit 0..255)")
         colors = []
         for i in range(hival + 1):
             e = table[i * bn:(i + 1) * bn]
@@ -410,6 +412,8 @@ def _raw_pdf_image(obj: Any, raw: bytes, w: int, h: int) -> Image.Image:
     if kind == "rgb":
         return Image.frombytes("RGB", (w, h), raw)
     # DeviceN with other than 4 inks: darkness of the first ink
+    if ncomp <= 0:
+        raise ValueError(f"Invalid color component count {ncomp} for {kind} image")
     return Image.frombytes("L", (w, h), raw[0::ncomp]).point(lambda v: 255 - v)
 
 
@@ -467,6 +471,9 @@ PDFIMAGES_TIMEOUT_S = 60.0
 # pdfimages cannot export one image alone (it decodes every image of the page), so one oversized image anywhere on
 # the page leaves the whole page undecoded here; a JBIG2/CCITT image of a few KB can declare billions of pixels.
 PDFIMAGES_MAX_PIXELS = 60_000_000
+# Limits matching image_ops.MAX_IMAGE_DIM / MAX_IMAGE_PIXELS for Pixmap(file_path).
+_PIXMAP_FILE_MAX_DIM = 16000
+_PIXMAP_FILE_MAX_PIXELS = 50_000_000
 
 _PREMULTIPLIED_MODE = {"RGBA": "RGBa", "LA": "La"}
 _PIL_PREMULTIPLY_OK: dict[str, bool] = {}
@@ -508,8 +515,17 @@ class Pixmap:
         self._origin = (0, 0)
         self._samples_cache: bytes | None = None
         if len(args) == 1 and isinstance(args[0], (str, Path)):
-            with Image.open(args[0]) as im:
-                self._img = _pil_to_mode(im.copy())
+            try:
+                with Image.open(args[0]) as im:
+                    w, h = im.size
+                    if w <= 0 or h <= 0 or max(w, h) > _PIXMAP_FILE_MAX_DIM or (w * h) > _PIXMAP_FILE_MAX_PIXELS:
+                        raise ValueError(
+                            f"Refusing decompression-bomb / oversized image ({w}x{h} = {w * h:,} px; "
+                            f"limit {_PIXMAP_FILE_MAX_DIM}px/edge, {_PIXMAP_FILE_MAX_PIXELS:,} px total): {args[0]}"
+                        )
+                    self._img = _pil_to_mode(im.copy())
+            except Image.DecompressionBombError as exc:
+                raise ValueError(f"Refusing decompression-bomb / oversized image: {args[0]}") from exc
         elif len(args) == 1 and isinstance(args[0], Image.Image):
             self._img = _pil_to_mode(args[0])
         elif len(args) == 2 and isinstance(args[0], _Colorspace) and isinstance(args[1], Pixmap):
@@ -2527,44 +2543,63 @@ class Document:
         from pypdf.generic import IndirectObject
 
         obj = self._reader.get_object(IndirectObject(xref, 0, self._reader))
+        try:
+            decl_w = int(obj.get("/Width", 0))
+            decl_h = int(obj.get("/Height", 0))
+        except (TypeError, ValueError):
+            decl_w, decl_h = 0, 0
+        if decl_w > 0 and decl_h > 0 and (decl_w * decl_h) > PDFIMAGES_MAX_PIXELS:
+            raise ValueError(
+                f"Refusing oversized PDF image xref={xref} ({decl_w}x{decl_h} > {PDFIMAGES_MAX_PIXELS:,} px limit)"
+            )
         filters = obj.get("/Filter")
         filters = [str(f) for f in filters] if isinstance(filters, list) else [str(filters)]
         poppler_only = any(f in _POPPLER_ONLY_FILTERS for f in filters)
         if poppler_only:
-            # Pillow may "succeed" on these with a corrupt image (libtiff only warns), so Poppler goes first.
+            # Pillow may "succeed" on these with a corrupt image (libtiff only warns) or decode an oversized image
+            # that pdfimages intentionally refused, so never fall through to Pillow for Poppler-only codecs.
             decoded = self._decode_with_pdfimages(xref)
-            if decoded is not None:
-                return _pil_to_mode(decoded)
+            if decoded is None:
+                raise ValueError(f"Cannot decode image xref={xref} ({', '.join(filters)}) without pdfimages")
+            return _pil_to_mode(decoded)
         raw = obj.get_data()
+        oversized_err: ValueError | None = None
         try:
             with Image.open(io.BytesIO(raw)) as im:
-                im_copy = im.copy()
-                if im_copy.mode == "CMYK":
-                    # Adobe APP14 CMYK/YCCK JPEGs store inverted channels; in PDF,
-                    # unless /Decode explicitly specifies inverted [1 0 ...], invert
-                    # before RGB conversion so 0% ink maps to white (255,255,255).
-                    dec = obj.get("/Decode")
-                    try:
-                        dec_vals = [float(v) for v in dec] if dec is not None else None
-                    except Exception:
-                        dec_vals = None
-                    is_inv_decode = (
-                        dec_vals is not None
-                        and len(dec_vals) >= 8
-                        and dec_vals[0] > dec_vals[1]
+                if im.width <= 0 or im.height <= 0 or (im.width * im.height) > PDFIMAGES_MAX_PIXELS:
+                    oversized_err = ValueError(
+                        f"Refusing oversized PDF image xref={xref} "
+                        f"({im.width}x{im.height} > {PDFIMAGES_MAX_PIXELS:,} px limit)"
                     )
-                    if not is_inv_decode:
-                        im_copy = im_copy.point(lambda v: 255 - v)
-                return _pil_to_mode(im_copy)
+                else:
+                    im_copy = im.copy()
+                    if im_copy.mode == "CMYK":
+                        # Adobe APP14 CMYK/YCCK JPEGs store inverted channels; in PDF,
+                        # unless /Decode explicitly specifies inverted [1 0 ...], invert
+                        # before RGB conversion so 0% ink maps to white (255,255,255).
+                        dec = obj.get("/Decode")
+                        try:
+                            dec_vals = [float(v) for v in dec] if dec is not None else None
+                        except Exception:
+                            dec_vals = None
+                        is_inv_decode = (
+                            dec_vals is not None
+                            and len(dec_vals) >= 8
+                            and dec_vals[0] > dec_vals[1]
+                        )
+                        if not is_inv_decode:
+                            im_copy = im_copy.point(lambda v: 255 - v)
+                    return _pil_to_mode(im_copy)
+        except Image.DecompressionBombError as exc:
+            oversized_err = ValueError(f"Refusing oversized PDF image xref={xref}")
+            oversized_err.__cause__ = exc
         except Exception:
             pass
-        if poppler_only:
-            raise ValueError(f"Cannot decode image xref={xref} ({', '.join(filters)}) without pdfimages")
-        w = int(obj.get("/Width", 0))
-        h = int(obj.get("/Height", 0))
-        if w <= 0 or h <= 0:
+        if oversized_err is not None:
+            raise oversized_err
+        if decl_w <= 0 or decl_h <= 0:
             raise ValueError(f"Cannot decode image xref={xref}")
-        return _pil_to_mode(_raw_pdf_image(obj, raw, w, h))
+        return _pil_to_mode(_raw_pdf_image(obj, raw, decl_w, decl_h))
 
     def _decode_with_pdfimages(self, xref: int) -> Image.Image | None:
         """Decode image `xref` with Poppler's pdfimages, on the page get_image_info last saw it on (None if unknown)."""

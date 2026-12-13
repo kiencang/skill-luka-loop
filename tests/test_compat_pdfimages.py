@@ -73,6 +73,65 @@ class TestPdfimagesSizeCeiling(unittest.TestCase):
         out, calls = self._run_page(_LIST_HEADER + _SMALL_JBIG2 + at_limit)
         self.assertEqual(len(calls), 2, "an image exactly at the ceiling is still decoded")
 
+    def test_poppler_only_never_falls_through_to_pillow_when_refused(self) -> None:
+        import _pymupdf_compat as compat
+
+        for flt in ("/JPXDecode", "/CCITTFaxDecode", "/JBIG2Decode"):
+            with self.subTest(filter=flt):
+                fake_obj = mock.MagicMock()
+                fake_obj.get.side_effect = lambda k, d=None, f=flt: {
+                    "/Filter": f,
+                    "/Width": 100,
+                    "/Height": 80,
+                }.get(k, d)
+                doc = compat.Document()
+                doc._reader = mock.MagicMock()
+                doc._reader.get_object.return_value = fake_obj
+                with mock.patch.object(doc, "_decode_with_pdfimages", return_value=None):
+                    with self.assertRaisesRegex(ValueError, "without pdfimages"):
+                        doc._decode_xref_image(12)
+                fake_obj.get_data.assert_not_called()
+
+    def test_decode_xref_image_rejects_oversized_declared_dimensions_before_get_data(self) -> None:
+        import _pymupdf_compat as compat
+
+        fake_obj = mock.MagicMock()
+        fake_obj.get.side_effect = lambda k, d=None: {
+            "/Filter": "/FlateDecode",
+            "/Width": 10000,
+            "/Height": 10000,
+        }.get(k, d)
+        doc = compat.Document()
+        doc._reader = mock.MagicMock()
+        doc._reader.get_object.return_value = fake_obj
+        with self.assertRaisesRegex(ValueError, "Refusing oversized PDF image"):
+            doc._decode_xref_image(15)
+        fake_obj.get_data.assert_not_called()
+
+    def test_decode_xref_image_rejects_oversized_embedded_stream_before_copy(self) -> None:
+        import struct
+        import zlib
+        import _pymupdf_compat as compat
+
+        # Valid PNG IHDR declaring 8500x8500 (72.25 MP: > 60 MP limit, yet below Pillow's 89.5 MP warning), tiny payload.
+        ihdr = struct.pack(">IIBBBBB", 8500, 8500, 8, 2, 0, 0, 0)
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + struct.pack(">I", len(ihdr))
+            + b"IHDR"
+            + ihdr
+            + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr) & 0xFFFFFFFF)
+            + b"\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        fake_obj = mock.MagicMock()
+        fake_obj.get.side_effect = lambda k, d=None: {"/Filter": "/DCTDecode"}.get(k, d)
+        fake_obj.get_data.return_value = png
+        doc = compat.Document()
+        doc._reader = mock.MagicMock()
+        doc._reader.get_object.return_value = fake_obj
+        with self.assertRaisesRegex(ValueError, "Refusing oversized PDF image"):
+            doc._decode_xref_image(16)
+
 
 if __name__ == "__main__":
     unittest.main()
