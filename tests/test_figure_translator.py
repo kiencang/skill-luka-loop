@@ -724,7 +724,8 @@ class EndToEndTests(_Workspace):
         hits = [ln for ln in ocr["lines"] if "Oxygen" in ln["text"]]
         self.assertTrue(hits, f"OCR missed 'Oxygen': {[ln['text'] for ln in ocr['lines']]}")
         ln = hits[0]
-        self.assertEqual(ln["bg_rgb"], ln["bg_bgr"][::-1])
+        self.assertIn("bg_rgb", ln)
+        self.assertNotIn("bg_bgr", ln)
         # Verify R is small (~25) and B is large (~210) in bg_rgb.
         self.assertLess(ln["bg_rgb"][0], 60)
         self.assertGreater(ln["bg_rgb"][2], 170)

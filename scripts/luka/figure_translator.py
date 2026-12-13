@@ -818,7 +818,6 @@ def ocr_figure(
                 "fg_rgb": appear["fg_bgr"][::-1],
                 "bg_uniform": appear["bg_uniform"],
                 "bg_rgb": appear["bg_bgr"][::-1],
-                "bg_bgr": appear["bg_bgr"],
             }
         )
 
