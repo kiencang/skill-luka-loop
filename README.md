@@ -5,6 +5,8 @@
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
 </p>
 
+Link tải Skill Luka Loop: [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+
 Ưu điểm chính:
 - Giúp cải thiện chất lượng, bao gồm cả bản dịch & cách trình bày;
 - Rất nhỏ gọn, chỉ khoảng 300 KB, dễ dùng với cả người không rành về công nghệ;
@@ -32,8 +34,6 @@ Task cung cấp một máy tính ảo để người dùng có thể thực thi 
 Một khác biệt đáng kể nữa giữa Gemini Task và khung chat thông thường đó là khả năng hoàn thành nhiệm vụ ngay cả khi bạn tắt máy, vì nhiệm vụ được thực hiện riêng trên máy ảo của Gemini cho đến khi hoàn thành, không phụ thuộc vào việc chờ đợi câu trả lời như khung chat thông thường.
 
 Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini, giúp bạn dịch các tài liệu khoa học từ Anh sang Việt dễ dàng hơn.
-
-Trước hết, bạn hãy tải bản phát hành mới nhất của Skill: [https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
 ## Video hướng dẫn
 Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn từng bước bên dưới.
