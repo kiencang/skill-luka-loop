@@ -13,3 +13,7 @@ artifacts/
 
 # Third-party copyrighted books used only for local testing: must never be uploaded
 no-upload-dev/
+
+# Local-only instructions for AI coding agents (kept on local machine, not on GitHub)
+AGENTS.md
+CLAUDE.md
