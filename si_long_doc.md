@@ -4,12 +4,12 @@
 
 ---
 
-## Vai trò Agent chính (Điều phối) & Nguyên tắc chung
+## Vai trò Agent chính (Điều phối / Coordinator) & Nguyên tắc chung
 
-Agent chính đóng vai **điều phối** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc cân bằng `<= 15` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn:
+Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc (chunks) cân bằng `<= 15` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn (fresh context window):
 
-- **Truyền `<WORKDIR>` vào mọi brief:** Vì mỗi subagent có thư mục làm việc mặc định riêng, Agent chính chạy `pwd` lấy đường dẫn tuyệt đối `<WORKDIR>` ở đầu quy trình và ghi rõ vào brief của từng subagent. Mọi lệnh bash của subagent **bắt buộc** bắt đầu bằng `cd '<WORKDIR>' && ...`, và mọi tệp đọc/ghi dùng đường dẫn dưới `<WORKDIR>/...`.
-- **Luôn tạo subagent MỚI cho mỗi khúc:** Tuyệt đối không giao tiếp khúc sau vào subagent đã chạy xong khúc trước, để ngữ cảnh mỗi khúc luôn sạch như trang đầu.
+- **Truyền `<WORKDIR>` vào mọi brief:** Vì mỗi subagent có thư mục làm việc mặc định riêng (separate default cwd), Agent chính chạy `pwd` lấy đường dẫn tuyệt đối `<WORKDIR>` ở đầu quy trình và ghi rõ vào brief của từng subagent. Mọi lệnh bash của subagent **bắt buộc** bắt đầu bằng `cd '<WORKDIR>' && ...`, và mọi tệp đọc/ghi dùng đường dẫn dưới `<WORKDIR>/...`.
+- **Luôn tạo subagent MỚI cho mỗi khúc:** Tuyệt đối **không tái sử dụng (do not reuse)** subagent đã chạy xong khúc trước cho khúc sau, để ngữ cảnh mỗi khúc luôn sạch như trang đầu.
 - **Báo cáo ngắn gọn 2–3 dòng:** Yêu cầu mỗi subagent chỉ trả về đường dẫn tệp đã ghi, khoảng trang, trạng thái OK/lỗi — **không** dán nội dung bản dịch hay HTML vào câu trả lời gửi về Agent chính.
 - **Dự phòng khi 1 khúc lỗi/timeout:** Chỉ chạy lại (hoặc chia đôi) đúng khúc đó, giữ nguyên các khúc đã xong.
 
@@ -27,16 +27,16 @@ python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/man
 
 ---
 
-## 2. Pha Dịch (tuần tự từng khúc để nối thông `work/glossary.md`)
+## 2. Pha Dịch (tuần tự từng khúc — sequential chunks — để nối thông `work/glossary.md`)
 
-- Giao từng khúc `chunk_01` → `chunk_02` → … **tuần tự** (khúc trước hoàn tất mới tạo subagent mới cho khúc sau).
-- Mỗi **Subagent Dịch** thực hiện trong ngữ cảnh sạch:
+- Giao từng khúc `chunk_01` → `chunk_02` → … **tuần tự (sequentially)** (khúc trước hoàn tất mới tạo subagent mới cho khúc sau) để nối thông (append cumulatively) `work/glossary.md`.
+- Mỗi **Subagent Dịch** thực hiện trong ngữ cảnh sạch (fresh context window):
   1. Đọc trực tiếp `<WORKDIR>/skills/user/skill-luka-loop/si_translation.md` ([si_translation.md](./si_translation.md)) và `<WORKDIR>/work/chunks/chunk_XX_manifest.json`.
   2. Mở xem ảnh hình tách được của khúc mình và ảnh trang `work/pages/page_<p>.png` (tự chạy `cd '<WORKDIR>' && python3 -B scripts/extract_pdf_assets.py render --pdf '<PDF_PATH>' --out-dir 'work/pages' --pages '<p1>-<p2>'` từng cụm `5–8` trang nếu chưa có hoặc không đọc trực tiếp được PDF theo trang; giữ nguyên ảnh `work/pages/` để Pha Layout dùng lại). Xử lý cắt tay (`crop`) cho ảnh Nhóm B sót/hỏng trong khúc nếu có (ghi spec riêng `work/chunks/chunk_XX_crop_spec.json`).
-  3. **Nối thuật ngữ & ngữ cảnh ranh giới khúc (gối đầu 1 trang, không dịch trùng):**
+  3. **Nối thuật ngữ & ngữ cảnh ranh giới khúc — gối đầu 1 trang (1-page read-only boundary overlap, no duplicate translation):**
      - *Khúc 1:* tạo mới `<WORKDIR>/work/glossary.md` theo Mục 3 của [si_translation.md](./si_translation.md).
-     - *Từ Khúc 2 trở đi (nhìn lùi):* đọc `<WORKDIR>/work/glossary.md` (ghi nối thêm thuật ngữ mới phát sinh, không sửa đè mục cũ) và đọc **~20 dòng cuối của `chunk_{XX-1}.md`** để giữ liền mạch văn phong, đại từ và mục đang viết dở; nếu cuối khúc trước có `<!-- cont -->` hoặc bảng vắt trang, mở xem lại ảnh `work/pages/page_<start_page - 1>.png` (đã có sẵn trên đĩa) và ghép theo mảnh câu nối Agent chính chuyển sang.
-     - *Mọi khúc trừ khúc cuối (nhìn tới):* nếu cuối trang `end_page` kết thúc giữa chừng một câu hoặc bảng vắt sang trang `end_page + 1`, mở xem thêm đúng **1 trang `work/pages/page_<end_page + 1>.png`** (render thêm trang đó nếu chưa có — khúc sau sẽ dùng lại) để dịch trọn câu gốc, đặt mảnh đầu + `<!-- cont -->` vào cuối `end_page` (**tuyệt đối không** ghi `<!-- p:end_page+1 -->` vào `chunk_XX.md`), và gửi kèm 1 dòng mảnh câu nối tiếp sang trang `end_page + 1` trong báo cáo ngắn trả về Agent chính để truyền sang khúc kế tiếp.
+     - *Từ Khúc 2 trở đi — nhìn lùi (lookback):* đọc `<WORKDIR>/work/glossary.md` (ghi nối thêm thuật ngữ mới phát sinh, không sửa đè mục cũ) và đọc **~20 dòng cuối của `chunk_{XX-1}.md`** để giữ liền mạch văn phong, đại từ và mục đang viết dở; nếu cuối khúc trước có `<!-- cont -->` hoặc bảng vắt trang, mở xem lại ảnh `work/pages/page_<start_page - 1>.png` (đã có sẵn trên đĩa) và ghép theo mảnh câu nối (carry-over fragment) Agent chính chuyển sang.
+     - *Mọi khúc trừ khúc cuối — nhìn tới (forward lookahead):* nếu cuối trang `end_page` kết thúc giữa chừng một câu hoặc bảng vắt sang trang `end_page + 1`, mở xem thêm đúng **1 trang `work/pages/page_<end_page + 1>.png`** (render thêm trang đó nếu chưa có — khúc sau sẽ dùng lại) để dịch trọn câu gốc, đặt mảnh đầu + `<!-- cont -->` vào cuối `end_page` (**tuyệt đối không** ghi `<!-- p:end_page+1 -->` vào `chunk_XX.md`), và gửi kèm 1 dòng mảnh câu nối tiếp (carry-over fragment) sang trang `end_page + 1` trong báo cáo ngắn trả về Agent chính để truyền sang khúc kế tiếp.
   4. Ghi trọn bản dịch khúc ra `<WORKDIR>/work/chunks/chunk_XX.md` (đủ cặp `<!-- p:N --> ... <!-- /p:N -->` cho mọi trang của khúc theo đúng Bước 2 của [`SKILL.md`](./SKILL.md) và [si_translation.md](./si_translation.md)).
 - Sau khi khúc cuối hoàn tất, Agent chính chạy lệnh kiểm tra toàn vẹn Pha Dịch:
 
@@ -57,22 +57,22 @@ Nếu người dùng bật công tắc dịch ảnh và `check-chunks` báo có 
 
 ---
 
-## 4. Pha Dựng Layout (chốt khung 1 lần → chạy song song cuốn chiếu)
+## 4. Pha Dựng Layout (chốt khung 1 lần → chạy song song cuốn chiếu / rolling concurrency pool)
 
 ### 4a. Chốt Global CSS (`work/theme_head.html`)
-- Nạp [si_layout.md](./si_layout.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_layout.md`), rồi mở xem toàn bộ các ảnh trang tiêu biểu do `check-chunks` liệt kê ở dòng `Sample pages for Global CSS` (tối thiểu `10` trang rải đều từ đầu, giữa đến cuối toàn bộ tài liệu gồm trang đầu, thân bài, bảng, hình/sơ đồ, callout, công thức/chú thích và phần cuối; mở song song `1–2` lượt, `5` ảnh/lượt; tự `render` các trang chưa có trong `work/pages/` bằng một lệnh `--pages 'p1,p2,...'`).
+- Nạp [si_layout.md](./si_layout.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_layout.md`), rồi mở xem toàn bộ các ảnh trang mẫu tiêu biểu (representative sample pages) do `check-chunks` liệt kê ở dòng `Sample pages for Global CSS` (tối thiểu `10` trang rải đều từ đầu, giữa đến cuối toàn bộ tài liệu gồm trang đầu, thân bài, bảng, hình/sơ đồ, callout, công thức/chú thích và phần cuối; mở song song `1–2` lượt, `5` ảnh/lượt; tự `render` các trang chưa có trong `work/pages/` bằng một lệnh `--pages 'p1,p2,...'`).
 - Ghi **1 tệp duy nhất** `work/theme_head.html` chứa trọn `<!DOCTYPE html>` đến hết `</head>`:
-  - Global CSS chuẩn Mục 2 của [si_layout.md](./si_layout.md) (font `'Inter'`, `html { font-size: 18px; }`, `--page-width` và `--page-pad-x` chọn theo bố cục thân bài chính, bảng biến màu `--doc-*`, các class lặp lại cho toàn tài liệu). Với các class đặc thù định nghĩa thêm (hộp ví dụ, nhãn chương, kiểu bảng…), ghi kèm 1 dòng comment CSS ngắn (`/* ... */`) ngay trên class để mọi Subagent Layout ở Bước 4b dùng đồng bộ.
+  - Global CSS chuẩn Mục 2 của [si_layout.md](./si_layout.md) (font `'Inter'`, `html { font-size: 18px; }`, `--page-width` và `--page-pad-x` chọn theo bố cục thân bài chính, bảng biến màu `--doc-*`, và hệ thống class dùng chung — shared design tokens & classes — cho toàn tài liệu). Với các class đặc thù định nghĩa thêm (hộp ví dụ, nhãn chương, kiểu bảng…), ghi kèm 1 dòng comment CSS ngắn (`/* ... */`) ngay trên class để mọi Subagent Layout ở Bước 4b dùng đồng bộ.
   - Nhúng đúng 1 thẻ `<script id="MathJax-script" ...>` bản `3.2.2` nếu `check-chunks` báo `Has LaTeX: yes`.
   - **Không** viết nội dung trong `<body>`.
 
-### 4b. Dựng từng khúc song song cuốn chiếu (tối đa 3–4 subagent cùng lúc)
-- Khởi chạy đồng thời tối đa **3–4 subagent mới** cho 3–4 khúc đầu; **bất kỳ subagent nào hoàn tất trước thì tạo ngay 1 subagent mới** cho khúc kế tiếp cho đến hết.
-- Mỗi **Subagent Layout** thực hiện trong ngữ cảnh sạch:
+### 4b. Dựng từng khúc song song cuốn chiếu (rolling concurrency pool, max 3–4 active subagents)
+- Khởi chạy đồng thời tối đa **3–4 subagent mới** cho 3–4 khúc đầu; **bất kỳ subagent nào hoàn tất trước thì tạo ngay 1 subagent mới** cho khúc kế tiếp cho đến hết (không chờ xong cả đợt 4 mới mở khúc tiếp).
+- Mỗi **Subagent Layout** thực hiện trong ngữ cảnh sạch (fresh context window):
   1. Đọc trực tiếp `<WORKDIR>/skills/user/skill-luka-loop/si_layout.md`, `<WORKDIR>/work/theme_head.html`, `<WORKDIR>/work/chunks/chunk_XX.md`, `<WORKDIR>/work/chunks/chunk_XX_manifest.json` (và `<WORKDIR>/work/translated_figs.json` nếu có).
   2. Mở xem lại ảnh `work/pages/page_<p>.png` đúng khoảng trang của khúc (tự chạy `render --pages '<p1>-<p2>'` nếu chưa có) rồi đối chiếu từng trang theo từng cụm `3–4` trang trước khi viết HTML.
   3. Ghi `<WORKDIR>/work/chunks/chunk_XX_sections.html`:
-     - **Chỉ chứa** các khối `<section id="pdf-page-N" class="pdf-page" data-page="N">...</section>` đúng thứ tự trang của khúc (và `<style>` chỉ gồm bộ chọn `#pdf-page-N ...` nếu trang cần CSS cục bộ — **không** viết `<!DOCTYPE>`, `<html>`, `<head>`, `<body>`).
+     - **Chỉ chứa mảnh HTML (HTML fragment only):** chỉ gồm các khối `<section id="pdf-page-N" class="pdf-page" data-page="N">...</section>` đúng thứ tự trang của khúc, cùng CSS cục bộ cô lập theo trang (page-scoped `<style>` using `#pdf-page-N ...` selectors only) nếu cần — **không** viết `<!DOCTYPE>`, `<html>`, `<head>`, `<body>`.
      - *Câu vắt qua ranh giới giữa hai khúc:* giữ nguyên mạch vắt trang (`</p>` cuối trang trước, `<p style="text-indent: 0;">` đầu trang sau, xóa `<!-- cont -->`; không kéo chữ sang khúc khác để các khúc chạy song song độc lập).
 
 ---
@@ -85,5 +85,5 @@ Sau khi toàn bộ các `chunk_XX_sections.html` hoàn tất, Agent chính chạ
 python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunks/plan.json' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
 ```
 
-- Công cụ tự lắp ghép các khúc ra `work/draft.html`, nhấc `<style>` scoped `#pdf-page-N` lên `<head>`, kiểm đủ trang `1..total_pages`, chặn trang bị tụt `> 60%` số từ so với `chunk_XX.md`, chạy trọn bộ 9 mục Auto-QA, nhúng Base64 và tự dọn sạch `work/`.
+- Công cụ tự lắp ghép các khúc ra `work/draft.html`, tự chuyển (hoist) các khối `<style>` scoped `#pdf-page-N` lên `<head>`, kiểm đủ trang `1..total_pages`, chặn trang bị tụt `> 60%` số từ so với `chunk_XX.md` (severe content drop guard), chạy trọn bộ 9 mục Auto-QA, nhúng Base64 và tự dọn sạch `work/`.
 - Nếu fail lắp ghép hoặc Auto-QA, lỗi chỉ đích danh tệp khúc và số trang (`chunk_XX_sections.html`, `pdf-page-N`): sửa cục bộ đúng khúc đó rồi chạy lại lệnh trên. Xong thì trả lời người dùng đúng theo **Quy tắc phản hồi sau khi hoàn tất** ở Bước 4 của [`SKILL.md`](./SKILL.md).
