@@ -142,19 +142,24 @@ class TestDocumentedCommands(unittest.TestCase):
 
     def test_every_script_is_documented(self) -> None:
         documented = {script for _, script, _ in self.commands}
-        for name in ("extract_pdf_assets.py", "pack_html.py", "split_pdf_book.py"):
+        public_scripts = sorted(p.name for p in SCRIPTS_DIR.glob("*.py") if not p.name.startswith("_"))
+        self.assertIn("translate_figure.py", public_scripts)
+        for name in public_scripts:
             with self.subTest(script=name):
                 self.assertIn(f"scripts/{name}", documented)
 
     def test_documented_scripts_subcommands_and_flags_exist(self) -> None:
-        self.assertGreaterEqual(len(self.commands), 8)
+        self.assertGreaterEqual(len(self.commands), 10)
         for doc, script, tokens in self.commands:
             with self.subTest(doc=doc, script=script, argv=" ".join(tokens)):
                 self.assertTrue((REPO_ROOT / script).is_file(), f"{doc} runs missing {script}")
                 sub = tokens[0] if tokens and not tokens[0].startswith("-") else None
                 help_text = self._help(script, sub)
-                for flag in (t.split("=", 1)[0] for t in tokens if t.startswith("--")):
-                    self.assertRegex(help_text, rf"(?m)(^|\s){re.escape(flag)}\b", f"{doc}: {script} {sub or ''} has no {flag}")
+                for raw_tok in tokens:
+                    tok = raw_tok.lstrip("[").rstrip("]")
+                    if tok.startswith("--"):
+                        flag = tok.split("=", 1)[0]
+                        self.assertRegex(help_text, rf"(?m)(^|\s){re.escape(flag)}\b", f"{doc}: {script} {sub or ''} has no {flag}")
 
     def test_documented_defaults_match_cli(self) -> None:
         # Defaults the instructions promise to the agent (SKILL.md "Contract" sections) must be what the

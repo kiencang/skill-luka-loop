@@ -764,6 +764,217 @@ class EndToEndTests(_Workspace):
         self.assertIn("text overflowed draw_box", proc.stdout)
         self.assertNotIn("WARN item #3 ('Nhãn tiếng Việt rất dài khôn...'): erased 0 pixels", proc.stdout)
 
+    def test_apply_erase_modes_solid_bg_color_inpaint_and_none(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (600, 320), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font = ImageFont.truetype(ft._resolve_font_path("bold"), 22)
+
+        # Row 1 (y=15..65): solid bg_color fill test — white bg with black text, erase with explicit yellow-orange RGB [240, 200, 50].
+        draw.text((30, 25), "SolidBox", font=font, fill=(10, 10, 10))
+        # Row 2 (y=80..130): inpaint_dark on light horizontal gradient.
+        for x in range(20, 260):
+            draw.line([(x, 80), (x, 130)], fill=(210 + (x - 20) // 8, 225, 240))
+        draw.text((35, 92), "DarkInk", font=font, fill=(15, 15, 15))
+        # Row 2 right (x=310..560): inpaint_light on dark gradient.
+        for x in range(310, 560):
+            draw.line([(x, 80), (x, 130)], fill=(30 + (x - 310) // 10, 50, 95))
+        draw.text((330, 92), "LightInk", font=font, fill=(250, 250, 250))
+        # Row 3 (y=155..205): inpaint_both on mid-gray bg with both black and white text.
+        draw.rectangle([20, 155, 290, 205], fill=(128, 128, 128))
+        draw.text((30, 168), "Blk", font=font, fill=(10, 10, 10))
+        draw.text((130, 168), "Wht", font=font, fill=(250, 250, 250))
+        # Row 4 (y=230..280): erase_mode='none' must leave existing black bar untouched.
+        draw.rectangle([30, 245, 200, 265], fill=(10, 10, 10))
+        img.save(self.ws / "work" / "assets" / "modes.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [22, 18, 175, 62], "erase_mode": "solid", "bg_color": [240, 200, 50], "text": ""},
+                {"erase_box": [28, 86, 170, 124], "erase_mode": "inpaint_dark", "text": ""},
+                {"erase_box": [322, 86, 470, 124], "erase_mode": "inpaint_light", "text": ""},
+                {"erase_box": [24, 160, 240, 200], "erase_mode": "inpaint_both", "text": ""},
+                {"erase_box": [25, 238, 210, 272], "erase_mode": "none", "text": ""},
+            ]
+        }
+        (self.ws / "work" / "modes_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/modes.png", "--spec", "work/modes_spec.json", "--out", "work/assets/modes_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "modes_out.png") as out:
+            px = out.convert("RGB")
+            # 1) solid + bg_color=[240, 200, 50]: replaced stroke pixels must be warm yellow (R > 220, B < 80), not BGR blue.
+            warm = [px.getpixel((x, y)) for x in range(25, 170) for y in range(22, 58) if px.getpixel((x, y))[0] > 220 and px.getpixel((x, y))[2] < 80]
+            self.assertGreater(len(warm), 100, "solid bg_color did not paint RGB yellow-orange")
+            # 2) inpaint_dark: no dark ink left in row 2 left.
+            dark_left = [(x, y) for x in range(30, 165) for y in range(88, 122) if sum(px.getpixel((x, y))) < 300]
+            self.assertEqual(dark_left, [], "inpaint_dark left dark strokes behind")
+            # 3) inpaint_light: no bright white ink left in row 2 right.
+            light_left = [(x, y) for x in range(325, 465) for y in range(88, 122) if sum(px.getpixel((x, y))) > 500]
+            self.assertEqual(light_left, [], "inpaint_light left white strokes behind")
+            # 4) inpaint_both: neither black nor white strokes left on mid-gray row 3.
+            extreme_both = [
+                (x, y)
+                for x in range(28, 235)
+                for y in range(164, 196)
+                if sum(px.getpixel((x, y))) < 200 or sum(px.getpixel((x, y))) > 560
+            ]
+            self.assertEqual(extreme_both, [], "inpaint_both left black or white strokes behind")
+            # 5) erase_mode='none': black bar remains intact.
+            self.assertEqual(px.getpixel((115, 255)), (10, 10, 10))
+
+    def test_apply_draw_box_separate_from_erase_box_and_custom_text_color(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (480, 120), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        draw.text((24, 38), "Old", font=ImageFont.truetype(ft._resolve_font_path("bold"), 24), fill=(0, 0, 0))
+        img.save(self.ws / "work" / "assets" / "split_box.png")
+
+        spec = {
+            "items": [
+                {
+                    "erase_box": [18, 30, 95, 75],
+                    "draw_box": [150, 30, 450, 75],
+                    "text": "Nhãn tiếng Việt màu đỏ",
+                    "weight": "bold",
+                    "color": [200, 25, 25],
+                    "align": "left",
+                    "max_size": 22,
+                }
+            ]
+        }
+        (self.ws / "work" / "split_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/split_box.png", "--spec", "work/split_spec.json", "--out", "work/assets/split_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "split_out.png") as out:
+            px = out.convert("RGB")
+            old_leftover = [(x, y) for x in range(18, 95) for y in range(30, 75) if sum(px.getpixel((x, y))) < 600]
+            self.assertEqual(old_leftover, [], "erase_box was not fully cleared")
+            red_px = [
+                (x, y)
+                for x in range(150, 450)
+                for y in range(30, 75)
+                if px.getpixel((x, y))[0] > 150 and px.getpixel((x, y))[1] < 90 and px.getpixel((x, y))[2] < 90
+            ]
+            self.assertGreater(len(red_px), 150, "custom RGB red text was not drawn inside separate draw_box")
+
+    def test_apply_multiline_wrapping_and_alignments(self) -> None:
+        from PIL import Image
+
+        img = Image.new("RGB", (480, 260), (255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "wrap.png")
+
+        spec = {
+            "items": [
+                # Left + top alignment
+                {"erase_box": [20, 15, 220, 85], "erase_mode": "none", "text": "Trái trên", "align": "left", "valign": "top", "max_size": 18, "color": [0, 0, 0]},
+                # Right + bottom alignment
+                {"erase_box": [250, 15, 460, 85], "erase_mode": "none", "text": "Phải dưới", "align": "right", "valign": "bottom", "max_size": 18, "color": [0, 0, 0]},
+                # Automatic wrapping + explicit newline across multiple lines
+                {
+                    "erase_box": [30, 110, 260, 235],
+                    "erase_mode": "none",
+                    "text": "Dòng một khá dài để tự ngắt\nDòng hai có dấu tiếng Việt",
+                    "align": "center",
+                    "valign": "middle",
+                    "max_size": 18,
+                    "color": [0, 0, 0],
+                },
+            ]
+        }
+        (self.ws / "work" / "wrap_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/wrap.png", "--spec", "work/wrap_spec.json", "--out", "work/assets/wrap_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("WARN", proc.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "wrap_out.png") as out:
+            px = out.convert("RGB")
+            lt = [(x, y) for x in range(18, 222) for y in range(13, 87) if sum(px.getpixel((x, y))) < 600]
+            rb = [(x, y) for x in range(248, 462) for y in range(13, 87) if sum(px.getpixel((x, y))) < 600]
+            ml = [(x, y) for x in range(28, 262) for y in range(108, 237) if sum(px.getpixel((x, y))) < 600]
+            self.assertLessEqual(min(x for x, _ in lt), 24, "left-aligned text did not start near x0")
+            self.assertLessEqual(min(y for _, y in lt), 19, "top-aligned text did not start near y0")
+            self.assertGreaterEqual(max(x for x, _ in rb), 452, "right-aligned text did not end near x1")
+            self.assertGreaterEqual(max(y for _, y in rb), 79, "bottom-aligned text did not end near y1")
+            ml_h = max(y for _, y in ml) - min(y for _, y in ml)
+            self.assertGreater(ml_h, 40, f"multi-line wrapped text height too small ({ml_h}px)")
+
+    def test_apply_rotated_right_axis_and_edge_clipping(self) -> None:
+        from PIL import Image
+
+        img = Image.new("RGB", (320, 260), (255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "rot_edge.png")
+
+        spec = {
+            "items": [
+                # Right Y-axis reading top-to-bottom (-90 deg)
+                {"erase_box": [275, 40, 312, 220], "erase_mode": "none", "text": "Nhiệt độ (°C)", "weight": "bold", "angle": -90, "max_size": 16, "color": [0, 0, 0]},
+                # Slanted label placed right against top-left image boundary (tests safe edge clipping)
+                {"erase_box": [0, 0, 95, 65], "erase_mode": "none", "text": "Mép góc", "weight": "bold", "angle": 30, "max_size": 16, "color": [0, 0, 0]},
+            ]
+        }
+        (self.ws / "work" / "rot_edge_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/rot_edge.png", "--spec", "work/rot_edge_spec.json", "--out", "work/assets/rot_edge_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "rot_edge_out.png") as out:
+            px = out.convert("RGB")
+            right_ink = [(x, y) for x in range(268, 320) for y in range(30, 230) if sum(px.getpixel((x, y))) < 500]
+            self.assertTrue(right_ink, "right Y-axis (-90) label produced no ink")
+            x_span = max(x for x, _ in right_ink) - min(x for x, _ in right_ink)
+            y_span = max(y for _, y in right_ink) - min(y for _, y in right_ink)
+            self.assertGreater(y_span, 2.5 * max(1, x_span))
+            corner_ink = [(x, y) for x in range(0, 105) for y in range(0, 75) if sum(px.getpixel((x, y))) < 500]
+            self.assertTrue(corner_ink, "edge-clipped slanted label produced no ink")
+
+    def test_erase_curved_arc_removes_arc_text_without_damaging_borders(self) -> None:
+        import cv2
+        import numpy as np
+
+        img_bgr = np.full((320, 320, 3), 255, dtype=np.uint8)
+        cx, cy = 160, 160
+        ring_bgr = (210, 90, 25)  # blue ring in BGR
+        cv2.circle(img_bgr, (cx, cy), 140, ring_bgr, thickness=-1)
+        cv2.circle(img_bgr, (cx, cy), 70, (255, 255, 255), thickness=-1)
+        # Draw dark circular inner & outer borders right at r=70 and r=140.
+        cv2.circle(img_bgr, (cx, cy), 140, (10, 10, 10), thickness=2)
+        cv2.circle(img_bgr, (cx, cy), 70, (10, 10, 10), thickness=2)
+        # Put white text strokes cleanly inside the active arc band (r in [78, 132]) on both right (0 deg) and left (180 deg).
+        cv2.putText(img_bgr, "AB", (250, 166), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+        cv2.putText(img_bgr, "CD", (42, 166), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+
+        ft._erase_curved_arc(
+            img_bgr,
+            {"r_in": 70, "r_out": 140, "start_angle_deg": -35, "end_angle_deg": 35},
+            cx,
+            cy,
+        )
+        # Wrap-around arc across +/-180 deg (start_angle_deg > end_angle_deg).
+        ft._erase_curved_arc(
+            img_bgr,
+            {"r_in": 70, "r_out": 140, "start_angle_deg": 145, "end_angle_deg": -145},
+            cx,
+            cy,
+        )
+        right_patch = img_bgr[148:172, 245:285]
+        left_patch = img_bgr[148:172, 38:78]
+        self.assertEqual(int(np.sum(np.all(right_patch > 200, axis=2))), 0, "right arc text was not erased")
+        self.assertEqual(int(np.sum(np.all(left_patch > 200, axis=2))), 0, "wrap-around left arc text was not erased")
+        # Inner & outer dark borders on both sides must remain dark and untouched.
+        for dx in (-140, -70, 70, 140):
+            self.assertLess(int(np.sum(img_bgr[cy, cx + dx])), 100, f"arc border at dx={dx} was damaged")
+
 
 if __name__ == "__main__":
     unittest.main()
