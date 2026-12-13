@@ -16,8 +16,21 @@ Kho này **không chứa mã nguồn** của bất kỳ thư viện hay phần m
 | pypdf | Bộ dự phòng khi không có PyMuPDF | BSD-3-Clause | https://github.com/py-pdf/pypdf |
 | pdfplumber | Bộ dự phòng khi không có PyMuPDF | MIT | https://github.com/jsvine/pdfplumber |
 | pdfminer.six | Thư viện nền của pdfplumber, được gọi trực tiếp ở bộ dự phòng | MIT | https://github.com/pdfminer/pdfminer.six |
-| Pillow | Xử lý ảnh | MIT-CMU (HPND) | https://github.com/python-pillow/Pillow |
+| Pillow | Xử lý ảnh (tối ưu ảnh, bộ dự phòng và vẽ chữ tiếng Việt lên ảnh ở Bước 2.5) | MIT-CMU (HPND) | https://github.com/python-pillow/Pillow |
 | Poppler (`pdftoppm`, `pdfimages`) | Kết xuất trang PDF ra ảnh ở bộ dự phòng, và giải mã ảnh nén CCITT, JBIG2, JPX (khi có `pdfimages`); được gọi như một **chương trình độc lập** (tiến trình riêng), không liên kết vào mã | GPL-2.0 / GPL-3.0 | https://poppler.freedesktop.org/ |
+
+### Thư viện và công cụ dịch chữ trên ảnh (Bước 2.5, tùy chọn)
+
+| Thành phần | Cách sử dụng | Giấy phép | Trang chủ |
+|---|---|---|---|
+| **Tesseract OCR** (`tesseract`, kèm gói ngôn ngữ `eng.traineddata`) | Nhận dạng vị trí nhãn chữ trên ảnh; được gọi như một **chương trình độc lập** (tiến trình riêng) | Apache-2.0 | https://github.com/tesseract-ocr/tesseract |
+| pytesseract | Thư viện Python gọi lệnh `tesseract` | Apache-2.0 | https://github.com/madmaze/pytesseract |
+| **OpenCV** (`opencv-python-headless`) | Xử lý ảnh, nhị phân hóa cục bộ, xóa chữ gốc và phục hồi nền (*inpainting*) | Apache-2.0 *(gói Python wrapper theo MIT)* | https://opencv.org/ |
+| NumPy | Xử lý mảng điểm ảnh đi kèm OpenCV | BSD-3-Clause | https://numpy.org/ |
+| **PyCairo** (`cairo`, tùy chọn) | Vẽ chữ tiếng Việt uốn cong theo cung tròn (`curved_items`); không bắt buộc khi chạy Bước 2.5 | LGPL-2.1 hoặc MPL-1.1 | https://github.com/pygobject/pycairo |
+| Fontconfig (`fc-match`) & phông chữ cài sẵn trên máy chủ | Tìm và đọc phông chữ hệ thống (**Inter**, **Noto Sans**, **Liberation Sans** — SIL OFL 1.1; **DejaVu Sans** — giấy phép Bitstream Vera / Arev / phạm vi công cộng) để vẽ chữ lên ảnh | MIT / theo từng phông | https://www.freedesktop.org/wiki/Software/fontconfig/ |
+
+Các thành phần trên chỉ được dùng khi người dùng bật tùy chọn dịch chữ trực tiếp trên ảnh (Bước 2.5) và sử dụng sẵn môi trường trên máy ảo Gemini Task (không đóng gói trong `skill-luka-loop.zip`).
 
 ### Tài nguyên được trang HTML bản dịch tải từ Internet
 

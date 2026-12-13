@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.24] - 2026-12-13
+- Cập nhật `THIRD_PARTY_NOTICES.md` và `README.md` để bổ sung đầy đủ thông tin giấy phép cho các thư viện và công cụ bên thứ ba dùng trong tùy chọn dịch chữ trên ảnh (Tesseract OCR, `pytesseract`, OpenCV, NumPy, PyCairo tùy chọn, Fontconfig và các phông chữ hệ thống); mã nguồn và chỉ dẫn cho Agent không đổi.
+
 ## [1.0.23] - 2026-12-12
 - Dịch chữ trên ảnh (Bước 2.5): bước đọc nhãn (`translate_figure.py ocr`) làm lại thành 2 giai đoạn. Đầu tiên quét cả ảnh để tìm các dòng chữ, sau đó cắt riêng từng dòng ra đọc lại. Nhờ vậy đọc được nhãn nằm trên dải màu, ô màu, đọc đủ nhãn trước đây bị cắt cụt, và khung chữ ôm sát chữ hơn nên `apply` ít xóa nhầm mũi tên, vạch chia hay nét hình. Các mẩu hình vẽ (lá cây, cánh quạt, hoa văn) bị đọc nhầm thành chữ giảm mạnh. Đo trên 100 sơ đồ khoa học: tìm được 88,6% nhãn (trước 87,1%), dòng rác giảm từ 37,4% xuống 11,6%.
 - `SKILL.md`: Agent chỉ đưa vào bản dịch ảnh những nhãn có chữ cần Việt hóa; số, số trên trục, đơn vị, ký hiệu và công thức toán/lý/hóa được giữ nguyên nét gốc. Mỗi hình được chạy `apply` tối đa 3 lần; nếu sau đó vẫn còn lỗi nặng (sót chữ tiếng Anh cần dịch, mất nét hình hay số liệu) thì giữ ảnh gốc và đặt bản dịch nhãn dưới hình.

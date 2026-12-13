@@ -155,6 +155,7 @@ Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE)
 
 - **PyMuPDF** (bộ xử lý PDF chính): **GNU AGPL-3.0** hoặc giấy phép thương mại của Artifex. Khi chạy cùng PyMuPDF, việc sử dụng tuân theo điều khoản AGPL-3.0.
 - Bộ dự phòng: pypdf (BSD-3-Clause), pdfplumber và pdfminer.six (MIT), Pillow (MIT-CMU), Poppler `pdftoppm` và `pdfimages` (GPL, gọi như chương trình độc lập).
+- Dịch chữ trên ảnh (tùy chọn): Tesseract OCR và `pytesseract` (Apache-2.0), OpenCV (Apache-2.0), NumPy (BSD-3-Clause), Pillow (MIT-CMU), PyCairo (LGPL-2.1 / MPL-1.1, tùy chọn cho chữ uốn cong) cùng phông chữ cài sẵn trên máy chủ (Inter, Noto Sans, DejaVu Sans).
 - Trang HTML bản dịch tải MathJax (Apache-2.0) từ jsDelivr và phông chữ từ Google Fonts.
 
 Chi tiết xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
