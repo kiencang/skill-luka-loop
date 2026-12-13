@@ -67,7 +67,8 @@ python -m ruff check scripts tests dev
 
 - Trên Windows chưa cài Tesseract, khoảng 43 test bị bỏ qua (skipped). Đó là các test cần Tesseract hoặc một bộ tách hình chưa cài, và là chuyện bình thường. Chạy chúng trong môi trường giống Gemini Task, xem [`dev/figure_ocr.md`](dev/figure_ocr.md).
 - CI (`.github/workflows/ci.yml`) chạy trên Python 3.11.2, 3.12 và 3.13, cài `poppler-utils`, `tesseract-ocr` và **chỉ có font DejaVu**. Một test dịch ảnh đạt khi có font Inter vẫn có thể hỏng trên CI. CI còn chạy lại `test_skill_cli`, `test_compat_render`, `test_figure_translator` và báo lỗi nếu test nào trong đó bị bỏ qua.
-- **CI chỉ chạy khi thay đổi chạm tới** `scripts/`, `tests/`, `SKILL.md`, `si_*.md`, `version.txt`, `ruff.toml` hoặc tệp workflow. Sửa README, CHANGELOG, `dev/` hay tệp này thì CI không chạy; đó không phải lỗi.
+- **Khi push lên `main`, CI chỉ chạy nếu thay đổi chạm tới** `scripts/`, `tests/`, `SKILL.md`, `si_*.md`, `version.txt`, `ruff.toml` hoặc tệp workflow. Sửa README, CHANGELOG, `dev/` hay tệp này thì CI không chạy; đó không phải lỗi. CI luôn chạy cho mọi pull request, và có thể chạy tay bằng nút *Run workflow* (`workflow_dispatch`) trên GitHub.
+- CI và workflow phát hành chỉ chạy ruff trên `scripts tests`. Lỗi ruff trong `dev/` không bị bắt tự động, nên phải tự kiểm trên máy.
 - Không đặt `LUKA_FORCE_COMPAT=1` cho cả bộ test, vì mỗi test tự chọn bộ tách hình và CI không chạy theo cách đó. Đặt biến này cho cả bộ thì khoảng 37 test PyMuPDF thất bại hoặc bị bỏ qua; đó không phải lỗi hồi quy.
 - Thay đổi ở phần dịch ảnh phải được kiểm tra trong môi trường giống Gemini Task và đo lại theo [`dev/figure_ocr.md`](dev/figure_ocr.md). Thay đổi ở bộ tách hình phải đo lại theo [`dev/quality.md`](dev/quality.md).
 
@@ -97,8 +98,11 @@ Nếu một lỗi mới thật sự khiến cần xem lại các quyết định
 
 ## Quy tắc
 
+- **Giữ tệp này luôn đúng.** Bộ nhớ riêng của từng Agent (ví dụ memory của Claude Code) chỉ có trên một máy, Agent khác không đọc được. Khi người dùng chốt một quyết định mới, hoặc khi gặp một cái bẫy mới, ghi ngay vào tệp này (mục "Quyết định người dùng đã chốt" hoặc "Những cái bẫy đã gặp") và commit cùng thay đổi liên quan.
 - **Không bao giờ commit, push hay đăng tải `no-upload-dev/` ở bất cứ đâu**, kể cả trích đoạn nội dung. Trong `dev/` chỉ ghi số liệu tổng hợp. Test trong `tests/` phải dùng dữ liệu tự tạo. Hook cục bộ (`.git/hooks/pre-commit`, `pre-push`) chặn việc này trên máy chính, nhưng hook không đi theo khi clone repo.
 - **Sửa `SKILL.md` hay `si_*.md` phải được người dùng duyệt trước**: trình bày nội dung hiện tại và nội dung đề xuất, chờ đồng ý rồi mới sửa. Chỉ sửa đúng phần đã được duyệt.
+- Thêm một kiểm tra Auto-QA vào `pack_html.py` (`scripts/luka/html_qa.py`…) thì danh sách lỗi đánh số trong Bước 4 của `SKILL.md` phải được cập nhật theo, và việc sửa đó cũng cần người dùng duyệt.
+- Thêm thư viện hay thành phần bên thứ ba thì cập nhật `THIRD_PARTY_NOTICES.md`. PyMuPDF phải giữ ghim đúng phiên bản (`PyMuPDF==1.28.2` trong `scripts/requirements.txt`); có test kiểm tra điều này.
 - Thay đổi lớn về thiết kế thì bàn trước. Chỉ commit, push hay phát hành khi người dùng yêu cầu.
 - Mọi tệp văn bản dùng xuống dòng LF (theo `.gitattributes`).
 - Tập **holdout** của DocLayNet chỉ dùng để đo, không bao giờ mở xem từng trang (xem [`dev/quality.md`](dev/quality.md)).
@@ -110,6 +114,16 @@ Nếu một lỗi mới thật sự khiến cần xem lại các quyết định
 - Báo kết quả rõ ràng bằng số liệu tổng hợp: test đạt hay hỏng và vì sao, phần nào đã kiểm tra, phần nào chưa.
 - Đừng chạy lại cả bộ test chỉ để tìm lại điều đã ghi trong tệp này (ví dụ chuyện bỏ qua test hay `LUKA_FORCE_COMPAT`).
 - Mục mới trong `CHANGELOG.md` viết cho người dùng skill đọc: nói thay đổi mang lại gì, theo giọng các mục cũ, không kể chi tiết mã.
+
+## Cho người dùng test trên Gemini Task
+
+Agent không tự chạy được Gemini Task. Muốn người dùng thử một thay đổi trước khi phát hành, hãy dựng gói zip từ commit hiện tại, giống hệt cách workflow phát hành làm:
+
+```bash
+git archive --format=zip --prefix=skill-luka-loop/ -o ../skill-luka-loop-test-$(git rev-parse --short HEAD).zip HEAD
+```
+
+Sau đó kiểm tra trong zip không có `tests/`, `dev/`, `demo/`, `images/`, `.github/`, `AGENTS.md` hay `no-upload-dev/`, rồi gửi tệp cho người dùng tải lên Gemini Task. Thay đổi phải được commit trước, vì `git archive` chỉ lấy những gì đã có trong commit. Xóa gói test cũ khi đã có gói mới, để người dùng khỏi nhầm.
 
 ## Phát hành
 
@@ -134,3 +148,8 @@ Những gì không vào gói được liệt kê trong `.gitattributes` (`export
 - [`dev/quality.md`](dev/quality.md) và [`dev/eval_doclaynet.py`](dev/eval_doclaynet.py): chất lượng tách hình trên DocLayNet.
 - [`dev/figure_ocr.md`](dev/figure_ocr.md) và [`dev/figure_ocr_bench.py`](dev/figure_ocr_bench.py): chất lượng đọc nhãn trên ảnh (dịch ảnh, Bước 2.5) trên 100 sơ đồ, kèm cách dựng môi trường Debian 12 / Tesseract 5.3.0.
 - Kết quả của từng phiên bản nằm trong [`dev/results/`](dev/results/).
+
+Dữ liệu đo không nằm trong repo; clone sang máy khác sẽ không có, cần hỏi người dùng:
+
+- Tách hình: bộ DocLayNet v1.2 (trên máy chính ở `D:/PdfSamples`, gồm `DocLayNet-train`, `-val`, `-test`), cần thêm thư viện `pyarrow`. Kết quả trung gian được lưu trong `.eval-cache/` (`.gitignore` đã chặn).
+- Dịch ảnh: `no-upload-dev/images_translation_test/`, gồm 100 sơ đồ, SVG gốc và đáp án.
