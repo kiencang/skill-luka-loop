@@ -2,6 +2,12 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.27] - 2026-12-14
+- Cải thiện độ ổn định của chế độ dịch tài liệu dài bằng subagent (`si_long_doc.md`):
+  - Khúc dài trên 6 trang nay được **ghi nối dần** theo từng lô (5–6 trang khi dịch, 3–4 trang ngay sau khi xem lại trang gốc ở pha dựng bố cục) thay vì ghi một lần cả 15 trang, giúp tránh chạm giới hạn độ dài đầu ra mỗi lượt và tránh phải viết lại khúc.
+  - Subagent dịch có sẵn đầy đủ hướng dẫn cắt lại ảnh Nhóm B bị thiếu hoặc cắt hỏng (`crop` kèm cấu trúc tệp đặc tả và nguyên tắc không cắt tay sơ đồ đơn giản Nhóm A) cùng lời nhắc dịch đủ 100% không rút gọn ngay trong `si_long_doc.md`, không phải mở đọc lại `SKILL.md`.
+- Cập nhật `README.md` rõ ràng hơn về cách sử dụng và chế độ tài liệu dài.
+
 ## [1.0.26] - 2026-12-13
 - Chế độ dịch tài liệu dài (`> 20` trang) bằng subagent (`si_long_doc.md`): với tài liệu trên 20 trang, Agent chính tự chia thành các khúc cân bằng tối đa 15 trang và giao cho các subagent mới xử lý trong ngữ cảnh sạch thay vì dồn toàn bộ vào một phiên dài — nhờ vậy các trang sau (nhất là từ trang 40 trở đi) vẫn tuân thủ đầy đủ cả chỉ dẫn dịch lẫn chỉ dẫn bố cục ngang với tài liệu ngắn chỉ bằng một câu lệnh duy nhất. Tài liệu từ 20 trang trở xuống giữ nguyên luồng trực tiếp và không phải nạp thêm chỉ dẫn tài liệu dài.
 - Giữ liền mạch toàn cuốn khi chia khúc: pha dịch chạy tuần tự để nối thông bảng thuật ngữ (`work/glossary.md`) và gối đầu 1 trang ranh giới cho câu hoặc bảng vắt giữa hai khúc (không dịch trùng); pha dựng bố cục tự chọn tối thiểu 10 trang tiêu biểu rải đều trên toàn tài liệu để chốt một bộ giao diện chung trước khi dựng các khúc song song cuốn chiếu, sau đó tự lắp ghép, kiểm tra đủ 100% số trang và chặn trang bị mất phần lớn nội dung trước khi đóng gói HTML.
