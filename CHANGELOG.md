@@ -2,6 +2,15 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.29] - 2026-12-14
+- Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py`) được nâng cấp toàn diện ở bước xóa chữ gốc và vẽ chữ tiếng Việt:
+  - Hỗ trợ xoay riêng từng nhãn (`angle` từ `-360°` đến `360°`, không cần PyCairo): vẽ sắc nét nhãn trục tung đọc từ dưới lên (`90°`), trục tung phải (`-90°`), và nhãn nghiêng theo phối cảnh sơ đồ (`45°`, `-30°`…).
+  - Căn lề dọc theo phần mực chữ thật thay cho khung biên có khoảng trống của phông chữ, giúp chữ tiếng Việt có dấu mũ, dấu nặng hay dấu hỏi cân giữa đẹp mắt và không bị cắt dấu khi nằm trong ô hẹp.
+  - Sửa lỗi xóa sót chữ gốc khi nét chữ chạm vào viền hộp, trục đồ thị, lưới logarit hoặc đường viền mảnh màu nhạt, đồng thời thu gọn độ giãn vùng xóa trên thanh/ô rất hẹp để không làm loang nền ra xung quanh; đường viền, trục và nền quanh ô bo tròn vẫn được giữ nguyên vẹn.
+  - Bước `ocr` xuất màu nền theo đúng hệ RGB (`bg_rgb`) để Agent dùng trực tiếp cho `bg_color`, và bước `apply` in cảnh báo định lượng ngay khi một nhãn xóa trượt `0` pixel hoặc bị tràn khung vẽ, giúp Agent tự sửa chính xác hơn trong tối đa 3 vòng.
+  - `SKILL.md`: ghi rõ thêm các giá trị hợp lệ của `weight` (`"regular"|"bold"`) và mặc định `pad` (`3` px; dùng `0` cho thanh/ô hẹp sát viền). Kết quả nhận dạng nhãn OCR và tách hình giữ nguyên.
+- README: đưa liên kết tải `skill-luka-loop.zip` lên đầu trang để dễ tìm hơn.
+
 ## [1.0.28] - 2026-12-14
 - Chế độ dịch tài liệu dài (`> 20` trang, `si_long_doc.md`): Agent chính nay hiển thị một dòng cập nhật tiến độ ngắn gọn bằng tiếng Việt theo thời gian thực ở mỗi mốc chuyển pha và chuyển khúc (sau khi chia khúc, sau từng khúc dịch, sau khi chốt giao diện chung, khi dựng bố cục song song và khi bắt đầu đóng gói) mà không dừng giữa chừng — giúp bạn luôn theo dõi được quá trình dịch thay vì chỉ thấy thông báo chung `All subagents completed`.
 
