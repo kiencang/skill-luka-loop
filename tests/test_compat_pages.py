@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "scripts" / "luka"
@@ -142,6 +143,85 @@ class TestPages(unittest.TestCase):
         x0, y0, x1, y1 = shadings[0]["bbox"]
         for got, want in zip((x0, y0, x1, y1), (100, 292, 300, 392)):
             self.assertAlmostEqual(got, want, delta=1)
+
+    def test_owner_password_only_pdf_is_accepted_like_pymupdf(self) -> None:
+        import _pymupdf_compat as compat
+        import pymupdf
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        for label, algo in (("aes256", pymupdf.PDF_ENCRYPT_AES_256), ("rc4", pymupdf.PDF_ENCRYPT_RC4_128)):
+            with self.subTest(encryption=label):
+                pdf = Path(tmp.name) / f"owner_{label}.pdf"
+                src = pymupdf.open()
+                try:
+                    src.new_page(width=612, height=792).insert_text((72, 72), f"Owner paper {label}")
+                    src.save(
+                        str(pdf),
+                        encryption=algo,
+                        user_pw="",
+                        owner_pw="publisher-secret",
+                        permissions=0,
+                    )
+                finally:
+                    src.close()
+
+                with pymupdf.open(str(pdf)) as ref:
+                    self.assertFalse(ref.needs_pass)
+
+                cdoc = compat.open(str(pdf))
+                self.addCleanup(cdoc.close)
+                self.assertFalse(cdoc.needs_pass)
+                self.assertEqual(len(cdoc), 1)
+                self.assertIn(f"Owner paper {label}", cdoc[0].get_text())
+
+                out_pdf = Path(tmp.name) / f"split_{label}.pdf"
+                sub = compat.open()
+                try:
+                    sub.insert_pdf(cdoc, from_page=0, to_page=0)
+                    sub.save(out_pdf)
+                finally:
+                    sub.close()
+                with pymupdf.open(str(out_pdf)) as check:
+                    self.assertEqual(len(check), 1)
+                    self.assertIn(f"Owner paper {label}", check[0].get_text())
+
+    def test_user_password_pdf_still_reports_needs_pass(self) -> None:
+        import _pymupdf_compat as compat
+        import pymupdf
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pdf = Path(tmp.name) / "locked.pdf"
+        src = pymupdf.open()
+        try:
+            src.new_page(width=612, height=792).insert_text((72, 72), "Secret")
+            src.save(
+                str(pdf),
+                encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                user_pw="open-secret",
+                owner_pw="owner-secret",
+            )
+        finally:
+            src.close()
+
+        with pymupdf.open(str(pdf)) as ref:
+            self.assertTrue(ref.needs_pass)
+
+        cdoc = compat.open(str(pdf))
+        self.addCleanup(cdoc.close)
+        self.assertTrue(cdoc.needs_pass)
+
+    def test_decrypt_error_falls_back_to_needs_pass(self) -> None:
+        import _pymupdf_compat as compat
+        import pypdf
+
+        fake_reader = mock.MagicMock(is_encrypted=True)
+        fake_reader.decrypt.side_effect = RuntimeError("unsupported cipher")
+        with mock.patch.object(pypdf, "PdfReader", return_value=fake_reader):
+            cdoc = compat.open("dummy.pdf")
+        self.assertTrue(cdoc.needs_pass)
 
 
 if __name__ == "__main__":

@@ -2308,6 +2308,14 @@ class Document:
         # Absolute, so pdftoppm/pdfimages never read a file named like an option ("-mono") as one.
         self._path = Path(path).resolve() if path is not None else None
         self._reader: Any = PdfReader(str(self._path)) if self._path is not None else None
+        self._needs_pass = False
+        if self._reader is not None and self._reader.is_encrypted:
+            # Match PyMuPDF: try the empty user password so owner-password-only PDFs (e.g. copy/print
+            # restricted papers that open without a prompt) are accepted; pypdf leaves is_encrypted True.
+            try:
+                self._needs_pass = not bool(self._reader.decrypt(""))
+            except Exception:
+                self._needs_pass = True
         self._writer: Any = PdfWriter() if self._path is None else None
         self._plumber: Any = None
         self._pages_cache: dict[int, Page] = {}
@@ -2320,7 +2328,7 @@ class Document:
 
     @property
     def needs_pass(self) -> bool:
-        return bool(self._reader is not None and self._reader.is_encrypted)
+        return self._needs_pass
 
     def __len__(self) -> int:
         if self._reader is not None:
