@@ -6,6 +6,7 @@
 </p>
 
 Ưu điểm chính:
+- Sử dụng skill giúp cải thiện chất lượng bao gồm cả bản dịch & cách trình bày;
 - Rất nhỏ gọn, chỉ khoảng 270 KB, dễ dùng với cả người không rành về công nghệ;
 - Tận dụng được ngưỡng miễn phí cao của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
 - Bảo toàn định dạng tốt, bao gồm cả bố cục, hình ảnh & công thức toán học phức tạp;
