@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
-from concurrent.futures import ProcessPoolExecutor
+import tempfile
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
 
 from image_ops import (
@@ -137,6 +139,7 @@ def _discard_partial_extracted(saved: list[Path], out_dir: Path, created_out_dir
 # ------------------------------------------------------------------------------
 
 _MP_DOC = None
+_MP_BATCH_PAGES = 4
 
 
 def _is_compat_backend() -> bool:
@@ -164,6 +167,7 @@ def _resolve_worker_count(total_pages: int, workers: int, use_compat: bool) -> i
 
 def _mp_init_worker(pdf_path_str: str, use_compat: bool, luka_root: str) -> None:
     global _MP_DOC
+    sys.dont_write_bytecode = True
     if luka_root and luka_root not in sys.path:
         sys.path.insert(0, luka_root)
     if use_compat:
@@ -188,6 +192,7 @@ def _mp_close_worker() -> None:
         except Exception:
             pass
         _MP_DOC = None
+_MP_BATCH_PAGES = 4
 
 
 def _mp_edge_lines(page_indices: list[int]) -> list[list[tuple[str, str, str, tuple[float, float, float, float]]]]:
@@ -209,10 +214,13 @@ def _mp_extract_chunk(
     out_dir_str: str,
     dpi: int,
     write_meta: bool,
-) -> list[tuple[int, bool, bool, list[str], list[dict], list[str]]]:
+    max_figures: int = 0,
+) -> tuple[list[tuple[int, bool, bool, list[str], list[dict], list[str]]], int | None]:
     import pymupdf as active_fitz
     out_dir = Path(out_dir_str)
     results: list[tuple[int, bool, bool, list[str], list[dict], list[str]]] = []
+    rendered_in_batch = 0
+    hit_cap_pno: int | None = None
     for idx, head_tuples in zip(page_indices, heads_chunk):
         pno = idx + 1
         page = _MP_DOC[idx]
@@ -258,6 +266,9 @@ def _mp_extract_chunk(
             clip = active_fitz.Rect(bb.x0 - RENDER_PAD, bb.y0 - RENDER_PAD, bb.x1 + RENDER_PAD, bb.y1 + RENDER_PAD) & page_rect
             if clip.is_empty:
                 continue
+            if max_figures > 0 and rendered_in_batch >= max_figures:
+                hit_cap_pno = pno
+                break
             out_name = f"fig_p{pno}_{fidx}.png"
             out_path = out_dir / out_name
             desired_zoom = dpi / 72.0
@@ -270,6 +281,7 @@ def _mp_extract_chunk(
             pix = page.get_pixmap(clip=clip, matrix=active_fitz.Matrix(safe_zoom, safe_zoom))
             pix.save(out_path)
             saved_names.append(out_name)
+            rendered_in_batch += 1
             if meta is not None:
                 page_manifest.append(
                     {
@@ -286,7 +298,9 @@ def _mp_extract_chunk(
                     }
                 )
         results.append((pno, bool(is_scanned), bool(ctx.timed_out), saved_names, page_manifest, warnings))
-    return results
+        if hit_cap_pno is not None:
+            break
+    return results, hit_cap_pno
 
 
 def _extract_images_parallel(
@@ -304,70 +318,132 @@ def _extract_images_parallel(
     # Partition 0..total_pages-1 with strided assignment so dense/sparse chapters balance evenly
     chunks: list[list[int]] = [list(range(k, total_pages, num_workers)) for k in range(num_workers)]
 
+    # Stage rendered PNGs in a private folder inside `safe_out_dir` so any abort (max_figures exceeded or
+    # worker error triggering single-process fallback) leaves zero orphaned PNGs in `safe_out_dir`.
+    staging_dir = Path(tempfile.mkdtemp(prefix=".luka_mp_", dir=safe_out_dir))
     executors: list[ProcessPoolExecutor] = []
+    all_page_results: list[tuple[int, bool, bool, list[str], list[dict], list[str]]] = []
+    exceeded_pno: int | None = None
     try:
-        for _ in range(num_workers):
-            executors.append(
-                ProcessPoolExecutor(
-                    max_workers=1,
-                    initializer=_mp_init_worker,
-                    initargs=(str(pdf_path), use_compat, luka_root),
+        try:
+            for _ in range(num_workers):
+                executors.append(
+                    ProcessPoolExecutor(
+                        max_workers=1,
+                        initializer=_mp_init_worker,
+                        initargs=(str(pdf_path), use_compat, luka_root),
+                    )
                 )
-            )
-        # Pass 1: edge_lines in parallel (warms per-worker Document/Page caches)
-        futs1 = [(ch, ex.submit(_mp_edge_lines, ch)) for ex, ch in zip(executors, chunks)]
-        raw_edges: list[list[tuple[str, str, str, tuple[float, float, float, float]]]] = [[] for _ in range(total_pages)]
-        for ch, fut in futs1:
-            for idx, pg_els in zip(ch, fut.result()):
-                raw_edges[idx] = pg_els
-        edge_lines = [
-            [EdgeLine(side, pat, txt, pymupdf.Rect(*bb)) for side, pat, txt, bb in pg_els]
-            for pg_els in raw_edges
-        ]
-        running_heads = find_running_heads(edge_lines)
-
-        # Pass 2: detect + render in parallel on the EXACT SAME workers (warm cache)
-        futs2 = []
-        for ex, ch in zip(executors, chunks):
-            heads_ch = [
-                [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in running_heads[idx]]
-                for idx in ch
+            # Pass 1: edge_lines in parallel (warms per-worker Document/Page caches)
+            futs1 = [(ch, ex.submit(_mp_edge_lines, ch)) for ex, ch in zip(executors, chunks)]
+            raw_edges: list[list[tuple[str, str, str, tuple[float, float, float, float]]]] = [[] for _ in range(total_pages)]
+            for ch, fut in futs1:
+                for idx, pg_els in zip(ch, fut.result()):
+                    raw_edges[idx] = pg_els
+            edge_lines = [
+                [EdgeLine(side, pat, txt, pymupdf.Rect(*bb)) for side, pat, txt, bb in pg_els]
+                for pg_els in raw_edges
             ]
-            futs2.append(ex.submit(_mp_extract_chunk, ch, heads_ch, str(safe_out_dir), dpi, write_meta))
+            running_heads = find_running_heads(edge_lines)
 
-        all_page_results = []
-        for fut in futs2:
-            all_page_results.extend(fut.result())
+            # Pass 2: submit small batches to each persistent worker so max_figures stops extraction early.
+            pending_batches: list[list[list[int]]] = [
+                [ch[i : i + _MP_BATCH_PAGES] for i in range(0, len(ch), _MP_BATCH_PAGES)]
+                for ch in chunks
+            ]
+            in_flight: dict[Future[tuple[list[tuple[int, bool, bool, list[str], list[dict], list[str]]], int | None]], int] = {}
+            running_total = 0
+
+            def _submit_next(w_idx: int) -> None:
+                if not pending_batches[w_idx]:
+                    return
+                batch = pending_batches[w_idx].pop(0)
+                heads_batch = [
+                    [(float(r.x0), float(r.y0), float(r.x1), float(r.y1)) for r in running_heads[idx]]
+                    for idx in batch
+                ]
+                remaining = max(1, max_figures - running_total) if max_figures > 0 else 0
+                fut = executors[w_idx].submit(
+                    _mp_extract_chunk,
+                    batch,
+                    heads_batch,
+                    str(staging_dir),
+                    dpi,
+                    write_meta,
+                    remaining,
+                )
+                in_flight[fut] = w_idx
+
+            for w_idx in range(num_workers):
+                _submit_next(w_idx)
+
+            while in_flight:
+                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    w_idx = in_flight.pop(fut)
+                    batch_results, hit_cap = fut.result()
+                    all_page_results.extend(batch_results)
+                    running_total += sum(len(item[3]) for item in batch_results)
+                    if hit_cap is not None:
+                        exceeded_pno = hit_cap if exceeded_pno is None else min(exceeded_pno, hit_cap)
+                    if max_figures > 0 and (running_total > max_figures or exceeded_pno is not None):
+                        # Stop queuing further batches once the cap is known to be exceeded.
+                        for q in pending_batches:
+                            q.clear()
+                    else:
+                        _submit_next(w_idx)
+        finally:
+            for ex in executors:
+                try:
+                    ex.submit(_mp_close_worker).result(timeout=5)
+                except Exception:
+                    pass
+                ex.shutdown(wait=True, cancel_futures=True)
+
+        all_page_results.sort(key=lambda item: item[0])
+
+        # Verify max_figures in deterministic page order BEFORE promoting any PNG from staging_dir.
+        if max_figures > 0:
+            cum = 0
+            cap_pno: int | None = None
+            for pno, _is_sc, _mc, saved_names, _pm, _warns in all_page_results:
+                cum += len(saved_names)
+                if cum > max_figures:
+                    cap_pno = pno
+                    break
+            if cap_pno is None and exceeded_pno is not None:
+                cap_pno = exceeded_pno
+            if cap_pno is not None:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+                _discard_partial_extracted([], safe_out_dir, created_out_dir)
+                raise ValueError(
+                    f"PDF exceeded the {max_figures:,}-figure extraction safety limit on page {cap_pno}/{total_pages}: "
+                    f"{pdf_path} (split the PDF into smaller parts/chapters before translating)."
+                )
+
+        saved: list[Path] = []
+        scanned_pages: list[int] = []
+        manual_crop_pages: list[int] = []
+        manifest_items: list[dict] = []
+        try:
+            for pno, is_scanned, needs_manual_crop, saved_names, page_manifest, warnings in all_page_results:
+                for w in warnings:
+                    print(w, file=sys.stderr)
+                if is_scanned:
+                    scanned_pages.append(pno)
+                if needs_manual_crop:
+                    manual_crop_pages.append(pno)
+                for name in saved_names:
+                    dest = safe_out_dir / name
+                    os.replace(staging_dir / name, dest)
+                    saved.append(dest)
+                manifest_items.extend(page_manifest)
+        except Exception:
+            _discard_partial_extracted(saved, safe_out_dir, created_out_dir=False)
+            raise
+        return saved, scanned_pages, manifest_items, manual_crop_pages
     finally:
-        for ex in executors:
-            try:
-                ex.submit(_mp_close_worker).result(timeout=5)
-            except Exception:
-                pass
-            ex.shutdown(wait=True, cancel_futures=True)
-
-    all_page_results.sort(key=lambda item: item[0])
-    saved: list[Path] = []
-    scanned_pages: list[int] = []
-    manual_crop_pages: list[int] = []
-    manifest_items: list[dict] = []
-    for pno, is_scanned, needs_manual_crop, saved_names, page_manifest, warnings in all_page_results:
-        for w in warnings:
-            print(w, file=sys.stderr)
-        if is_scanned:
-            scanned_pages.append(pno)
-        if needs_manual_crop:
-            manual_crop_pages.append(pno)
-        for name in saved_names:
-            saved.append(safe_out_dir / name)
-        if max_figures > 0 and len(saved) > max_figures:
-            _discard_partial_extracted(saved, safe_out_dir, created_out_dir)
-            raise ValueError(
-                f"PDF exceeded the {max_figures:,}-figure extraction safety limit on page {pno}/{total_pages}: "
-                f"{pdf_path} (split the PDF into smaller parts/chapters before translating)."
-            )
-        manifest_items.extend(page_manifest)
-    return saved, scanned_pages, manifest_items, manual_crop_pages
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def extract_images(
@@ -538,7 +614,7 @@ def extract_images(
             "manual_crop_pages": manual_crop_pages,
             "figures": manifest_items,
         }
-        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(f"Wrote manifest -> {meta_path}")
         if stdout_meta:
             emit_compacted_manifest_stdout(

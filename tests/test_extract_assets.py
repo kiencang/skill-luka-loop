@@ -2435,5 +2435,135 @@ class TestMathJaxLinkGuard(unittest.TestCase):
         self.assertEqual(again.read_text(encoding="utf-8").count(mjg.MATHJAX_LINK_GUARD_TAG), 1)
 
 
+class TestParallelExtraction(unittest.TestCase):
+    """Tests of `_extract_images_parallel`: parity, max_figures cap cleanup, and worker-failure fallback."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _make_multi_figure_pdf(self, name: str, pages: int = 6) -> Path:
+        """Create a multi-page PDF with 2 distinct vector charts per page."""
+        pdf = self.tmp_dir / name
+        with pymupdf.open() as doc:
+            for pno in range(1, pages + 1):
+                page = doc.new_page(width=595, height=842)
+                for idx, top in enumerate((70, 420), start=1):
+                    # Boxed multi-bar chart so vector detector keeps it cleanly as a figure.
+                    page.draw_rect(pymupdf.Rect(80, top, 420, top + 200), color=(0, 0, 0), width=1.0)
+                    for b in range(5):
+                        bx = 110 + b * 55
+                        bh = 40 + ((pno + idx + b) % 4) * 30
+                        page.draw_rect(
+                            pymupdf.Rect(bx, top + 190 - bh, bx + 32, top + 190),
+                            color=(0.1, 0.2, 0.5),
+                            fill=(0.2, 0.45, 0.8),
+                        )
+                    page.insert_text((80, top + 220), f"Figure {pno}.{idx}: Synthetic chart", fontsize=10)
+            doc.save(pdf)
+        return pdf
+
+    def test_parallel_matches_single_process_and_leaves_no_staging_dir(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        pdf = self._make_multi_figure_pdf("parallel_parity.pdf", pages=4)
+        out_single = self.tmp_dir / "out_single"
+        out_par = self.tmp_dir / "out_par"
+        with redirect_stdout(StringIO()):
+            s_files = fd.extract_images(pdf, out_single, dpi=96, write_meta=True, workers=1)
+            p_files = fd.extract_images(pdf, out_par, dpi=96, write_meta=True, workers=2)
+
+        self.assertGreaterEqual(len(s_files), 4)
+        self.assertEqual([p.name for p in p_files], [p.name for p in s_files])
+        self.assertEqual(list(out_par.glob(".luka_mp_*")), [])
+        m_single = json.loads((out_single / "manifest.json").read_text(encoding="utf-8"))
+        m_par = json.loads((out_par / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(m_par["figures"], m_single["figures"])
+
+    def test_parallel_max_figures_abort_leaves_zero_orphaned_pngs(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        pdf = self._make_multi_figure_pdf("parallel_cap.pdf", pages=6)
+        # 1. Newly created out_dir must be completely removed on cap abort (zero orphaned PNGs from later pages).
+        out_new = self.tmp_dir / "out_new_cap"
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "exceeded the 3-figure extraction safety limit"):
+            fd.extract_images(pdf, out_new, dpi=96, write_meta=True, max_figures=3, workers=2)
+        self.assertFalse(out_new.exists())
+
+        # 2. Pre-existing out_dir keeps unrelated files intact while leaving zero PNGs or staging dirs behind.
+        out_existing = self.tmp_dir / "out_existing_cap"
+        out_existing.mkdir()
+        sentinel = out_existing / "keep.txt"
+        sentinel.write_text("keep", encoding="utf-8")
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "exceeded the 3-figure extraction safety limit"):
+            fd.extract_images(pdf, out_existing, dpi=96, write_meta=True, max_figures=3, workers=2)
+        self.assertEqual(sorted(p.name for p in out_existing.iterdir()), ["keep.txt"])
+
+    def test_parallel_max_figures_stops_submitting_remaining_batches_early(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest import mock
+        from figure_detector import extract as fd_extract
+
+        pdf = self._make_multi_figure_pdf("parallel_early_stop.pdf", pages=10)
+        out_dir = self.tmp_dir / "out_early_stop"
+        submitted_batches = 0
+        real_pool = fd_extract.ProcessPoolExecutor
+
+        class CountingPool(real_pool):
+            def submit(self, fn, /, *args, **kwargs):
+                nonlocal submitted_batches
+                if fn is fd_extract._mp_extract_chunk:
+                    submitted_batches += 1
+                return super().submit(fn, *args, **kwargs)
+
+        with (
+            mock.patch.object(fd_extract, "_MP_BATCH_PAGES", 1),
+            mock.patch.object(fd_extract, "ProcessPoolExecutor", CountingPool),
+            redirect_stdout(StringIO()),
+            self.assertRaisesRegex(ValueError, "exceeded the 2-figure extraction safety limit"),
+        ):
+            fd.extract_images(pdf, out_dir, dpi=96, write_meta=True, max_figures=2, workers=2)
+
+        self.assertLess(submitted_batches, 10, "parallel extraction must stop before submitting all 10 page batches")
+        self.assertFalse(out_dir.exists())
+
+    def test_parallel_worker_failure_cleans_staging_and_falls_back_cleanly(self) -> None:
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from unittest import mock
+        from figure_detector import extract as fd_extract
+
+        pdf = self._make_multi_figure_pdf("parallel_fallback.pdf", pages=4)
+        out_dir = self.tmp_dir / "out_fallback"
+
+        def boom_after_staging(*args, **kwargs):
+            # Simulate partial PNG already written by another worker inside the private staging directory.
+            staging_dirs = list(out_dir.glob(".luka_mp_*"))
+            self.assertEqual(len(staging_dirs), 1)
+            (staging_dirs[0] / "fig_stale_99.png").write_bytes(b"stale")
+            raise RuntimeError("simulated worker boom")
+
+        err = StringIO()
+        with (
+            mock.patch.object(fd_extract, "wait", side_effect=boom_after_staging),
+            redirect_stdout(StringIO()),
+            redirect_stderr(err),
+        ):
+            saved = fd.extract_images(pdf, out_dir, dpi=96, write_meta=True, workers=2)
+
+        self.assertIn("Parallel extraction fallback to single-process", err.getvalue())
+        self.assertGreaterEqual(len(saved), 4)
+        self.assertEqual(list(out_dir.glob(".luka_mp_*")), [])
+        self.assertFalse((out_dir / "fig_stale_99.png").exists())
+        self.assertEqual(sorted(p.name for p in out_dir.glob("*.png")), sorted(p.name for p in saved))
+
+
+
 if __name__ == "__main__":
     unittest.main()
