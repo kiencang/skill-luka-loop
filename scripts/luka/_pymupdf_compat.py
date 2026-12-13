@@ -435,6 +435,27 @@ def _premultiply_rgba_py(img: Image.Image) -> bytes:
 # limit only stops a malformed or hostile PDF from hanging the fallback engine (the figure detector's per-page
 # time budget is checked between stages and cannot interrupt a child process).
 PDFTOPPM_TIMEOUT_S = 120.0
+# Ceilings for one pdftoppm rasterization, matching image_ops.MAX_RENDER_DIM / MAX_RENDER_PIXELS.
+# When a full-page render fits within these bounds (normal pages at 180-300 dpi), the page is rendered once and
+# cached; when it would exceed them (high DPI or large-format pages), clipped requests use pdftoppm's -x/-y/-W/-H
+# crop flags and unclipped requests clamp the resolution so RAM never spikes past the ceiling.
+PDFTOPPM_MAX_DIM = 6000
+PDFTOPPM_MAX_PIXELS = 25_000_000
+
+
+def _clamp_dpi_for_rect(w_pt: float, h_pt: float, dpi_int: int) -> int:
+    """Return <= `dpi_int` so ceil(w_pt * dpi/72) x ceil(h_pt * dpi/72) stays within PDFTOPPM_MAX_DIM/PIXELS."""
+    w = max(1e-6, float(w_pt))
+    h = max(1e-6, float(h_pt))
+    max_z = min(PDFTOPPM_MAX_DIM / w, PDFTOPPM_MAX_DIM / h, math.sqrt(PDFTOPPM_MAX_PIXELS / (w * h)))
+    cap_dpi = min(dpi_int, max(1, int(max_z * 72.0 + 1e-6)))
+    while cap_dpi > 1:
+        cw = int(math.ceil(w * (cap_dpi / 72.0)))
+        ch = int(math.ceil(h * (cap_dpi / 72.0)))
+        if cw <= PDFTOPPM_MAX_DIM and ch <= PDFTOPPM_MAX_DIM and (cw * ch) <= PDFTOPPM_MAX_PIXELS:
+            break
+        cap_dpi -= 1
+    return cap_dpi
 
 # Image codecs Pillow cannot decode from a PDF stream as pypdf hands it over: CCITT G3/G4 with options the TIFF
 # wrapper drops (EncodedByteAlign, as in scanned books), JBIG2, and JPEG 2000 without OpenJPEG. Such an image is
@@ -2249,19 +2270,34 @@ class Page:
     ) -> Pixmap:
         zoom = float(dpi) / 72.0 if dpi else (float(matrix.a) if matrix is not None else 1.0)
         zoom = max(0.1, zoom)
-        full_img = self.parent._render_page_pil(self.number, zoom)
+        pr = self.rect
+        dpi_int = max(36, int(zoom * 72.0 + 1e-6))
+        full_w = int(math.ceil(pr.width * (dpi_int / 72.0)))
+        full_h = int(math.ceil(pr.height * (dpi_int / 72.0)))
+        full_fits = (
+            full_w <= PDFTOPPM_MAX_DIM
+            and full_h <= PDFTOPPM_MAX_DIM
+            and (full_w * full_h) <= PDFTOPPM_MAX_PIXELS
+        )
         if clip is not None:
-            pr = self.rect
+            c = Rect(clip) & pr
+            if c.is_empty:
+                bg = (255, 255, 255, 255) if alpha else (255, 255, 255)
+                return Pixmap(Image.new("RGBA" if alpha else "RGB", (1, 1), bg))
+            if not full_fits:
+                cropped = self.parent._render_clip_pil(self.number, dpi_int, pr, c)
+                return Pixmap(cropped.convert("RGBA") if alpha else cropped)
+            full_img = self.parent._render_page_pil(self.number, zoom)
             sx = full_img.width / max(1e-6, pr.width)
             sy = full_img.height / max(1e-6, pr.height)
-            c = Rect(clip) & pr
             x0 = max(0, int(math.floor(c.x0 * sx)))
             y0 = max(0, int(math.floor(c.y0 * sy)))
             x1 = min(full_img.width, int(math.ceil(c.x1 * sx)))
             y1 = min(full_img.height, int(math.ceil(c.y1 * sy)))
             cropped = full_img.crop((x0, y0, max(x0 + 1, x1), max(y0 + 1, y1)))
-            return Pixmap(cropped.convert("RGBA") if alpha else cropped.convert("RGB"))
-        return Pixmap(full_img.convert("RGBA") if alpha else full_img.convert("RGB"))
+            return Pixmap(cropped.convert("RGBA") if alpha else cropped)
+        full_img = self.parent._render_page_pil(self.number, zoom)
+        return Pixmap(full_img.convert("RGBA") if alpha else full_img.copy())
 
 
 _PDFMINER_DEBUG_MUTED = False
@@ -2583,29 +2619,30 @@ class Document:
                         out[obj_id] = im.copy()
         return out
 
-    def _render_page_pil(self, index: int, zoom: float) -> Image.Image:
-        # Round the resolution down (pdftoppm takes whole dpi): a zoom clamped to the render-size limit (image_ops.
-        # compute_safe_render_zoom) rounded up rendered past that limit. Whole-dpi zooms (150, 180, 300) are unchanged.
-        dpi_int = max(36, int(zoom * 72.0 + 1e-6))
-        key = (index, dpi_int)
-        if key in self._render_cache:
-            return self._render_cache[key]
+    def _run_pdftoppm(
+        self,
+        index: int,
+        dpi_int: int,
+        crop_px: tuple[int, int, int, int] | None = None,
+    ) -> Image.Image:
         if self._path is None:
             raise RuntimeError("Cannot render an unsaved PDF document.")
         pdftoppm = shutil.which("pdftoppm")
         if not pdftoppm:
             raise RuntimeError("pdftoppm not found on PATH (required for rendering without PyMuPDF).")
         pno = index + 1
+        # -cropbox: pdftoppm renders the MediaBox by default, but page coordinates here (like PyMuPDF's)
+        # are relative to the CropBox, so clips and figure crops would be offset and mis-scaled otherwise.
+        cmd = [pdftoppm, "-png", "-cropbox", "-r", str(dpi_int)]
+        if crop_px is not None:
+            x0, y0, w, h = crop_px
+            cmd.extend(["-x", str(x0), "-y", str(y0), "-W", str(w), "-H", str(h)])
+        cmd.extend(["-f", str(pno), "-l", str(pno), "-singlefile", str(self._path)])
         with tempfile.TemporaryDirectory(prefix="luka_ppm_") as td:
             out_prefix = str(Path(td) / "page")
             try:
-                # -cropbox: pdftoppm renders the MediaBox by default, but page coordinates here (like PyMuPDF's)
-                # are relative to the CropBox, so clips and figure crops would be offset and mis-scaled otherwise.
                 subprocess.run(
-                    [
-                        pdftoppm, "-png", "-cropbox", "-r", str(dpi_int), "-f", str(pno), "-l", str(pno), "-singlefile",
-                        str(self._path), out_prefix,
-                    ],
+                    [*cmd, out_prefix],
                     check=True,
                     capture_output=True,
                     timeout=PDFTOPPM_TIMEOUT_S,
@@ -2616,7 +2653,50 @@ class Document:
                 ) from exc
             png_path = Path(f"{out_prefix}.png")
             with Image.open(png_path) as im:
-                rendered = im.convert("RGB").copy()
+                return im.convert("RGB")
+
+    def _render_clip_pil(self, index: int, dpi_int: int, page_rect: Rect, clip: Rect) -> Image.Image:
+        """Render only `clip` via pdftoppm -x/-y/-W/-H so large/high-DPI pages never rasterize the full sheet."""
+        clip_dpi = _clamp_dpi_for_rect(clip.width, clip.height, dpi_int)
+        scale = clip_dpi / 72.0
+        full_w = max(1, int(math.ceil(page_rect.width * scale)))
+        full_h = max(1, int(math.ceil(page_rect.height * scale)))
+        x0 = max(0, min(full_w - 1, int(math.floor(clip.x0 * scale))))
+        y0 = max(0, min(full_h - 1, int(math.floor(clip.y0 * scale))))
+        x1 = max(x0 + 1, min(full_w, int(math.ceil(clip.x1 * scale))))
+        y1 = max(y0 + 1, min(full_h, int(math.ceil(clip.y1 * scale))))
+        w = min(PDFTOPPM_MAX_DIM, x1 - x0)
+        h = min(PDFTOPPM_MAX_DIM, y1 - y0)
+        return self._run_pdftoppm(index, clip_dpi, crop_px=(x0, y0, w, h))
+
+    def _page_size_pt(self, index: int) -> tuple[float, float] | None:
+        """Fast page (width, height) in points from pypdf (avoids opening pdfplumber just to clamp render DPI)."""
+        if self._reader is None or not (0 <= index < len(self._reader.pages)):
+            return None
+        try:
+            pg = self._reader.pages[index]
+            box = getattr(pg, "cropbox", None) or getattr(pg, "mediabox", None)
+            if box is None:
+                return None
+            w = abs(float(box.right) - float(box.left))
+            h = abs(float(box.top) - float(box.bottom))
+            if w > 0.0 and h > 0.0:
+                return (w, h)
+        except Exception:
+            return None
+        return None
+
+    def _render_page_pil(self, index: int, zoom: float) -> Image.Image:
+        # Round the resolution down (pdftoppm takes whole dpi): a zoom clamped to the render-size limit (image_ops.
+        # compute_safe_render_zoom) rounded up rendered past that limit. Whole-dpi zooms (150, 180, 300) are unchanged.
+        dpi_int = max(36, int(zoom * 72.0 + 1e-6))
+        size_pt = self._page_size_pt(index)
+        if size_pt is not None:
+            dpi_int = _clamp_dpi_for_rect(size_pt[0], size_pt[1], dpi_int)
+        key = (index, dpi_int)
+        if key in self._render_cache:
+            return self._render_cache[key]
+        rendered = self._run_pdftoppm(index, dpi_int)
         if len(self._render_cache) >= 4:
             self._render_cache.pop(next(iter(self._render_cache)))
         self._render_cache[key] = rendered

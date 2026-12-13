@@ -124,6 +124,32 @@ class TestPdftoppmRender(unittest.TestCase):
             finally:
                 doc.close()
 
+    def test_unclipped_render_clamps_dpi_to_pixel_ceiling(self) -> None:
+        # Even if a caller requests a huge DPI without a clip, pdftoppm stays within PDFTOPPM_MAX_DIM / MAX_PIXELS.
+        with (
+            mock.patch.object(self.compat, "PDFTOPPM_MAX_DIM", 900),
+            mock.patch.object(self.compat, "PDFTOPPM_MAX_PIXELS", 500_000),
+        ):
+            pix = self.doc[0].get_pixmap(dpi=1200)
+        self.assertLessEqual(pix.width, 900)
+        self.assertLessEqual(pix.height, 900)
+        self.assertLessEqual(pix.width * pix.height, 500_000)
+
+    def test_oversized_full_page_clip_uses_pdftoppm_crop_flags(self) -> None:
+        # At 1200 DPI a US-Letter page is ~135 MP (> 25 MP ceiling), so a small clip must crop in pdftoppm directly.
+        real_run = subprocess.run
+        page = self.doc[0]
+        clip = self.compat.Rect(50, 50, 150, 150)
+        with mock.patch.object(self.compat.subprocess, "run", side_effect=real_run) as run:
+            pix = page.get_pixmap(dpi=1200, clip=clip)
+        self.assertEqual(run.call_count, 1)
+        cmd = run.call_args.args[0]
+        for flag in ("-x", "-y", "-W", "-H"):
+            self.assertIn(flag, cmd)
+        self.assertNotIn((0, 1200), self.doc._render_cache)
+        self.assertAlmostEqual(pix.width, 100 * 1200 / 72.0, delta=2.0)
+        self.assertAlmostEqual(pix.height, 100 * 1200 / 72.0, delta=2.0)
+
 
 @unittest.skipUnless(
     HAS_COMPAT_LIBS and HAS_PDFTOPPM and HAS_PYMUPDF, "fallback stack, pdftoppm and PyMuPDF are all needed to compare renders"
@@ -172,6 +198,81 @@ class TestPdftoppmMatchesPyMuPDF(unittest.TestCase):
 
     def test_rotated_page(self) -> None:
         self._compare(rotate=90)
+
+    def _compare_clip(
+        self,
+        *,
+        width: float = PAGE_W,
+        height: float = PAGE_H,
+        box: tuple[float, float, float, float] = BOX,
+        clip_coords: tuple[float, float, float, float],
+        dpi: int,
+        cropbox: tuple[float, float, float, float] | None = None,
+        rotate: int = 0,
+    ) -> None:
+        import _pymupdf_compat as compat
+        import pymupdf
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / "clip.pdf"
+            src = pymupdf.open()
+            try:
+                pg = src.new_page(width=width, height=height)
+                pg.draw_rect(pymupdf.Rect(*box), color=(0, 0, 0), fill=(0, 0, 0))
+                if cropbox is not None:
+                    pg.set_cropbox(pymupdf.Rect(*cropbox))
+                if rotate:
+                    pg.set_rotation(rotate)
+                src.save(str(pdf))
+            finally:
+                src.close()
+
+            with pymupdf.open(str(pdf)) as ref_doc:
+                ref_clip = pymupdf.Rect(*clip_coords) & ref_doc[0].rect
+                ref = ref_doc[0].get_pixmap(clip=ref_clip, dpi=dpi)
+                ref_img = Image.frombytes("RGB", (ref.width, ref.height), ref.samples)
+            doc = compat.open(str(pdf))
+            try:
+                c_clip = compat.Rect(*clip_coords) & doc[0].rect
+                pix = doc[0].get_pixmap(clip=c_clip, dpi=dpi)
+                img = Image.frombytes("RGB", (pix.width, pix.height), bytes(pix.samples_mv))
+            finally:
+                doc.close()
+
+        self.assertLessEqual(img.width, compat.PDFTOPPM_MAX_DIM)
+        self.assertLessEqual(img.height, compat.PDFTOPPM_MAX_DIM)
+        self.assertLessEqual(img.width * img.height, compat.PDFTOPPM_MAX_PIXELS)
+        got, want = _ink_bbox(img), _ink_bbox(ref_img)
+        self.assertIsNotNone(want)
+        self.assertIsNotNone(got)
+        for g, w in zip(got, want, strict=True):
+            self.assertLessEqual(abs(g - w), 2, f"pdftoppm clip ink {got} vs PyMuPDF {want}")
+
+    def test_large_poster_clip_matches_pymupdf_without_full_render(self) -> None:
+        # 14400x14400 pt at 180 DPI would be 1.3 gigapixels unclipped; clipping in pdftoppm renders ~1.25 MP.
+        self._compare_clip(
+            width=14400.0,
+            height=14400.0,
+            box=(1000.0, 1000.0, 1400.0, 1300.0),
+            clip_coords=(950.0, 950.0, 1450.0, 1350.0),
+            dpi=180,
+        )
+
+    def test_high_dpi_clip_on_cropbox_and_rotated_pages_matches_pymupdf(self) -> None:
+        # 600 DPI on Letter exceeds 25 MP unclipped, forcing the pdftoppm -x/-y/-W/-H path on both variants.
+        self._compare_clip(
+            box=(100.0, 150.0, 220.0, 230.0),
+            clip_coords=(30.0, 70.0, 190.0, 190.0),
+            dpi=600,
+            cropbox=CROPBOX,
+        )
+        self._compare_clip(
+            box=(100.0, 150.0, 220.0, 230.0),
+            clip_coords=(480.0, 80.0, 700.0, 250.0),
+            dpi=600,
+            rotate=90,
+        )
 
 
 if __name__ == "__main__":
