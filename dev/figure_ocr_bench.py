@@ -169,7 +169,7 @@ def cmd_gt(args: argparse.Namespace) -> None:
 
 def _write_key(out: Path, rid: str, source: str, lines: list[str]) -> None:
     key = {"id": rid, "source": source, "lines": lines}
-    (out / f"{rid}.json").write_text(json.dumps(key, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / f"{rid}.json").write_text(json.dumps(key, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
 
 
 # ---------------------------------------------------------------- running the OCR
@@ -196,7 +196,7 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         times = list(pool.map(one, rows))
-    (run_dir / "_times.txt").write_text("\n".join(times) + "\n", encoding="utf-8")
+    (run_dir / "_times.txt").write_text("\n".join(times) + "\n", encoding="utf-8", newline="\n")
     failed = [t.split()[0] for t in times if t.split()[1] != "0"]
     avg = sum(float(t.split()[2]) for t in times) / max(1, len(times))
     print(f"{len(times)} images, {len(failed)} failed {failed or ''}, {avg:.1f} s per image with {args.jobs} jobs")
@@ -308,7 +308,7 @@ def cmd_score(args: argparse.Namespace) -> None:
     if args.save:
         RESULTS.mkdir(parents=True, exist_ok=True)
         path = RESULTS / f"{args.save}.json"
-        path.write_text(json.dumps({"version": args.save, **summary}, indent=1) + "\n", encoding="utf-8")
+        path.write_text(json.dumps({"version": args.save, **summary}, indent=1) + "\n", encoding="utf-8", newline="\n")
         print(f"saved {path.relative_to(REPO)}")
 
 
