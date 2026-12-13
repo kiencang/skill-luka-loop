@@ -710,6 +710,59 @@ class EndToEndTests(_Workspace):
             wall_dark = sum(1 for y in range(132, 166) if min(sum(px.getpixel((x, y))) for x in (40, 41)) < 200)
             self.assertGreater(wall_dark, 30, f"vertical wall was damaged (dark px={wall_dark}/34)")
 
+    def test_ocr_emits_bg_rgb_and_apply_warns_on_overflow_and_zero_erase(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        # Blue background (R=25, G=90, B=210) so RGB vs BGR channel order is unmistakable.
+        img = Image.new("RGB", (500, 220), (25, 90, 210))
+        draw = ImageDraw.Draw(img)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 32)
+        draw.text((40, 30), "Oxygen", font=font_bold, fill=(255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "blue.png")
+
+        ocr = self._ocr("work/assets/blue.png", "work/blue_ocr.json")
+        hits = [ln for ln in ocr["lines"] if "Oxygen" in ln["text"]]
+        self.assertTrue(hits, f"OCR missed 'Oxygen': {[ln['text'] for ln in ocr['lines']]}")
+        ln = hits[0]
+        self.assertEqual(ln["bg_rgb"], ln["bg_bgr"][::-1])
+        # Verify R is small (~25) and B is large (~210) in bg_rgb.
+        self.assertLess(ln["bg_rgb"][0], 60)
+        self.assertGreater(ln["bg_rgb"][2], 170)
+
+        spec = {
+            "items": [
+                # Item #1: clean hit + fits cleanly -> must produce NO warning.
+                {"erase_box": ln["box"], "draw_box": [30, 20, 280, 80], "text": "Oxy", "weight": "bold"},
+                # Item #2: erase_box on empty blue space -> must warn 'erased 0 pixels'.
+                {"erase_box": [340, 140, 460, 190], "text": "Nhãn trống", "weight": "bold"},
+                # Item #3: erase_mode='none' + tiny draw_box -> no erase warning, MUST warn 'text overflowed draw_box'.
+                {
+                    "erase_box": [40, 140, 110, 158],
+                    "erase_mode": "none",
+                    "text": "Nhãn tiếng Việt rất dài không thể vừa khung nhỏ này",
+                    "min_size": 12,
+                    "color": [255, 255, 255],
+                },
+            ]
+        }
+        (self.ws / "work" / "diag_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/blue.png",
+            "--spec",
+            "work/diag_spec.json",
+            "--out",
+            "work/assets/blue_vi.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("WARN item #1", proc.stdout)
+        self.assertIn("WARN item #2", proc.stdout)
+        self.assertIn("erased 0 pixels", proc.stdout)
+        self.assertIn("WARN item #3", proc.stdout)
+        self.assertIn("text overflowed draw_box", proc.stdout)
+        self.assertNotIn("WARN item #3 ('Nhãn tiếng Việt rất dài khôn...'): erased 0 pixels", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

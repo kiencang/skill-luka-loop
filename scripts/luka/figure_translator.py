@@ -817,6 +817,7 @@ def ocr_figure(
                 "fg_mode": appear["fg_mode"],
                 "fg_rgb": appear["fg_bgr"][::-1],
                 "bg_uniform": appear["bg_uniform"],
+                "bg_rgb": appear["bg_bgr"][::-1],
                 "bg_bgr": appear["bg_bgr"],
             }
         )
@@ -912,8 +913,8 @@ def _erase_rect_region(
     erase_mode: str = "auto",
     bg_rgb: list[int] | None = None,
     pad: int = 3,
-) -> tuple[str, list[int]]:
-    """Erase the text strokes inside `box_px`; return the polarity and the original text colour (BGR).
+) -> tuple[str, list[int], int]:
+    """Erase the text strokes inside `box_px`; return `(fg_mode, fg_bgr, erased_pixels)`.
 
     Only stroke pixels are touched: a uniform background is restored by filling them with its colour, any other
     background by TELEA inpainting. Thick edge-touching background regions (page around a pill/badge) and long
@@ -933,11 +934,11 @@ def _erase_rect_region(
     fg_mode = appear["fg_mode"]
     mode = (erase_mode or "auto").strip().lower()
     if mode == "none":
-        return fg_mode, appear["fg_bgr"]
+        return fg_mode, appear["fg_bgr"], 0
 
     roi = img_bgr[y0:y1, x0:x1]
     if roi.size == 0:
-        return fg_mode, appear["fg_bgr"]
+        return fg_mode, appear["fg_bgr"], 0
     bg = appear["bg_bgr"]
     bg_lum = 0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2]
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -960,14 +961,15 @@ def _erase_rect_region(
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     mask = cv2.dilate(mask, kernel, iterations=1)
     mask[protected > 0] = 0
+    erased_px = int(np.count_nonzero(mask))
 
     if bg_rgb is not None:
         fill = [int(bg_rgb[2]), int(bg_rgb[1]), int(bg_rgb[0])]
         roi[mask > 0] = fill
-        return fg_mode, appear["fg_bgr"]
+        return fg_mode, appear["fg_bgr"], erased_px
     if mode == "solid" or (mode == "auto" and appear["bg_uniform"]):
         roi[mask > 0] = bg
-        return fg_mode, appear["fg_bgr"]
+        return fg_mode, appear["fg_bgr"], erased_px
 
     ctx = 6
     cx0, cy0 = max(0, x0 - ctx), max(0, y0 - ctx)
@@ -976,7 +978,7 @@ def _erase_rect_region(
     full_mask[y0 - cy0 : y1 - cy0, x0 - cx0 : x1 - cx0] = mask
     patch = img_bgr[cy0:cy1, cx0:cx1]
     img_bgr[cy0:cy1, cx0:cx1] = cv2.inpaint(patch, full_mask, inpaintRadius=4, flags=cv2.INPAINT_TELEA)
-    return fg_mode, appear["fg_bgr"]
+    return fg_mode, appear["fg_bgr"], erased_px
 
 
 def _erase_curved_arc(img_bgr: Any, arc_cfg: dict[str, Any], cx: float, cy: float) -> None:
@@ -1136,7 +1138,7 @@ def _draw_fitted_text(
     align: str = "left",
     valign: str = "middle",
     line_spacing: float = 1.18,
-) -> None:
+) -> dict[str, Any]:
     from PIL import ImageFont
 
     x0, y0, x1, y1 = box_px
@@ -1149,18 +1151,26 @@ def _draw_fitted_text(
         lines = _wrap_text(draw, text, font, bw)
         max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
         if max_lw <= bw + 2 and ink_h <= bh + 2:
-            chosen = (font, lines, bbs, top_ink, ink_h, lh)
+            chosen = (font, lines, bbs, top_ink, max_lw, ink_h, lh)
             break
 
     if chosen is None:
         font = ImageFont.truetype(font_path, min_size)
         lines = _wrap_text(draw, text, font, bw)
         max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
-        chosen = (font, lines, bbs, top_ink, ink_h, lh)
+        chosen = (font, lines, bbs, top_ink, max_lw, ink_h, lh)
 
-    chosen_font, chosen_lines, chosen_bbs, top_ink, ink_h, chosen_lh = chosen
+    chosen_font, chosen_lines, chosen_bbs, top_ink, max_lw, ink_h, chosen_lh = chosen
     if not chosen_lines:
-        return
+        return {
+            "font_size": min_size,
+            "lines": 0,
+            "text_w": 0,
+            "text_h": 0,
+            "box_w": bw,
+            "box_h": bh,
+            "overflow": False,
+        }
 
     if valign == "top":
         base_y = float(y0) - top_ink
@@ -1178,6 +1188,16 @@ def _draw_fitted_text(
         else:
             lx = float(x0) - bb[0]
         draw.text((lx, base_y + idx * chosen_lh), ln, font=chosen_font, fill=color_rgb)
+
+    return {
+        "font_size": int(chosen_font.size),
+        "lines": len(chosen_lines),
+        "text_w": int(round(max_lw)),
+        "text_h": int(round(ink_h)),
+        "box_w": bw,
+        "box_h": bh,
+        "overflow": bool(max_lw > bw + 2 or ink_h > bh + 2),
+    }
 
 
 def _rotated_text_box_size(bw: int, bh: int, angle_deg: float, max_dim: int) -> tuple[int, int]:
@@ -1218,7 +1238,7 @@ def _draw_rotated_fitted_text(
     align: str = "center",
     valign: str = "middle",
     line_spacing: float = 1.18,
-) -> Any:
+) -> tuple[Any, dict[str, Any]]:
     """Render `text` rotated by `angle_deg` degrees counter-clockwise (90 = vertical bottom-to-top) centered on `box_px`."""
     from PIL import Image, ImageDraw
 
@@ -1231,7 +1251,7 @@ def _draw_rotated_fitted_text(
     pad = 6
     canvas = Image.new("RGBA", (text_w + 2 * pad, text_h + 2 * pad), (0, 0, 0, 0))
     cdraw = ImageDraw.Draw(canvas)
-    _draw_fitted_text(
+    fit_info = _draw_fitted_text(
         cdraw,
         (pad, pad, pad + text_w, pad + text_h),
         text,
@@ -1263,12 +1283,13 @@ def _draw_rotated_fitted_text(
     src_x1 = min(rotated.width, pil_img.width - dst_x)
     src_y1 = min(rotated.height, pil_img.height - dst_y)
     if src_x1 <= src_x0 or src_y1 <= src_y0:
-        return pil_img
+        return pil_img, fit_info
 
     cropped = rotated.crop((src_x0, src_y0, src_x1, src_y1))
     base = pil_img.convert("RGBA") if pil_img.mode != "RGBA" else pil_img
     base.alpha_composite(cropped, (max(0, dst_x), max(0, dst_y)))
-    return base.convert("RGB") if pil_img.mode == "RGB" else base
+    out_img = base.convert("RGB") if pil_img.mode == "RGB" else base
+    return out_img, fit_info
 
 
 def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
@@ -1305,21 +1326,30 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             _erase_curved_arc(img_bgr, c_item["erase_arc"], float(c_item["cx"]), float(c_item["cy"]))
 
     # 2. Erase all rectangular text regions
-    resolved_items: list[tuple[dict[str, Any], tuple[int, int, int, int], list[int]]] = []
-    for item in items:
+    warnings: list[str] = []
+    resolved_items: list[tuple[int, dict[str, Any], tuple[int, int, int, int], list[int]]] = []
+    for idx, item in enumerate(items, start=1):
         erase_box_raw = item.get("erase_box") if item.get("erase_box") is not None else item.get("box")
         erase_px = _resolve_box_px(erase_box_raw, w, h)
         draw_raw = item.get("draw_box") if item.get("draw_box") is not None else erase_box_raw
         draw_px = _resolve_box_px(draw_raw, w, h)
 
-        _, fg_bgr = _erase_rect_region(
+        erase_mode_str = str(item.get("erase_mode") or "auto").strip().lower()
+        _, fg_bgr, erased_px = _erase_rect_region(
             img_bgr,
             erase_px,
-            erase_mode=str(item.get("erase_mode") or "auto"),
+            erase_mode=erase_mode_str,
             bg_rgb=_validate_rgb(item["bg_color"], "bg_color") if item.get("bg_color") is not None else None,
             pad=int(item.get("pad", 3)) if item.get("pad") is not None else 3,
         )
-        resolved_items.append((item, draw_px, fg_bgr))
+        if erase_mode_str != "none" and erased_px == 0:
+            raw_lbl = " ".join(str(item.get("text", "")).split())
+            preview = (raw_lbl[:28] + "...") if len(raw_lbl) > 28 else raw_lbl
+            warnings.append(
+                f"WARN item #{idx} ({preview!r}): erased 0 pixels in erase_box {list(erase_px)} "
+                "(check coordinates or erase_mode)"
+            )
+        resolved_items.append((idx, item, draw_px, fg_bgr))
 
     pil_img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
 
@@ -1332,7 +1362,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
     # 4. Draw rectangular (horizontal or rotated) Vietnamese labels with Pillow (libraqm)
     draw = ImageDraw.Draw(pil_img)
     font_cache: dict[str, str] = {}
-    for item, draw_px, detected_fg_bgr in resolved_items:
+    for idx, item, draw_px, detected_fg_bgr in resolved_items:
         text = unicodedata.normalize("NFC", str(item.get("text", ""))).strip()
         if not text:
             continue
@@ -1366,7 +1396,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
         line_spacing = float(item["line_spacing"]) if item.get("line_spacing") is not None else 1.18
 
         if has_rotation:
-            pil_img = _draw_rotated_fitted_text(
+            pil_img, fit_info = _draw_rotated_fitted_text(
                 pil_img,
                 draw_px,
                 text,
@@ -1381,7 +1411,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             )
             draw = ImageDraw.Draw(pil_img)
         else:
-            _draw_fitted_text(
+            fit_info = _draw_fitted_text(
                 draw,
                 draw_px,
                 text,
@@ -1393,9 +1423,19 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
                 valign=valign,
                 line_spacing=line_spacing,
             )
+        if fit_info["overflow"]:
+            raw_lbl = " ".join(text.split())
+            preview = (raw_lbl[:28] + "...") if len(raw_lbl) > 28 else raw_lbl
+            warnings.append(
+                f"WARN item #{idx} ({preview!r}): text overflowed draw_box at min_size={min_size} "
+                f"(text {fit_info['text_w']}x{fit_info['text_h']}px > box {fit_info['box_w']}x{fit_info['box_h']}px, "
+                f"{fit_info['lines']} lines) — widen draw_box or shorten text"
+            )
 
     safe_out.parent.mkdir(parents=True, exist_ok=True)
     pil_img.save(str(safe_out), optimize=True)
     total_labels = len(resolved_items) + len(curved_items)
     print(f"Translated figure -> {safe_out} ({pil_img.width}x{pil_img.height}, {total_labels} labels)")
+    for warn in warnings:
+        print(warn)
     return safe_out
