@@ -131,7 +131,7 @@ Sau đó kiểm tra trong zip không có `tests/`, `dev/`, `demo/`, `images/`, `
 2. **Kiểm tra lại `version.txt` trong commit** (`git show HEAD:version.txt`) trước khi gắn tag: bản 1.0.22 từng phát hành với tệp này rỗng, do đoạn script mở tệp để ghi trước khi đọc.
 3. Commit "Release x.y.z", gắn tag `x.y.z` vào đúng commit đó, rồi push cả `main` lẫn tag.
 4. Workflow `release-asset.yml` chạy ruff và toàn bộ test trên tag, rồi dựng `skill-luka-loop.zip` và `hashes.sha256`. Kiểm tra lại: tải zip về, đối chiếu hash, xem `version.txt` bên trong.
-5. Nếu gói zip lớn lên đáng kể, cập nhật con số dung lượng trong README (hiện ghi khoảng 270 KB).
+5. Nếu gói zip lớn lên đáng kể, cập nhật con số dung lượng trong README (hiện ghi khoảng 280 KB).
 
 Những gì không vào gói được liệt kê trong `.gitattributes` (`export-ignore`). Khi thêm tệp hay thư mục chỉ dành cho dev, nhớ bổ sung vào danh sách đó.
 
