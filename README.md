@@ -6,10 +6,11 @@
 </p>
 
 Ưu điểm chính:
-- Sử dụng Skill giúp cải thiện chất lượng bao gồm cả bản dịch & cách trình bày;
+- Giúp cải thiện chất lượng bao gồm cả bản dịch & cách trình bày;
 - Rất nhỏ gọn, chỉ khoảng 300 KB, dễ dùng với cả người không rành về công nghệ;
 - Tận dụng được ngưỡng miễn phí cao của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
 - Bảo toàn định dạng tốt, bao gồm cả bố cục, hình ảnh & công thức toán học phức tạp;
+- Dịch được cả chữ nằm trong ảnh khi được yêu cầu (xem thêm `Câu lệnh cần biết` bên dưới);
 
 Câu lệnh cần biết:
 - `Dịch sang tiếng Việt.`: mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví dụ hình đại diện ở trên là sử dụng câu lệnh này;
@@ -130,6 +131,20 @@ SKILL không tự động cập nhật, nếu bạn muốn cập nhật lên phi
 ## Phiên bản
 Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói tải về; các thay đổi của từng phiên bản xem ở [CHANGELOG.md trên GitHub](https://github.com/kiencang/skill-luka-loop/blob/main/CHANGELOG.md).
 
+## Nguồn gốc
+`skill-luka-loop` là bản chuyển sang Gemini Task của [Luka-Loop](https://github.com/kiencang/Luka-Loop), ứng dụng dịch PDF giữ bố cục chạy trên Windows cùng Antigravity; hai dự án dùng chung bộ tách hình và quy trình dịch.
+
+## Tuyên bố từ chối trách nhiệm
+Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
+
+Bản dịch do AI tạo nên có thể có sai sót; với tài liệu y khoa, pháp lý hoặc có số liệu quan trọng, hãy đối chiếu với bản gốc trước khi sử dụng.
+
+`skill-luka-loop` cũng như người phát triển nó không đưa ra bất kỳ bảo đảm rõ ràng hay ngụ ý nào, cũng như không tuyên bố rằng công cụ sẽ vận hành hoàn hảo, chính xác hoặc cập nhật. Người phát triển sẽ không chịu trách nhiệm cho bất kỳ tổn thất hay thiệt hại nào phát sinh trực tiếp hoặc gián tiếp liên quan đến hoặc phát sinh từ việc sử dụng công cụ này.
+
+---
+
+Phần thông tin kỹ thuật & giấy phép của bên thứ ba.
+
 ## Về bộ tách hình
 Công cụ dùng PyMuPDF trước, vì đó là thư viện gốc bên Luka-Loop và đã được tối ưu để tách hình chính xác. Nếu máy ảo không cài được PyMuPDF, công cụ tự chuyển sang **bộ dự phòng** (pypdf + pdfplumber + Pillow + pdftoppm) mà bạn không phải làm gì thêm.
 
@@ -147,9 +162,6 @@ Bảng trên đo riêng bước tách hình tự động. Trong quá trình dị
 
 Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để Agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
 
-## Nguồn gốc
-`skill-luka-loop` là bản chuyển sang Gemini Task của [Luka-Loop](https://github.com/kiencang/Luka-Loop), ứng dụng dịch PDF giữ bố cục chạy trên Windows cùng Antigravity; hai dự án dùng chung bộ tách hình và quy trình dịch.
-
 ## Giấy phép & Thành phần bên thứ ba
 Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE). Kho này không chứa mã của thư viện bên thứ ba nào; các thư viện chỉ được cài hoặc gọi khi chạy và thuộc giấy phép riêng của chúng:
 
@@ -159,10 +171,3 @@ Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE)
 - Trang HTML bản dịch tải MathJax (Apache-2.0) từ jsDelivr và phông chữ từ Google Fonts.
 
 Chi tiết xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-## Tuyên bố từ chối trách nhiệm
-Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
-
-Bản dịch do AI tạo nên có thể có sai sót; với tài liệu y khoa, pháp lý hoặc có số liệu quan trọng, hãy đối chiếu với bản gốc trước khi sử dụng.
-
-`skill-luka-loop` cũng như người phát triển nó không đưa ra bất kỳ bảo đảm rõ ràng hay ngụ ý nào, cũng như không tuyên bố rằng công cụ sẽ vận hành hoàn hảo, chính xác hoặc cập nhật. Người phát triển sẽ không chịu trách nhiệm cho bất kỳ tổn thất hay thiệt hại nào phát sinh trực tiếp hoặc gián tiếp liên quan đến hoặc phát sinh từ việc sử dụng công cụ này.
