@@ -95,6 +95,7 @@ jobs:
         run: |
           mods="tests.test_skill_cli tests.test_compat_render"
           if [ -f tests/test_figure_translator.py ]; then mods="$mods tests.test_figure_translator"; fi
+          if [ -f tests/test_symlink_guards.py ]; then mods="$mods tests.test_symlink_guards"; fi
           python -m unittest $mods -v 2>&1 | tee cli.log
           if grep -q "skipped '" cli.log; then echo "::error::engine-dependent tests were skipped"; exit 1; fi
 
