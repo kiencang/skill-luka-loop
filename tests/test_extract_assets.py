@@ -267,7 +267,7 @@ class TestExtractAssetsPdfExtraction(unittest.TestCase):
 
         out_utf8 = self.tmp_dir / "Thư mục đầu ra"
         proc = subprocess.run(
-            [sys.executable, str(SRC_DIR / "extract_assets.py"), str(valid_pdf), "--out-dir", str(out_utf8), "--meta"],
+            [sys.executable, "-B", str(SRC_DIR / "extract_assets.py"), str(valid_pdf), "--out-dir", str(out_utf8), "--meta"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -277,7 +277,7 @@ class TestExtractAssetsPdfExtraction(unittest.TestCase):
         self.assertIn("Thư mục đầu ra", proc.stdout)
 
         proc_bad_dpi = subprocess.run(
-            [sys.executable, str(SRC_DIR / "extract_assets.py"), str(valid_pdf), "--out-dir", str(out_utf8), "--dpi", "10"],
+            [sys.executable, "-B", str(SRC_DIR / "extract_assets.py"), str(valid_pdf), "--out-dir", str(out_utf8), "--dpi", "10"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -796,6 +796,7 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
         proc = subprocess.run(
             [
                 sys.executable,
+                "-B",
                 str(SRC_DIR / "extract_assets.py"),
                 "--mode",
                 "render-pages",
@@ -850,6 +851,7 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
         proc = subprocess.run(
             [
                 sys.executable,
+                "-B",
                 str(SRC_DIR / "extract_assets.py"),
                 "--mode",
                 "crop-json",
@@ -1260,6 +1262,7 @@ class TestPathGuardsModule(unittest.TestCase):
         lazy_check = subprocess.run(
             [
                 sys.executable,
+                "-B",
                 "-c",
                 "import sys; sys.path.insert(0, r'" + str(SRC_DIR) + "'); "
                 "import extract_assets, figure_detector, image_ops; "

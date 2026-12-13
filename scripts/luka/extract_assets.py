@@ -26,11 +26,19 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from book_splitter import DEFAULT_MAX_CHAPTER_PAGES, inspect_book, resolve_split, split_book
-from figure_detector import extract_images
-from image_ops import _optimize_image_bytes, crop_from_json, render_pages
-from packager import embed_images_and_package
-from path_guards import assert_local_no_unc_path
+sys.dont_write_bytecode = True  # the skill folder may be read-only on the server
+
+from book_splitter import (  # noqa: E402
+    BOOK_SPLIT_DIR,
+    DEFAULT_MAX_CHAPTER_PAGES,
+    inspect_book,
+    resolve_split,
+    split_book,
+)
+from figure_detector import extract_images  # noqa: E402
+from image_ops import _optimize_image_bytes, crop_from_json, render_pages  # noqa: E402
+from packager import embed_images_and_package  # noqa: E402
+from path_guards import assert_local_no_unc_path  # noqa: E402
 
 __all__ = ["main"]
 
@@ -194,7 +202,7 @@ def _run_resolve_split(args: argparse.Namespace) -> None:
 def _add_split_book_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("pdf", type=Path)
     ap.add_argument("--spec", type=Path, required=True)
-    ap.add_argument("--out-dir", type=str, default="book-split")
+    ap.add_argument("--out-dir", type=str, default=BOOK_SPLIT_DIR)
     ap.add_argument("--max-chapter-pages", type=_MAX_CHAPTER_PAGES, default=DEFAULT_MAX_CHAPTER_PAGES)
     ap.add_argument("--clean-dir", type=str, default="")
 
@@ -241,7 +249,7 @@ _MODES: dict[
         _run_resolve_split,
     ),
     "split-book": (
-        "Split a standard PDF book into book-split/ with 100% page conservation",
+        f"Split a standard PDF book into {BOOK_SPLIT_DIR}/ with 100% page conservation",
         _add_split_book_args,
         _run_split_book,
     ),

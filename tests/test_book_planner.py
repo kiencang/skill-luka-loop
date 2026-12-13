@@ -63,23 +63,57 @@ class TestBookPlanner(BookSplitterTestBase):
     def test_page_conservation_rejects_gaps_overlaps_and_missing_ends(self) -> None:
         pdf = self.root / "input" / "handbook.pdf"
         _make_tier0_book(pdf)
-        out_root = self.root / "book-split"
+        out_root = self.root / bs.BOOK_SPLIT_DIR
 
         bad_plans = [
             # Missing front matter (starts at 7 instead of 1)
-            [{"name": "ch1", "start_page": 7, "end_page": 34}],
+            (
+                [{"name": "ch1", "start_page": 7, "end_page": 34}],
+                r"Page conservation failed: first part starts at page 7 instead of 1",
+            ),
             # Gap between 10 and 12
-            [{"name": "p1", "start_page": 1, "end_page": 10}, {"name": "p2", "start_page": 12, "end_page": 34}],
+            (
+                [{"name": "p1", "start_page": 1, "end_page": 10}, {"name": "p2", "start_page": 12, "end_page": 34}],
+                r"Page conservation failed: gap between page 10 and page 12",
+            ),
             # Overlap at page 10
-            [{"name": "p1", "start_page": 1, "end_page": 10}, {"name": "p2", "start_page": 10, "end_page": 34}],
+            (
+                [{"name": "p1", "start_page": 1, "end_page": 10}, {"name": "p2", "start_page": 10, "end_page": 34}],
+                r"Page conservation failed: overlap between part 1 .* and part 2",
+            ),
             # Missing back matter (ends at 30 instead of 34)
-            [{"name": "p1", "start_page": 1, "end_page": 30}],
+            (
+                [{"name": "p1", "start_page": 1, "end_page": 30}],
+                r"Page conservation failed: last part ends at page 30 instead of 34",
+            ),
         ]
-        for idx, bp in enumerate(bad_plans):
-            spec = self.root / "work" / f"bad_{idx}.json"
-            spec.write_text(json.dumps({"parts": bp}), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                bs.split_book(pdf, spec, out_dir=out_root, repo_root=self.root)
+        for idx, (bp, expected_rx) in enumerate(bad_plans):
+            with self.subTest(case=idx):
+                spec = self.root / "work" / f"bad_{idx}.json"
+                spec.write_text(json.dumps({"parts": bp}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, expected_rx):
+                    bs.split_book(pdf, spec, out_dir=out_root, repo_root=self.root)
+
+    def test_split_book_default_out_dir_matches_confinement(self) -> None:
+        import os
+
+        pdf = self.root / "input" / "handbook.pdf"
+        _make_tier0_book(pdf)
+        spec = self.root / "work" / "valid_plan.json"
+        spec.write_text(
+            json.dumps({"parts": [{"name": "00_all", "start_page": 1, "end_page": 34}]}),
+            encoding="utf-8",
+        )
+        old_cwd = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = bs.split_book(pdf, spec, repo_root=self.root)
+        finally:
+            os.chdir(old_cwd)
+        out_dir = Path(res["out_dir"])
+        self.assertTrue(out_dir.is_dir())
+        self.assertEqual(out_dir.parent, (self.root / bs.BOOK_SPLIT_DIR).resolve())
 
     def test_page_labels_roman_prefix_folding_and_chapter1_guard(self) -> None:
         # Positive: fold Roman-prefixed front-matter entries before Arabic 1 into 00_front_matter
