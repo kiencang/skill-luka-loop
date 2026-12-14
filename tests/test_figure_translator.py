@@ -1080,6 +1080,77 @@ class EndToEndTests(_Workspace):
             bright = [(x, y) for x in range(105, 195) for y in range(50, 63) if sum(px.getpixel((x, y))) > 600]
             self.assertGreater(len(bright), 30, "Vietnamese text was not rendered inside narrow bar")
 
+    def test_tight_pad_zero_bold_letters_and_text_straddling_colored_shape_are_fully_erased(self) -> None:
+        import numpy as np
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (340, 220), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 32)
+
+        # Top panel: bold "Feed" whose tight pad=0 erase_box touches 'F' and 'd' directly on the ROI perimeter.
+        draw.text((80, 24), "Feed", font=font_bold, fill=(15, 23, 42))
+        arr = np.array(img)
+        top_sub = arr[15:75, 60:220]
+        ys, xs = np.where(top_sub.mean(axis=2) < 200)
+        tight_box = [int(xs.min()) + 60, int(ys.min()) + 15, int(xs.max()) + 61, int(ys.max()) + 16]
+
+        # Bottom panel: black "Outer petal" straddling pure white bg (left) and a warm yellow ellipse (right).
+        draw.ellipse([186, 114, 326, 208], fill=(240, 200, 65), outline=(175, 130, 20), width=2)
+        draw.text((48, 144), "Outer petal", font=ImageFont.truetype(ft._resolve_font_path("bold"), 28), fill=(15, 15, 15))
+        img.save(self.ws / "work" / "assets" / "keep_blob_edge.png")
+
+        spec = {
+            "items": [
+                {"erase_box": tight_box, "pad": 0, "text": ""},
+                {"erase_box": [22, 136, 245, 184], "text": ""},
+            ]
+        }
+        (self.ws / "work" / "keep_blob_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/keep_blob_edge.png",
+            "--spec",
+            "work/keep_blob_spec.json",
+            "--out",
+            "work/assets/keep_blob_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "keep_blob_out.png") as out:
+            px = out.convert("RGB")
+            # Top panel: zero dark remnants of 'F' or 'd' inside tight pad=0 box.
+            dark_top = [
+                (x, y)
+                for x in range(tight_box[0], tight_box[2])
+                for y in range(tight_box[1], tight_box[3])
+                if sum(px.getpixel((x, y))) < 500
+            ]
+            self.assertEqual(dark_top, [], f"tight pad=0 bold letter stems were not erased: {len(dark_top)} px")
+
+            # Bottom panel: zero dark remnants of "Outer petal" (including letters over the yellow ellipse).
+            dark_bot = [
+                (x, y)
+                for x in range(22, 245)
+                for y in range(136, 184)
+                if sum(px.getpixel((x, y))) < 300
+            ]
+            self.assertEqual(dark_bot, [], f"text over yellow shape was not erased: {len(dark_bot)} px")
+
+            # Yellow interior where 'al' used to sit (around x=196..228, y=144..174) must be warm yellow (no white hole).
+            white_holes = [
+                (x, y)
+                for x in range(198, 232)
+                for y in range(144, 174)
+                if min(px.getpixel((x, y))) > 220
+            ]
+            self.assertEqual(white_holes, [], f"flat white hole punched inside yellow shape: {len(white_holes)} px")
+            r, g, b = px.getpixel((215, 160))
+            self.assertGreater(r, 200)
+            self.assertGreater(g, 160)
+            self.assertLess(b, 120)
+
 
 if __name__ == "__main__":
     unittest.main()
