@@ -2,6 +2,12 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.31] - 2026-12-14
+- Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py`) cải thiện độ sạch ở bước xóa chữ gốc trong các tình huống khó:
+  - Xóa sạch nhãn chữ nằm vắt ngang giữa nền trắng và mảng hình màu (cánh hoa, ô màu, vùng tô minh họa…) mà không để sót nét chữ đen trên phần mảng màu, đồng thời giữ nguyên ranh giới màu tự nhiên giữa nền và hình thay vì đục lỗ trắng phẳng.
+  - Xóa sạch nhãn chữ đậm hoặc chữ sát mép khung (`pad: 0`–`1`) mà không nhận nhầm nét chữ đứng hay nét chữ đậm là viền hộp hay mảng hình cần bảo vệ, trong khi vẫn giữ nguyên khung viền, trục đồ thị và nền bo tròn bên ngoài vùng chữ.
+  - Kết quả nhận dạng nhãn OCR và tách hình giữ nguyên.
+
 ## [1.0.30] - 2026-12-14
 - Tăng tốc độ dịch và tinh gọn quy trình cho cả tài liệu ngắn lẫn tài liệu dài:
   - Nâng ngưỡng kích hoạt chế độ điều phối subagent từ trên 20 trang lên **trên 30 trang**, và kích thước mỗi khúc mặc định từ tối đa 15 trang lên **tối đa 25 trang** — giúp tài liệu 21–30 trang dịch trực tiếp nhanh gọn hơn mà không tốn lượt chia khúc, còn tài liệu trên 30 trang ít khúc hơn và giảm thời gian chờ chuyển giao giữa các subagent.
