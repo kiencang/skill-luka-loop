@@ -12,11 +12,17 @@
 - Rất nhỏ gọn, chỉ khoảng 300 KB, dễ dùng với cả người không rành về công nghệ;
 - Tận dụng được ngưỡng miễn phí cao của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
 - Bảo toàn định dạng tốt, bao gồm bố cục, hình ảnh & công thức toán học phức tạp;
+- Có thể dịch liền mạch nguyên một cuốn lên đến 500 trang, giữ thuật ngữ ngầm xuyên suốt trong quá trình dịch;
 - Có khả năng dịch được chữ nằm trong ảnh khi được yêu cầu (xem thêm `Câu lệnh cần biết` bên dưới);
+
+Thông tin thêm:
+- Tốc độ dịch dao động trong khoảng 20 - 40s / trang, con số thực tế còn tùy thuộc mức độ phức tạp của nội dung, có dịch cả hình hay không;
+- Với cuốn sách dài, người dùng có thể giao nhiệm vụ cho Gemini Task sau đó tắt máy làm việc khác, vài tiếng sau vào lại nhận kết quả;
+- Ở thời điểm hiện tại, dịch 100 trang hết khoảng 2 - 3% ngưỡng tuần trên tài khoản miễn phí. Con số có thể thay đổi tùy theo chính sách của Gemini;
 
 Câu lệnh cần biết:
 - `Dịch sang tiếng Việt.`: mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví dụ hình đại diện ở trên là sử dụng câu lệnh này;
-- `Chia cuốn sách này thành các chương.`: để chia tài liệu lớn thành các phần nhỏ hơn, và dịch dần thay vì dịch luôn cả cuốn. Dịch từng phần dưới 50 trang thường cho chất lượng dịch tốt hơn;
+- `Chia cuốn sách này thành các chương.`: để chia tài liệu lớn thành các phần nhỏ hơn, và dịch dần thay vì dịch luôn cả cuốn;
 - `Dịch sang tiếng Việt, dịch cả hình nhé.`: một số tài liệu có nhiều nhãn (label) trên hình ảnh, nếu bạn muốn vừa giữ định dạng gốc vừa _dịch cả chữ nằm bên trong hình_ thì sử dụng câu lệnh này. Một lưu ý nhỏ là dịch cả hình sẽ tốn thời gian hơn (tùy thuộc vào mức độ phức tạp của hình & số lượng hình), ngoài ra nếu AI thấy hình đã dịch chưa được tốt thì nó sẽ quay về dùng hình gốc để đảm bảo chất lượng.
 
 <p align="center">
