@@ -2,6 +2,12 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.30] - 2026-12-14
+- Tăng tốc độ dịch và tinh gọn quy trình cho cả tài liệu ngắn lẫn tài liệu dài:
+  - Nâng ngưỡng kích hoạt chế độ điều phối subagent từ trên 20 trang lên **trên 30 trang**, và kích thước mỗi khúc mặc định từ tối đa 15 trang lên **tối đa 25 trang** — giúp tài liệu 21–30 trang dịch trực tiếp nhanh gọn hơn mà không tốn lượt chia khúc, còn tài liệu trên 30 trang ít khúc hơn và giảm thời gian chờ chuyển giao giữa các subagent.
+  - Tách trọn hướng dẫn dịch chữ trên ảnh (Bước 2.5) sang tệp chuyên biệt `si_figure.md` nạp theo nhu cầu: khi bạn chỉ dịch PDF thông thường (mặc định tắt dịch ảnh), `SKILL.md` nhẹ hơn và không phải nạp phần hướng dẫn dịch ảnh.
+  - Khi bật dịch chữ trên ảnh ở tài liệu dài trên 30 trang: hệ thống tự gom danh sách ảnh có nhãn chữ từ các khúc đã dịch (`fig_labels.json`), giao cho các subagent dịch ảnh chạy song song cuốn chiếu (tối đa 3–4 subagent, mỗi lô 6–8 ảnh) đọc trực tiếp `si_figure.md`, rồi tổng hợp một bảng ánh xạ duy nhất (`translated_figs.json`) cho pha dựng bố cục mà không lo ghi đè lẫn nhau. Nếu riêng một hình có chữ quá nhỏ hoặc mờ, công cụ chỉ dựng lại đúng trang đó ở độ phân giải cao rồi cắt lại đúng hình đó thay vì tách lại toàn bộ tệp PDF.
+
 ## [1.0.29] - 2026-12-14
 - Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py`) được nâng cấp toàn diện ở bước xóa chữ gốc và vẽ chữ tiếng Việt:
   - Hỗ trợ xoay riêng từng nhãn (`angle` từ `-360°` đến `360°`, không cần PyCairo): vẽ sắc nét nhãn trục tung đọc từ dưới lên (`90°`), trục tung phải (`-90°`), và nhãn nghiêng theo phối cảnh sơ đồ (`45°`, `-30°`…).
