@@ -130,6 +130,21 @@ class TestPlanChunks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "total_pages"):
                 chunk_ops.plan_chunks(bool_manifest, repo_root=root)
 
+    def test_plan_chunks_default_max_pages_is_25(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = _write_manifest(root, total_pages=60)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                plan = chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", repo_root=root)
+
+            self.assertEqual(plan["max_pages_per_chunk"], 25)
+            self.assertEqual(
+                [(c["start_page"], c["end_page"]) for c in plan["chunks"]],
+                [(1, 20), (21, 40), (41, 60)],
+            )
+            self.assertIn("Planned 3 chunks for 60 pages (max 25 pages/chunk)", buf.getvalue())
+
 
 class TestCheckMdChunks(unittest.TestCase):
     def _setup_two_chunks(self, root: Path, total_pages: int = 24) -> Path:
@@ -455,23 +470,23 @@ class TestChunkCliEndToEnd(unittest.TestCase):
             assets = ws / "work" / "assets"
             assets.mkdir(parents=True)
             (assets / "fig_p1_1.png").write_bytes(_make_tiny_png(16, 16, (20, 90, 180)))
-            (assets / "fig_p22_1.png").write_bytes(_make_tiny_png(16, 16, (180, 90, 20)))
+            (assets / "fig_p32_1.png").write_bytes(_make_tiny_png(16, 16, (180, 90, 20)))
             _write_manifest(
                 ws,
-                total_pages=22,
+                total_pages=32,
                 figures=[
                     {"file": "fig_p1_1.png", "page": 1, "source": "raster"},
-                    {"file": "fig_p22_1.png", "page": 22, "source": "raster"},
+                    {"file": "fig_p32_1.png", "page": 32, "source": "raster"},
                 ],
             )
 
-            # 1. plan-chunks via CLI
+            # 1. plan-chunks via CLI (default --max-pages=25 splits 32 pages into 2 balanced 16-page chunks)
             p1 = subprocess.run(
                 [sys.executable, "-B", str(SCRIPTS_DIR / "extract_pdf_assets.py"), "plan-chunks"],
                 cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
             )
             self.assertEqual(p1.returncode, 0, p1.stderr)
-            self.assertIn("Planned 2 chunks for 22 pages", p1.stdout)
+            self.assertIn("Planned 2 chunks for 32 pages", p1.stdout)
 
             plan = json.loads((ws / "work" / "chunks" / "plan.json").read_text(encoding="utf-8"))
             self.assertEqual(len(plan["chunks"]), 2)
@@ -480,7 +495,7 @@ class TestChunkCliEndToEnd(unittest.TestCase):
             for ch in plan["chunks"]:
                 md_blocks = []
                 for p in range(ch["start_page"], ch["end_page"] + 1):
-                    math_txt = " Công thức \\( x < y \\)." if p == 18 else ""
+                    math_txt = " Công thức \\( x < y \\)." if p == 24 else ""
                     md_blocks.append(f"<!-- p:{p} -->\nNội dung tiếng Việt đầy đủ trang {p}.{math_txt}\n<!-- /p:{p} -->")
                 (ws / ch["md_file"]).write_text("\n\n".join(md_blocks) + "\n", encoding="utf-8", newline="\n")
             (ws / "work" / "glossary.md").write_text("- torque → mô-men xoắn [đã chú thích lần đầu]\n", encoding="utf-8")
@@ -490,7 +505,7 @@ class TestChunkCliEndToEnd(unittest.TestCase):
                 cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
             )
             self.assertEqual(p2.returncode, 0, p2.stderr)
-            self.assertIn("[CHUNKS MD PASS] Chunks: 2/2 | Pages: 22/22 | Has LaTeX: yes", p2.stdout)
+            self.assertIn("[CHUNKS MD PASS] Chunks: 2/2 | Pages: 32/32 | Has LaTeX: yes", p2.stdout)
             self.assertIn("Glossary entries: 1", p2.stdout)
 
             # 3. Write theme_head.html + Phase 3 HTML chunks
@@ -501,9 +516,9 @@ class TestChunkCliEndToEnd(unittest.TestCase):
                     img_html = ""
                     if p == 1:
                         img_html = '<figure><img src="assets/fig_p1_1.png" alt="Hình 1"></figure>'
-                    elif p == 22:
-                        img_html = '<figure><img src="assets/fig_p22_1.png" alt="Hình 22"></figure>'
-                    math_html = " Công thức \\( x < y \\)." if p == 18 else ""
+                    elif p == 32:
+                        img_html = '<figure><img src="assets/fig_p32_1.png" alt="Hình 32"></figure>'
+                    math_html = " Công thức \\( x < y \\)." if p == 24 else ""
                     secs.append(
                         f'<section id="pdf-page-{p}" class="pdf-page" data-page="{p}">'
                         f'<p class="tag">Nội dung tiếng Việt đầy đủ trang {p}.{math_html}</p>{img_html}</section>'
@@ -523,7 +538,7 @@ class TestChunkCliEndToEnd(unittest.TestCase):
                 cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,
             )
             self.assertEqual(p3.returncode, 0, p3.stderr + p3.stdout)
-            self.assertIn("Assembled 2 chunks (22 pages) -> work/draft.html", p3.stdout)
+            self.assertIn("Assembled 2 chunks (32 pages) -> work/draft.html", p3.stdout)
             self.assertIn("[QA PASS] Base64 images: 2", p3.stdout)
             self.assertIn("Injected MathJax link guard", p3.stdout)
             self.assertIn("Cleaned temp directory", p3.stdout)
@@ -534,9 +549,9 @@ class TestChunkCliEndToEnd(unittest.TestCase):
             html_out = out_file.read_text(encoding="utf-8")
             self.assertIn("data:image/", html_out)
             self.assertIn('id="pdf-page-1"', html_out)
-            self.assertIn('id="pdf-page-22"', html_out)
+            self.assertIn('id="pdf-page-32"', html_out)
             self.assertIn("Content-Security-Policy", html_out)
-            self.assertIn("#pdf-page-12 .tag", html_out.split("</head>", 1)[0])
+            self.assertIn("#pdf-page-17 .tag", html_out.split("</head>", 1)[0])
 
     def test_e2e_pack_html_qa_failure_preserves_work_dir_and_creates_no_output(self) -> None:
         with tempfile.TemporaryDirectory() as td:

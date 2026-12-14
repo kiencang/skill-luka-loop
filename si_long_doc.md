@@ -1,30 +1,30 @@
 # Hướng dẫn Chế độ Tài liệu Dài — Điều phối Subagent (`skill-luka-loop`)
 
-> Tài liệu chuyên trách **dịch PDF dài `> 20` trang (tới `500` trang)** cho Luồng B của skill [`skill-luka-loop`](./SKILL.md). Chỉ nạp và đọc trọn 1 lần tệp này sau Bước 1 khi `total_pages > 20` và môi trường hỗ trợ subagent. *(Nếu `total_pages <= 20` hoặc môi trường không hỗ trợ subagent, bỏ qua tệp này và chạy trực tiếp Bước 2 → Bước 4 trong [`SKILL.md`](./SKILL.md).)*
+> Tài liệu chuyên trách **dịch PDF dài `> 30` trang (tới `500` trang)** cho Luồng B của skill [`skill-luka-loop`](./SKILL.md). Chỉ nạp và đọc trọn 1 lần tệp này sau Bước 1 khi `total_pages > 30` và môi trường hỗ trợ subagent. *(Nếu `total_pages <= 30` hoặc môi trường không hỗ trợ subagent, bỏ qua tệp này và chạy trực tiếp Bước 2 → Bước 4 trong [`SKILL.md`](./SKILL.md).)*
 
 ---
 
 ## Vai trò Agent chính (Điều phối / Coordinator) & Nguyên tắc chung
 
-Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc (chunks) cân bằng `<= 15` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn (fresh context window):
+Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc (chunks) cân bằng `<= 25` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn (fresh context window):
 
 - **Truyền `<WORKDIR>` vào mọi brief:** Vì mỗi subagent có thư mục làm việc mặc định riêng (separate default cwd), Agent chính chạy `pwd` lấy đường dẫn tuyệt đối `<WORKDIR>` ở đầu quy trình và ghi rõ vào brief của từng subagent. Mọi lệnh bash của subagent **bắt buộc** bắt đầu bằng `cd '<WORKDIR>' && ...`, và mọi tệp đọc/ghi dùng đường dẫn dưới `<WORKDIR>/...`.
 - **Luôn tạo subagent MỚI cho mỗi khúc:** Tuyệt đối **không tái sử dụng (do not reuse)** subagent đã chạy xong khúc trước cho khúc sau, để ngữ cảnh mỗi khúc luôn sạch như trang đầu.
 - **Báo cáo ngắn gọn 2–3 dòng:** Yêu cầu mỗi subagent chỉ trả về đường dẫn tệp đã ghi, khoảng trang, trạng thái OK/lỗi — **không** dán nội dung bản dịch hay HTML vào câu trả lời gửi về Agent chính.
-- **Cập nhật tiến độ ngắn gọn cho người dùng (1 dòng kèm bước tiếp theo, không dừng lượt):** Vì thao tác bên trong subagent bị ẩn trên màn hình chính, ở mỗi mốc chuyển pha/khúc (sau `plan-chunks`, sau mỗi khúc dịch `k/K`, sau `check-chunks`, sau khi xong Bước 2.5 nếu bật, sau khi chốt Global CSS, sau khi xong các khúc layout và trước khi chạy đóng gói Bước 4), Agent chính xuất **1 dòng tiến độ ngắn bằng tiếng Việt ngay trong cùng lượt gọi công cụ/subagent tiếp theo** (vd: *"Hoàn tất dịch Khúc 1/4 (trang 1–13). Đang dịch Khúc 2/4 (trang 14–26)..."*; *"Đã chốt giao diện chung. Đang dựng bố cục song song Khúc 1–4..."*). **Tuyệt đối không** dừng lượt hay hỏi xác nhận sau dòng tiến độ — luôn gọi ngay bước kế tiếp trong cùng lượt đó.
+- **Cập nhật tiến độ ngắn gọn cho người dùng (1 dòng kèm bước tiếp theo, không dừng lượt):** Vì thao tác bên trong subagent bị ẩn trên màn hình chính, ở mỗi mốc chuyển pha/khúc (sau `plan-chunks`, sau mỗi khúc dịch `k/K`, sau `check-chunks`, sau khi xong Bước 2.5 nếu bật, sau khi chốt Global CSS, sau khi xong các khúc layout và trước khi chạy đóng gói Bước 4), Agent chính xuất **1 dòng tiến độ ngắn bằng tiếng Việt ngay trong cùng lượt gọi công cụ/subagent tiếp theo** (vd: *"Hoàn tất dịch Khúc 1/3 (trang 1–20). Đang dịch Khúc 2/3 (trang 21–40)..."*; *"Đã chốt giao diện chung. Đang dựng bố cục song song Khúc 1–3..."*). **Tuyệt đối không** dừng lượt hay hỏi xác nhận sau dòng tiến độ — luôn gọi ngay bước kế tiếp trong cùng lượt đó.
 - **Dự phòng khi 1 khúc lỗi/timeout:** Chỉ chạy lại (hoặc chia đôi) đúng khúc đó, giữ nguyên các khúc đã xong.
 
 ---
 
 ## 1. Lập kế hoạch khúc (`plan-chunks`)
 
-Ngay sau khi Bước 1 (`extract`) hoàn tất và báo `total_pages > 20`, lấy `<WORKDIR>` từ `pwd` và tách `manifest.json` thành các khúc cân bằng `<= 15` trang:
+Ngay sau khi Bước 1 (`extract`) hoàn tất và báo `total_pages > 30`, lấy `<WORKDIR>` từ `pwd` và tách `manifest.json` thành các khúc cân bằng `<= 25` trang:
 
 ```bash
-python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/manifest.json' --out-dir 'work/chunks' --max-pages 15
+python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/manifest.json' --out-dir 'work/chunks' --max-pages 25
 ```
 
-- **Contract `plan-chunks`:** `--manifest` *(mặc định `work/assets/manifest.json`)*, `--out-dir` *(mặc định `work/chunks`)*, `--max-pages <int>` *(`5–50`, mặc định `15`)*. Ghi `work/chunks/plan.json` và `work/chunks/chunk_XX_manifest.json` (chỉ chứa hình/trang scan/manual-crop thuộc đúng khoảng trang của khúc đó) rồi in bảng tóm tắt các khúc ra stdout.
+- **Contract `plan-chunks`:** `--manifest` *(mặc định `work/assets/manifest.json`)*, `--out-dir` *(mặc định `work/chunks`)*, `--max-pages <int>` *(`5–50`, mặc định `25`)*. Ghi `work/chunks/plan.json` và `work/chunks/chunk_XX_manifest.json` (chỉ chứa hình/trang scan/manual-crop thuộc đúng khoảng trang của khúc đó) rồi in bảng tóm tắt các khúc ra stdout.
 
 ---
 

@@ -4,7 +4,7 @@
   extract      --pdf <in.pdf> [--out-dir work/assets] [--dpi 180] [--max-meta-bytes 16384] [--max-meta-words 20]
   render       --pdf <in.pdf> [--out-dir work/pages] [--pages '1-8'] [--scale 2.5]
   crop         --spec work/crop_spec.json [--out-dir work/assets]
-  plan-chunks  [--manifest work/assets/manifest.json] [--out-dir work/chunks] [--max-pages 15]
+  plan-chunks  [--manifest work/assets/manifest.json] [--out-dir work/chunks] [--max-pages 25]
   check-chunks [--plan work/chunks/plan.json] [--glossary work/glossary.md]
 """
 
@@ -43,7 +43,7 @@ def main() -> None:
     p_plan = sub.add_parser("plan-chunks", help="Split manifest.json into balanced page chunks for subagents")
     p_plan.add_argument("--manifest", default="work/assets/manifest.json")
     p_plan.add_argument("--out-dir", default="work/chunks")
-    p_plan.add_argument("--max-pages", default="15")
+    p_plan.add_argument("--max-pages", default="25")
 
     p_check = sub.add_parser("check-chunks", help="Verify Phase 2 chunk Markdown files cover pages 1..N")
     p_check.add_argument("--plan", default="work/chunks/plan.json")

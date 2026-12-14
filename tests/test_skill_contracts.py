@@ -169,7 +169,7 @@ class TestDocumentedCommands(unittest.TestCase):
              "--max-meta-words=20", "--out-dir=work/assets"]),
             ("extract_pdf_assets.py", ["render", "--pdf", "a.pdf"], ["--scale=2.5", "--out-dir=work/pages"]),
             ("extract_pdf_assets.py", ["crop", "--spec", "s.json"], ["--out-dir=work/assets"]),
-            ("extract_pdf_assets.py", ["plan-chunks"], ["--manifest=work/assets/manifest.json", "--out-dir=work/chunks", "--max-pages=15"]),
+            ("extract_pdf_assets.py", ["plan-chunks"], ["--manifest=work/assets/manifest.json", "--out-dir=work/chunks", "--max-pages=25"]),
             ("extract_pdf_assets.py", ["check-chunks"], ["--plan=work/chunks/plan.json", "--glossary=work/glossary.md"]),
             ("pack_html.py", ["--html", "d.html", "--out", "o.html"], ["--quality=95", "--max-width=1400"]),
             ("pack_html.py", ["--head", "work/theme_head.html", "--plan", "work/chunks/plan.json", "--out", "o.html"],
