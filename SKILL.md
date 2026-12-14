@@ -83,47 +83,9 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
 
 ### Bước 2.5: Việt hóa Nhãn chữ Trực tiếp trên Ảnh Nhóm B (`scripts/translate_figure.py`) — Tùy chọn (Mặc định TẮT)
 
-> **Công tắc bật/tắt (Mặc định TẮT):** **BỎ QUA toàn bộ Bước 2.5** (không gọi `translate_figure.py check/ocr/apply`) nếu người dùng chỉ yêu cầu dịch PDF sang tiếng Việt thông thường — khi đó giữ ảnh gốc và đưa bản dịch nhãn `[FIG-LABELS]` vào `<span class="fig-labels">` cuối `<figcaption>` ở Bước 3 (hệt quy trình tiêu chuẩn trước khi có dịch ảnh). **CHỈ BẬT Bước 2.5** khi yêu cầu của người dùng có ý muốn dịch ảnh (vd: *"dịch cả ảnh"*, *"bao gồm dịch ảnh"*, *"dịch luôn chữ trong hình"*, *"Việt hóa ảnh/hình"*, *"translate images/figures"*…).
+> **Công tắc bật/tắt (Mặc định TẮT):** **BỎ QUA toàn bộ Bước 2.5** (không nạp `si_figure.md`, không gọi `translate_figure.py check/ocr/apply`) nếu người dùng chỉ yêu cầu dịch PDF sang tiếng Việt thông thường — khi đó giữ ảnh gốc và đưa bản dịch nhãn `[FIG-LABELS]` vào `<span class="fig-labels">` cuối `<figcaption>` ở Bước 3 (hệt quy trình tiêu chuẩn trước khi có dịch ảnh). **CHỈ BẬT Bước 2.5** khi yêu cầu của người dùng có ý muốn dịch ảnh (vd: *"dịch cả ảnh"*, *"bao gồm dịch ảnh"*, *"dịch luôn chữ trong hình"*, *"Việt hóa ảnh/hình"*, *"translate images/figures"*…).
 >
-> **Áp dụng có chọn lọc (Triage khi đã BẬT):** Chỉ chạy cho ảnh **Nhóm B** có nhãn chữ tiếng Anh rõ ràng (biểu đồ, sơ đồ giải phẫu, infographic, hình minh họa có nhãn trong hình). **Bỏ qua** ảnh chụp không có chữ, hình đã là tiếng Việt, sơ đồ **Nhóm A** (dựng bằng HTML/CSS ở Bước 3), hoặc hình có chữ đè lên nền ảnh chụp/y khoa quá rối mà xóa nền sẽ làm hỏng chi tiết quan trọng (những hình này giữ ảnh gốc kèm `<span class="fig-labels">` ở Bước 3).
-
-1. **Kiểm tra công cụ (1 lần/phiên khi có ảnh cần Việt hóa):**
-   ```bash
-   python3 -B scripts/translate_figure.py check
-   ```
-   Công cụ chạy thuần xử lý ảnh (**Tesseract OCR + OpenCV + Pillow + PyCairo**, **không dùng PyMuPDF**). Nếu lệnh báo thiếu thư viện (`exit != 0`), tự động bỏ qua Bước 2.5 và lùi về hiển thị `<span class="fig-labels">` trong `<figcaption>` ở Bước 3 — không dừng quy trình dịch.
-2. **Đảm bảo ảnh đầu vào sắc nét & đúng chiều:** Nếu ảnh Nhóm B bị xoay 90° hoặc chữ nhỏ/mờ (DPI mặc định `180` quá thấp cho OCR), chạy lại `extract --dpi 300` (hoặc `render --scale 3.0` + `crop`) trước khi chạy `ocr`; có thể truyền `--rotate 90|180|270` (theo chiều kim đồng hồ) trực tiếp cho `ocr` và ghi `"rotate"` vào `spec.json`.
-3. **Quy trình 2 bước `ocr` → `apply` (Agent-in-the-loop):**
-   - **Quét tọa độ chữ (`ocr`):**
-     ```bash
-     python3 -B scripts/translate_figure.py ocr --img 'work/assets/<fig>.png' --out 'work/<fig>_ocr.json' [--rotate 0|90|180|270]
-     ```
-     *Contract `ocr`:* Tìm nhãn qua 2 giai đoạn: (1) quét cả ảnh bằng Tesseract trên ảnh thường, ảnh đảo màu và ảnh nhị phân hóa cục bộ; (2) cắt riêng từng dòng ứng viên rồi đọc lại, nên bắt được nhãn trên dải/ô màu, đọc đủ nhãn bị cắt cụt và thu khung sát chữ. Chỉ giữ dòng đủ tin cậy (dòng ngắn cần độ tin cậy cao), nên hình vẽ hiếm khi bị đọc thành chữ; số và công thức ngắn (`H2O`, `CO2`) có thể bị bỏ qua vì không cần dịch. Ghi `image_size`, `rotate` và `lines[]` (`box` pixel, `norm_box`, `text`, `fg_mode`, `fg_rgb` màu chữ gốc, `bg_uniform`, `bg_rgb` màu nền RGB khớp `bg_color`). OCR vẫn có thể sót nhãn, nhất là chữ xoay hoặc nghiêng (chữ dọc dùng `--rotate`): luôn đối chiếu ảnh gốc.
-   - **Lập tệp đặc tả `work/<fig>_spec.json`:** Đối chiếu `work/<fig>_ocr.json` + ảnh gốc + khối `[FIG-LABELS]` đã dịch ở Bước 2 để gom các dòng rời thành khối câu hoàn chỉnh, bổ sung nhãn OCR đọc sót và điền bản dịch tiếng Việt. **Chỉ đưa vào `items` nhãn có chữ cần Việt hóa**; số, số trên trục, đơn vị (`nm`, `kJ/kg`), ký hiệu và công thức toán/lý/hóa (`E = mc²`, `F = ma`, `H₂O`) không cần dịch thì không đưa vào, để `apply` giữ nguyên nét gốc:
-     ```json
-     {
-       "rotate": 0,
-       "items": [
-         {
-           "erase_box": [120, 40, 480, 95],
-           "draw_box": [110, 38, 495, 98],
-           "text": "Tiêu đề tiếng Việt",
-           "erase_mode": "auto",
-           "weight": "bold",
-           "align": "center",
-           "valign": "middle",
-           "max_size": 24
-         }
-       ],
-       "curved_items": []
-     }
-     ```
-     *(Trường tùy chọn của mỗi phần tử trong `items`: `angle` (độ xoay ngược chiều kim đồng hồ cho riêng nhãn đó, mặc định `0`; dùng `90` cho nhãn trục tung trái đọc từ dưới lên, `-90` cho trục tung phải, hoặc góc xiên như `45`/`-30` — không cần PyCairo), `weight` `"regular"|"bold"` (mặc định `"regular"`), `erase_mode` `"auto"|"solid"|"inpaint_dark"|"inpaint_light"|"inpaint_both"|"none"`, `bg_color` `[r,g,b]`, `color` `[r,g,b]` (mặc định lấy màu chữ gốc trong khung), `min_size`, `line_spacing`, `pad` (đệm quanh `erase_box`, mặc định `3` px; đặt `0` — kết hợp `"solid"` + `bg_color` nếu nền đồng nhất — khi nhãn nằm trong thanh/ô hẹp sát viền). `curved_items` dùng PyCairo cho chữ chạy cong theo cung tròn: `text`, `cx`, `cy`, `radius`, `center_angle_deg`, `font_size`, `clockwise`, `color`, `letter_spacing`, và `erase_arc` `{r_in, r_out, start_angle_deg, end_angle_deg, bg_color}`.)*
-   - **Xóa chữ & ghi đè tiếng Việt (`apply`):**
-     ```bash
-     python3 -B scripts/translate_figure.py apply --img 'work/assets/<fig>.png' --spec 'work/<fig>_spec.json' --out 'work/assets/<fig>_vi.png'
-     ```
-   - **Bắt buộc kiểm duyệt bằng mắt:** Mở xem `work/assets/<fig>_vi.png` và đọc các dòng `WARN item #...` trên stdout của `apply` nếu có (xóa trượt `0` pixel hoặc chữ tràn `draw_box`); đảm bảo không sót chữ tiếng Anh cần dịch, không tràn viền hay đè lên biểu tượng, dấu tiếng Việt sắc nét. Nếu chưa đạt, chỉnh `spec.json` rồi chạy lại `apply` — **tối đa 3 lần `apply` cho mỗi hình**. Sau lần thứ 3 vẫn còn lỗi: nếu chỉ là lỗi nhẹ không mất thông tin (vệt mờ nhỏ, cỡ chữ chưa đều) thì dùng ảnh đã dịch; nếu còn sót chữ tiếng Anh cần dịch hoặc xóa/đè mất nét hình, số liệu thì bỏ ảnh dịch, giữ `src="assets/<fig>.png"` và đưa nhãn vào `<span class="fig-labels">` như khi không bật Bước 2.5. Ảnh đạt chuẩn sẽ được nhúng bằng `src="assets/<fig>_vi.png"` ở Bước 3 (và bỏ `<span class="fig-labels">` cho hình đó).
+> **Khi đã BẬT và bài có ảnh Nhóm B mang nhãn chữ cần Việt hóa (`[FIG-LABELS]`):** nạp bằng `get_skill_resources` và **đọc trọn 1 lần** [si_figure.md](./si_figure.md) rồi thực hiện theo đúng quy trình `check` → `ocr` → `spec.json` → `apply` → kiểm duyệt bằng mắt trong tệp đó. *(Không đọc `si_figure.md` khi Bước 2.5 tắt hoặc bài không có nhãn chữ cần Việt hóa trên ảnh Nhóm B.)*
 
 ### Bước 3: Nạp `si_layout.md` & Tái tạo Từng Trang vào `work/draft.html`
 

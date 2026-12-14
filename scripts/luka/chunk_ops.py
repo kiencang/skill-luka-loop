@@ -44,7 +44,8 @@ _PAGE_ID_RX = re.compile(r"^pdf-page-(\d+)$")
 _FENCED_CODE_RX = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
 _INLINE_CODE_RX = re.compile(r"`[^`\n]+`")
 _LATEX_DELIM_RX = re.compile(r"\\\(|\\\[")
-_FIG_LABELS_BLOCK_RX = re.compile(r"\[FIG-LABELS\].*?\[/FIG-LABELS\]", re.IGNORECASE | re.DOTALL)
+_FIG_BLOCK_RX = re.compile(r"\[FIG:\s*([^\]\n]+?)\s*\]((?:(?!\[FIG:).)*?)\[/FIG\]", re.IGNORECASE | re.DOTALL)
+_FIG_LABELS_BLOCK_RX = re.compile(r"\[FIG-LABELS\](.*?)\[/FIG-LABELS\]", re.IGNORECASE | re.DOTALL)
 _MD_MARKER_TAG_RX = re.compile(
     r"<!--.*?-->|\[/?(?:HEADER|FOOTER|FIG-LABELS|DIAGRAM-A|CALLOUT|FN|FIG)\]|\[(?:FIG|TBL-IMG):[^\]\n]*\]",
     re.IGNORECASE | re.DOTALL,
@@ -430,6 +431,56 @@ def _has_latex_outside_code(md_text: str) -> bool:
     return bool(_LATEX_DELIM_RX.search(stripped))
 
 
+def _normalize_fig_ref(raw: str) -> str:
+    cleaned = raw.strip().replace("\\", "/")
+    for prefix in ("work/assets/", "assets/"):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix) :]
+    return cleaned.strip()
+
+
+def _extract_page_fig_labels(page_md: str, page_num: int, chunk_id: str) -> list[dict[str, Any]]:
+    """Extract `[FIG-LABELS]` blocks on one Markdown page along with their enclosing `[FIG: <file>]` name."""
+    entries: list[dict[str, Any]] = []
+    consumed_spans: list[tuple[int, int]] = []
+
+    for fig_match in _FIG_BLOCK_RX.finditer(page_md):
+        consumed_spans.append(fig_match.span())
+        fig_file = _normalize_fig_ref(fig_match.group(1))
+        fig_body = fig_match.group(2)
+        label_parts = [
+            m.group(1).strip()
+            for m in _FIG_LABELS_BLOCK_RX.finditer(fig_body)
+            if m.group(1).strip()
+        ]
+        if label_parts:
+            entries.append(
+                {
+                    "file": fig_file or None,
+                    "page": page_num,
+                    "chunk_id": chunk_id,
+                    "labels": "\n".join(label_parts),
+                }
+            )
+
+    for lbl_match in _FIG_LABELS_BLOCK_RX.finditer(page_md):
+        start, end = lbl_match.span()
+        if any(s <= start and end <= e for s, e in consumed_spans):
+            continue
+        text = lbl_match.group(1).strip()
+        if text:
+            entries.append(
+                {
+                    "file": None,
+                    "page": page_num,
+                    "chunk_id": chunk_id,
+                    "labels": text,
+                }
+            )
+
+    return entries
+
+
 def _count_md_comparable_words(md_page_body: str) -> int:
     """Count prose/table/caption words in one Markdown page, ignoring intermediate tags and `[FIG-LABELS]`."""
     text = _FIG_LABELS_BLOCK_RX.sub(" ", md_page_body)
@@ -536,13 +587,14 @@ def check_md_chunks(
 ) -> dict[str, Any]:
     """Verify all Phase 2 chunk Markdown files cover pages 1..total_pages cleanly before Phase 3."""
     root = _workspace_root(repo_root)
-    _, plan = _load_and_validate_plan(plan_path, root)
+    safe_plan, plan = _load_and_validate_plan(plan_path, root)
     total_pages: int = plan["total_pages"]
     chunks: list[dict[str, Any]] = plan["chunks"]
 
     errors: list[str] = []
     has_latex = False
     fig_label_blocks = 0
+    fig_label_entries: list[dict[str, Any]] = []
     total_checked_pages = 0
     all_pages_md: dict[int, str] = {}
 
@@ -562,6 +614,8 @@ def check_md_chunks(
         errors.extend(page_errs)
         total_checked_pages += len(pages)
         all_pages_md.update(pages)
+        for pno in sorted(pages):
+            fig_label_entries.extend(_extract_page_fig_labels(pages[pno], pno, cid))
         if _has_latex_outside_code(md_text):
             has_latex = True
         fig_label_blocks += len(_FIG_LABELS_BLOCK_RX.findall(md_text))
@@ -590,18 +644,40 @@ def check_md_chunks(
     sample_pages = _select_css_sample_pages(all_pages_md, total_pages)
     sample_str = ", ".join(f"{p} ({reason})" for p, reason in sample_pages)
 
+    fig_labels_rel: str | None = None
+    fig_labels_target = _resolve_workspace_output_file(
+        safe_plan.parent / "fig_labels.json", "fig_labels.json", repo_root=root
+    )
+    if fig_label_entries:
+        fig_labels_payload = {
+            "count": len(fig_label_entries),
+            "figures": fig_label_entries,
+        }
+        fig_labels_target.write_text(
+            json.dumps(fig_labels_payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        fig_labels_rel = _rel_posix(fig_labels_target, root)
+    elif fig_labels_target.is_file():
+        fig_labels_target.unlink()
+
     latex_flag = "yes" if has_latex else "no"
     print(
         f"[CHUNKS MD PASS] Chunks: {len(chunks)}/{len(chunks)} | Pages: {total_checked_pages}/{total_pages} | "
         f"Has LaTeX: {latex_flag} | Fig-label blocks: {fig_label_blocks} | Glossary entries: {glossary_entries}"
     )
     print(f"Sample pages for Global CSS ({len(sample_pages)} pages): {sample_str}")
+    if fig_labels_rel is not None:
+        print(f"Figure labels index ({len(fig_label_entries)} figures, optional Step 2.5): {fig_labels_rel}")
     return {
         "chunks": len(chunks),
         "pages": total_checked_pages,
         "total_pages": total_pages,
         "has_latex": has_latex,
         "fig_label_blocks": fig_label_blocks,
+        "fig_labels_file": fig_labels_rel,
+        "fig_labels": fig_label_entries,
         "glossary_entries": glossary_entries,
         "sample_pages": [{"page": p, "reason": reason} for p, reason in sample_pages],
     }

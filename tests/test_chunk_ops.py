@@ -184,9 +184,108 @@ class TestCheckMdChunks(unittest.TestCase):
             self.assertEqual(res["pages"], 22)
             self.assertTrue(res["has_latex"])
             self.assertEqual(res["fig_label_blocks"], 1)
+            self.assertEqual(res["fig_labels_file"], "work/chunks/fig_labels.json")
+            self.assertEqual(
+                res["fig_labels"],
+                [{"file": "fig_p5_1.png", "page": 5, "chunk_id": "chunk_01", "labels": "Speed -> Tốc độ"}],
+            )
             self.assertEqual(res["glossary_entries"], 2)
             self.assertIn("[CHUNKS MD PASS]", buf.getvalue())
             self.assertIn("Has LaTeX: yes", buf.getvalue())
+            self.assertIn(
+                "Figure labels index (1 figures, optional Step 2.5): work/chunks/fig_labels.json",
+                buf.getvalue(),
+            )
+
+            fig_index_path = root / "work" / "chunks" / "fig_labels.json"
+            self.assertTrue(fig_index_path.is_file())
+            self.assertNotIn(b"\r\n", fig_index_path.read_bytes())
+            self.assertEqual(
+                json.loads(fig_index_path.read_text(encoding="utf-8")),
+                {
+                    "count": 1,
+                    "figures": [{"file": "fig_p5_1.png", "page": 5, "chunk_id": "chunk_01", "labels": "Speed -> Tốc độ"}],
+                },
+            )
+
+    def test_check_md_chunks_fig_labels_index_multiline_prefix_stray_and_stale_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._setup_two_chunks(root, total_pages=22)
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+
+            for ch in plan["chunks"]:
+                blocks = []
+                for p in range(ch["start_page"], ch["end_page"] + 1):
+                    extra = ""
+                    if p == 2:
+                        extra = (
+                            "\n[FIG: fig_p2_unclosed.png]\nHình 1 bị quên thẻ đóng.\n"
+                            "[FIG: fig_p2_1.png]\nẢnh không có nhãn chữ.\n[/FIG]\n"
+                            "[FIG: assets/fig_p2_2.png]\nHình 2.\n[FIG-LABELS]\n"
+                            "(a) Input -> Đầu vào\n(b) Output -> Đầu ra\n[/FIG-LABELS]\n[/FIG]\n"
+                        )
+                    elif p == 15:
+                        extra = (
+                            "\n[FIG: work/assets/custom_crop_p15.png]\n"
+                            "[FIG-LABELS] Pressure -> Áp suất [/FIG-LABELS]\n[/FIG]\n"
+                            "[FIG-LABELS] Stray -> Nhãn rời [/FIG-LABELS]\n"
+                        )
+                    blocks.append(f"<!-- p:{p} -->\nNội dung trang {p}.{extra}\n<!-- /p:{p} -->")
+                (root / ch["md_file"]).write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                res = chunk_ops.check_md_chunks(plan_path, repo_root=root)
+
+            self.assertEqual(res["fig_label_blocks"], 3)
+            self.assertEqual(res["fig_labels_file"], "work/chunks/fig_labels.json")
+            self.assertEqual(
+                res["fig_labels"],
+                [
+                    {
+                        "file": "fig_p2_2.png",
+                        "page": 2,
+                        "chunk_id": "chunk_01",
+                        "labels": "(a) Input -> Đầu vào\n(b) Output -> Đầu ra",
+                    },
+                    {
+                        "file": "custom_crop_p15.png",
+                        "page": 15,
+                        "chunk_id": "chunk_02",
+                        "labels": "Pressure -> Áp suất",
+                    },
+                    {
+                        "file": None,
+                        "page": 15,
+                        "chunk_id": "chunk_02",
+                        "labels": "Stray -> Nhãn rời",
+                    },
+                ],
+            )
+            self.assertIn(
+                "Figure labels index (3 figures, optional Step 2.5): work/chunks/fig_labels.json",
+                buf.getvalue(),
+            )
+            fig_index_path = root / "work" / "chunks" / "fig_labels.json"
+            self.assertTrue(fig_index_path.is_file())
+
+            # Remove all [FIG-LABELS] and re-run -> stale fig_labels.json must be cleaned up
+            for ch in plan["chunks"]:
+                blocks = [
+                    f"<!-- p:{p} -->\nNội dung trang {p}.\n<!-- /p:{p} -->"
+                    for p in range(ch["start_page"], ch["end_page"] + 1)
+                ]
+                (root / ch["md_file"]).write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                res2 = chunk_ops.check_md_chunks(plan_path, repo_root=root)
+            self.assertEqual(res2["fig_label_blocks"], 0)
+            self.assertIsNone(res2["fig_labels_file"])
+            self.assertEqual(res2["fig_labels"], [])
+            self.assertFalse(fig_index_path.exists())
+            self.assertNotIn("Figure labels index", buf2.getvalue())
 
     def test_check_md_chunks_ignores_latex_inside_code_spans(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -202,6 +301,8 @@ class TestCheckMdChunks(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 res = chunk_ops.check_md_chunks(plan_path, repo_root=root)
             self.assertFalse(res["has_latex"])
+            self.assertIsNone(res["fig_labels_file"])
+            self.assertFalse((root / "work" / "chunks" / "fig_labels.json").exists())
             self.assertEqual(res["glossary_entries"], 0)
 
     def test_check_md_chunks_rejects_missing_empty_unclosed_and_out_of_order_pages(self) -> None:

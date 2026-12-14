@@ -16,7 +16,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 DOCS = sorted(REPO_ROOT.glob("*.md"))
-INSTRUCTION_DOCS = [REPO_ROOT / n for n in ("SKILL.md", "si_translation.md", "si_layout.md", "si_split.md", "si_long_doc.md")]
+INSTRUCTION_DOCS = [
+    REPO_ROOT / n
+    for n in ("SKILL.md", "si_translation.md", "si_layout.md", "si_split.md", "si_long_doc.md", "si_figure.md")
+]
 
 # A command starts at `python3 -B scripts/<name>.py` and ends at a backtick or end of line.
 _CMD_RX = re.compile(r"python3 -B (scripts/[A-Za-z0-9_]+\.py)([^`\n]*)")
@@ -178,7 +181,12 @@ class TestDocumentedCommands(unittest.TestCase):
             ("split_pdf_book.py", ["split", "--pdf", "b.pdf", "--spec", "p.json"],
              ["--out-dir=artifacts/file_generation/ttl=63d/intermediate/book-split"]),
         ]
-        skill_text = _read(REPO_ROOT / "SKILL.md") + _read(REPO_ROOT / "si_split.md") + _read(REPO_ROOT / "si_long_doc.md")
+        skill_text = (
+            _read(REPO_ROOT / "SKILL.md")
+            + _read(REPO_ROOT / "si_split.md")
+            + _read(REPO_ROOT / "si_long_doc.md")
+            + _read(REPO_ROOT / "si_figure.md")
+        )
         for script, argv, expected in cases:
             with self.subTest(script=script, argv=argv):
                 forwarded = _forwarded_argv(script, argv)
