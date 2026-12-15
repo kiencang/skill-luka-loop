@@ -12,6 +12,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import unicodedata
 from pathlib import Path
@@ -300,6 +301,9 @@ def _validate_spec_payload(spec: Any, spec_path: Path) -> tuple[int, list[dict[s
             ang = _validate_finite_number(item["angle"], f"items[{idx}].angle")
             if ang < -360.0 or ang > 360.0:
                 raise ValueError(f"Invalid angle in items[{idx}]: {ang} (expected -360..360 degrees).")
+        if item.get("group") is not None:
+            if not isinstance(item["group"], str) or len(item["group"].strip()) > 64:
+                raise ValueError(f"Invalid group in items[{idx}]: expected a string (<= 64 chars).")
 
     curved_items = spec.get("curved_items")
     if curved_items is None:
@@ -1249,6 +1253,60 @@ def _measure_text_block(
     return max_lw, ink_h, bbs, top_ink, lh
 
 
+def _fit_text_layout(
+    draw: Any,
+    bw: int,
+    bh: int,
+    text: str,
+    font_path: str,
+    *,
+    max_size: int,
+    min_size: int = 11,
+    line_spacing: float = 1.18,
+) -> tuple[Any, list[str], list[tuple[int, int, int, int]], float, float, float, float, bool]:
+    """Find the largest font size in `[min_size, max_size]` whose wrapped ink fits `(bw, bh)`."""
+    from PIL import ImageFont
+
+    eff_min = min(min_size, max_size)
+    for size in range(max_size, eff_min - 1, -1):
+        font = ImageFont.truetype(font_path, size)
+        lines = _wrap_text(draw, text, font, bw)
+        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
+        if max_lw <= bw + 2 and ink_h <= bh + 2:
+            return font, lines, bbs, top_ink, max_lw, ink_h, lh, False
+
+    font = ImageFont.truetype(font_path, eff_min)
+    lines = _wrap_text(draw, text, font, bw)
+    max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
+    overflow = bool(max_lw > bw + 2 or ink_h > bh + 2)
+    return font, lines, bbs, top_ink, max_lw, ink_h, lh, overflow
+
+
+def _measure_needed_layout_at_size(
+    draw: Any,
+    text: str,
+    font_path: str,
+    size: int,
+    *,
+    bw: int,
+    line_spacing: float = 1.18,
+) -> tuple[int, int]:
+    """Estimate layout `(width, height)` in pixels needed to render `text` cleanly at `size`."""
+    from PIL import ImageFont
+
+    font = ImageFont.truetype(font_path, size)
+    raw_lines = [ln for ln in text.split("\n") if ln]
+    if not raw_lines:
+        return 0, 0
+    raw_w, raw_h, _, _, _ = _measure_text_block(draw, raw_lines, font, line_spacing)
+    if len(raw_lines) == 1 and raw_w > bw * 1.8:
+        wrapped = _wrap_text(draw, text, font, bw)
+        wrap_w, wrap_h, _, _, _ = _measure_text_block(draw, wrapped, font, line_spacing)
+        if wrap_w <= bw + 2:
+            return int(math.ceil(wrap_w)), int(math.ceil(wrap_h))
+    return int(math.ceil(raw_w)), int(math.ceil(raw_h))
+
+
 def _draw_fitted_text(
     draw: Any,
     box_px: tuple[int, int, int, int],
@@ -1262,31 +1320,23 @@ def _draw_fitted_text(
     valign: str = "middle",
     line_spacing: float = 1.18,
 ) -> dict[str, Any]:
-    from PIL import ImageFont
-
     x0, y0, x1, y1 = box_px
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
 
-    chosen = None
-    for size in range(max_size, min_size - 1, -1):
-        font = ImageFont.truetype(font_path, size)
-        lines = _wrap_text(draw, text, font, bw)
-        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
-        if max_lw <= bw + 2 and ink_h <= bh + 2:
-            chosen = (font, lines, bbs, top_ink, max_lw, ink_h, lh)
-            break
-
-    if chosen is None:
-        font = ImageFont.truetype(font_path, min_size)
-        lines = _wrap_text(draw, text, font, bw)
-        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
-        chosen = (font, lines, bbs, top_ink, max_lw, ink_h, lh)
-
-    chosen_font, chosen_lines, chosen_bbs, top_ink, max_lw, ink_h, chosen_lh = chosen
+    chosen_font, chosen_lines, chosen_bbs, top_ink, max_lw, ink_h, chosen_lh, overflow = _fit_text_layout(
+        draw,
+        bw,
+        bh,
+        text,
+        font_path,
+        max_size=max_size,
+        min_size=min_size,
+        line_spacing=line_spacing,
+    )
     if not chosen_lines:
         return {
-            "font_size": min_size,
+            "font_size": min(min_size, max_size),
             "lines": 0,
             "text_w": 0,
             "text_h": 0,
@@ -1319,7 +1369,7 @@ def _draw_fitted_text(
         "text_h": int(round(ink_h)),
         "box_w": bw,
         "box_h": bh,
-        "overflow": bool(max_lw > bw + 2 or ink_h > bh + 2),
+        "overflow": overflow,
     }
 
 
@@ -1483,8 +1533,14 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
                 pil_img = _draw_curved_text_cairo(pil_img, c_item)
 
     # 4. Draw rectangular (horizontal or rotated) Vietnamese labels with Pillow (libraqm)
+    # Two-pass layout: Pass 1 measures every label, unifies font sizes within each `group`, and warns
+    # whenever a label shrinks below its target size (reporting the exact box size needed at target size).
     draw = ImageDraw.Draw(pil_img)
     font_cache: dict[str, str] = {}
+    max_dim = max(pil_img.width, pil_img.height, 1)
+    draw_plans: list[dict[str, Any]] = []
+    groups: dict[str, list[dict[str, Any]]] = {}
+
     for idx, item, draw_px, detected_fg_bgr in resolved_items:
         text = unicodedata.normalize("NFC", str(item.get("text", ""))).strip()
         if not text:
@@ -1501,56 +1557,172 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
 
         angle_deg = float(item["angle"]) if item.get("angle") is not None else 0.0
         has_rotation = abs(angle_deg % 360.0) > 1e-6 and abs((angle_deg % 360.0) - 360.0) > 1e-6
+        bw = max(1, draw_px[2] - draw_px[0])
+        bh = max(1, draw_px[3] - draw_px[1])
+        layout_w, layout_h = _rotated_text_box_size(bw, bh, angle_deg, max_dim) if has_rotation else (bw, bh)
 
         min_size = int(item["min_size"]) if item.get("min_size") is not None else 11
-        if has_rotation:
-            _, layout_h = _rotated_text_box_size(
-                max(1, draw_px[2] - draw_px[0]),
-                max(1, draw_px[3] - draw_px[1]),
-                angle_deg,
-                max(pil_img.width, pil_img.height, 1),
-            )
-            default_max = max(min_size, min(42, max(14, int(layout_h * 0.72))))
-        else:
-            default_max = max(min_size, min(42, max(14, int((draw_px[3] - draw_px[1]) * 0.72))))
-        max_size = int(item["max_size"]) if item.get("max_size") is not None else default_max
-        align = str(item.get("align") or ("center" if has_rotation else "left")).strip().lower()
-        valign = str(item.get("valign") or "middle").strip().lower()
-        line_spacing = float(item["line_spacing"]) if item.get("line_spacing") is not None else 1.18
+        default_max = max(min_size, min(42, max(14, int(layout_h * 0.72))))
+        explicit_max = int(item["max_size"]) if item.get("max_size") is not None else None
+        group_name = str(item["group"]).strip() if item.get("group") is not None else ""
+        group_key = group_name or None
 
-        if has_rotation:
+        plan: dict[str, Any] = {
+            "idx": idx,
+            "draw_px": draw_px,
+            "bw": bw,
+            "bh": bh,
+            "layout_w": layout_w,
+            "layout_h": layout_h,
+            "text": text,
+            "font_path": font_cache[weight],
+            "color_rgb": color_rgb,
+            "angle_deg": angle_deg,
+            "has_rotation": has_rotation,
+            "min_size": min_size,
+            "default_max": default_max,
+            "explicit_max": explicit_max,
+            "group": group_key,
+            "align": str(item.get("align") or ("center" if has_rotation else "left")).strip().lower(),
+            "valign": str(item.get("valign") or "middle").strip().lower(),
+            "line_spacing": float(item["line_spacing"]) if item.get("line_spacing") is not None else 1.18,
+        }
+        draw_plans.append(plan)
+        if group_key is not None:
+            groups.setdefault(group_key, []).append(plan)
+
+    # Pass 1a: Resolve target_max (unified within multi-item groups so descender jitter disappears).
+    group_targets: dict[str, int] = {}
+    for gname, gplans in groups.items():
+        if len(gplans) < 2:
+            continue
+        explicit_vals = [p["explicit_max"] for p in gplans if p["explicit_max"] is not None]
+        if explicit_vals:
+            g_target = int(round(statistics.median(explicit_vals)))
+        else:
+            g_target = int(round(statistics.median(p["default_max"] for p in gplans)))
+        group_targets[gname] = g_target
+
+    # Pass 1b: Measure natural fit_size for every label.
+    for plan in draw_plans:
+        gname = plan["group"]
+        if gname is not None and gname in group_targets:
+            target_max = max(plan["min_size"], group_targets[gname])
+        else:
+            target_max = plan["explicit_max"] if plan["explicit_max"] is not None else plan["default_max"]
+        plan["target_max"] = target_max
+        fit_font, _, _, _, _, _, _, fit_overflow = _fit_text_layout(
+            draw,
+            plan["layout_w"],
+            plan["layout_h"],
+            plan["text"],
+            plan["font_path"],
+            max_size=target_max,
+            min_size=plan["min_size"],
+            line_spacing=plan["line_spacing"],
+        )
+        plan["fit_size"] = int(fit_font.size)
+        plan["fit_overflow"] = fit_overflow
+        plan["final_max"] = target_max
+        plan["final_min"] = plan["min_size"]
+
+    def _format_needed_hint(plan: dict[str, Any], target_sz: int) -> str:
+        need_w, need_h = _measure_needed_layout_at_size(
+            draw,
+            plan["text"],
+            plan["font_path"],
+            target_sz,
+            bw=plan["layout_w"],
+            line_spacing=plan["line_spacing"],
+        )
+        if not plan["has_rotation"]:
+            return f"needs {need_w}x{need_h}px at {target_sz}px"
+        rad = math.radians(plan["angle_deg"])
+        if abs(math.sin(rad)) >= 0.999:
+            return f"needs {need_h}x{need_w}px at {target_sz}px"
+        if abs(math.cos(rad)) >= 0.999:
+            return f"needs {need_w}x{need_h}px at {target_sz}px"
+        return f"rotated layout needs {need_w}x{need_h}px at {target_sz}px"
+
+    # Pass 1c: Lock uniform size within each multi-item group & emit shrinkage diagnostics.
+    group_finals: dict[str, int] = {}
+    for gname, gplans in groups.items():
+        if len(gplans) < 2:
+            continue
+        g_final = min(p["fit_size"] for p in gplans)
+        group_finals[gname] = g_final
+        for p in gplans:
+            p["final_max"] = g_final
+            p["final_min"] = min(p["min_size"], g_final)
+
+    for plan in draw_plans:
+        raw_lbl = " ".join(plan["text"].split())
+        preview = (raw_lbl[:28] + "...") if len(raw_lbl) > 28 else raw_lbl
+        gname = plan["group"]
+        if gname is not None and gname in group_finals:
+            g_target = group_targets[gname]
+            g_final = group_finals[gname]
+            g_count = len(groups[gname])
+            if plan["fit_size"] < g_target:
+                need_hint = _format_needed_hint(plan, g_target)
+                if plan["fit_size"] == g_final and g_final < g_target:
+                    warnings.append(
+                        f"WARN item #{plan['idx']} ({preview!r}): font shrunk {g_target}->{plan['fit_size']}px "
+                        f"in draw_box {plan['bw']}x{plan['bh']}px ({need_hint}), pulling group {gname!r} "
+                        f"({g_count} items) down to {g_final}px — widen draw_box if space allows, or drop group if tightly boxed"
+                    )
+                else:
+                    warnings.append(
+                        f"WARN item #{plan['idx']} ({preview!r}): font shrunk {g_target}->{plan['fit_size']}px "
+                        f"in draw_box {plan['bw']}x{plan['bh']}px ({need_hint}; group {gname!r} drawn at {g_final}px) "
+                        "— widen draw_box if space allows"
+                    )
+        elif (
+            plan["explicit_max"] is not None
+            and plan["fit_size"] <= plan["explicit_max"] - 2
+            and not plan["fit_overflow"]
+        ):
+            need_hint = _format_needed_hint(plan, plan["explicit_max"])
+            warnings.append(
+                f"WARN item #{plan['idx']} ({preview!r}): font shrunk {plan['explicit_max']}->{plan['fit_size']}px "
+                f"in draw_box {plan['bw']}x{plan['bh']}px ({need_hint}) — widen draw_box if space allows"
+            )
+
+    # Pass 2: Render all labels using their resolved final font bounds.
+    for plan in draw_plans:
+        if plan["has_rotation"]:
             pil_img, fit_info = _draw_rotated_fitted_text(
                 pil_img,
-                draw_px,
-                text,
-                font_cache[weight],
-                angle_deg=angle_deg,
-                max_size=max_size,
-                min_size=min_size,
-                color_rgb=color_rgb,
-                align=align,
-                valign=valign,
-                line_spacing=line_spacing,
+                plan["draw_px"],
+                plan["text"],
+                plan["font_path"],
+                angle_deg=plan["angle_deg"],
+                max_size=plan["final_max"],
+                min_size=plan["final_min"],
+                color_rgb=plan["color_rgb"],
+                align=plan["align"],
+                valign=plan["valign"],
+                line_spacing=plan["line_spacing"],
             )
             draw = ImageDraw.Draw(pil_img)
         else:
             fit_info = _draw_fitted_text(
                 draw,
-                draw_px,
-                text,
-                font_cache[weight],
-                max_size=max_size,
-                min_size=min_size,
-                color_rgb=color_rgb,
-                align=align,
-                valign=valign,
-                line_spacing=line_spacing,
+                plan["draw_px"],
+                plan["text"],
+                plan["font_path"],
+                max_size=plan["final_max"],
+                min_size=plan["final_min"],
+                color_rgb=plan["color_rgb"],
+                align=plan["align"],
+                valign=plan["valign"],
+                line_spacing=plan["line_spacing"],
             )
         if fit_info["overflow"]:
-            raw_lbl = " ".join(text.split())
+            raw_lbl = " ".join(plan["text"].split())
             preview = (raw_lbl[:28] + "...") if len(raw_lbl) > 28 else raw_lbl
             warnings.append(
-                f"WARN item #{idx} ({preview!r}): text overflowed draw_box at min_size={min_size} "
+                f"WARN item #{plan['idx']} ({preview!r}): text overflowed draw_box at min_size={plan['min_size']} "
                 f"(text {fit_info['text_w']}x{fit_info['text_h']}px > box {fit_info['box_w']}x{fit_info['box_h']}px, "
                 f"{fit_info['lines']} lines) — widen draw_box or shorten text"
             )

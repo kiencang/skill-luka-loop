@@ -327,6 +327,8 @@ class CliGuardTests(_Workspace):
             ("min_size zero", {"items": [{"erase_box": [0, 0, 10, 10], "min_size": 0}]}, "Invalid 'items[0].min_size'"),
             ("max < min", {"items": [{"erase_box": [0, 0, 10, 10], "min_size": 20, "max_size": 12}]}, "max_size (12) < min_size (20)"),
             ("bad rgb", {"items": [{"erase_box": [0, 0, 10, 10], "color": [300, 0, 0]}]}, "RGB channel out of range"),
+            ("non-string group", {"items": [{"erase_box": [0, 0, 10, 10], "group": 123}]}, "Invalid group"),
+            ("oversized group", {"items": [{"erase_box": [0, 0, 10, 10], "group": "g" * 65}]}, "Invalid group"),
             ("non-positive curved radius", {"curved_items": [{"cx": 50, "cy": 50, "radius": 0, "center_angle_deg": 0, "text": "A"}]}, "Invalid radius"),
             ("bad erase_arc radii", {"curved_items": [{"cx": 50, "cy": 50, "radius": 40, "center_angle_deg": 0, "erase_arc": {"r_in": 50, "r_out": 40, "start_angle_deg": 0, "end_angle_deg": 90}}]}, "Invalid arc radii"),
         ]
@@ -1150,6 +1152,86 @@ class EndToEndTests(_Workspace):
             self.assertGreater(r, 200)
             self.assertGreater(g, 160)
             self.assertLess(b, 120)
+
+    def test_apply_group_locks_uniform_font_size_and_warns_with_needed_box_size(self) -> None:
+        from PIL import Image
+
+        img = Image.new("RGB", (520, 340), (255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "group_blank.png")
+
+        def ink_height(px: Image.Image, box: tuple[int, int, int, int]) -> int:
+            x0, y0, x1, y1 = box
+            ys = [y for x in range(x0, x1) for y in range(y0, y1) if sum(px.getpixel((x, y))) < 600]
+            self.assertTrue(ys, f"no text ink rendered inside {box}")
+            return max(ys) - min(ys) + 1
+
+        # 1) Grouped labels with 1 narrow box pulling the group down + 1 ungrouped shrunk label + 1 auto-sized group.
+        spec = {
+            "items": [
+                {"erase_box": [20, 16, 300, 58], "erase_mode": "none", "text": "Xương đùi", "group": "bones", "max_size": 26, "color": [0, 0, 0]},
+                {"erase_box": [20, 68, 300, 110], "erase_mode": "none", "text": "Xương chày", "group": "bones", "max_size": 26, "color": [0, 0, 0]},
+                {"erase_box": [20, 120, 108, 148], "erase_mode": "none", "text": "Xương mác", "group": "bones", "max_size": 26, "color": [0, 0, 0]},
+                # Ungrouped explicit max_size shrunk >= 2px must warn with needed size (without group message).
+                {"erase_box": [340, 16, 430, 44], "erase_mode": "none", "text": "Nhãn bị co", "max_size": 26, "color": [0, 0, 0]},
+                # Group without explicit max_size but differing box heights (29px vs 21px) must unify via median.
+                {"erase_box": [340, 110, 420, 139], "erase_mode": "none", "text": "Nước", "group": "water", "color": [0, 0, 0]},
+                {"erase_box": [340, 160, 410, 181], "erase_mode": "none", "text": "Nước", "group": "water", "color": [0, 0, 0]},
+            ]
+        }
+        (self.ws / "work" / "group_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/group_blank.png",
+            "--spec",
+            "work/group_spec.json",
+            "--out",
+            "work/assets/group_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("WARN item #3 ('Xương mác'): font shrunk 26->", proc.stdout)
+        self.assertIn("pulling group 'bones' (3 items) down to", proc.stdout)
+        self.assertIn("needs ", proc.stdout)
+        self.assertIn("WARN item #4 ('Nhãn bị co'): font shrunk 26->", proc.stdout)
+        self.assertNotIn("WARN item #1", proc.stdout)
+        self.assertNotIn("WARN item #2", proc.stdout)
+        self.assertNotIn("WARN item #5", proc.stdout)
+        self.assertNotIn("WARN item #6", proc.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "group_out.png") as out:
+            px = out.convert("RGB")
+            h1_shrunk = ink_height(px, (18, 14, 302, 60))
+            h2_shrunk = ink_height(px, (18, 66, 302, 112))
+            h3_shrunk = ink_height(px, (18, 118, 112, 152))
+            self.assertLessEqual(abs(h1_shrunk - h2_shrunk), 2)
+            self.assertLessEqual(abs(h1_shrunk - h3_shrunk), 3)
+
+            w1 = ink_height(px, (338, 108, 422, 141))
+            w2 = ink_height(px, (338, 158, 412, 183))
+            self.assertLessEqual(abs(w1 - w2), 1, f"auto-sized group 'water' diverged: {w1}px vs {w2}px")
+
+        # 2) Widening item #3's draw_box lets the entire 'bones' group expand cleanly to full 26px with 0 WARN.
+        spec["items"][2]["draw_box"] = [20, 120, 300, 162]
+        spec["items"][3]["draw_box"] = [340, 16, 510, 58]
+        (self.ws / "work" / "group_spec_wide.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc_wide = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/group_blank.png",
+            "--spec",
+            "work/group_spec_wide.json",
+            "--out",
+            "work/assets/group_out_wide.png",
+        )
+        self.assertEqual(proc_wide.returncode, 0, proc_wide.stderr)
+        self.assertNotIn("WARN", proc_wide.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "group_out_wide.png") as out_wide:
+            px_w = out_wide.convert("RGB")
+            h1_full = ink_height(px_w, (18, 14, 302, 60))
+            h3_full = ink_height(px_w, (18, 118, 302, 164))
+            self.assertGreater(h1_full, h1_shrunk + 4, f"group did not expand after widening item #3: {h1_shrunk}->{h1_full}")
+            self.assertLessEqual(abs(h1_full - h3_full), 3)
 
 
 if __name__ == "__main__":
