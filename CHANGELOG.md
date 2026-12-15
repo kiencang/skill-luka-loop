@@ -2,6 +2,11 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.33] - 2026-12-15
+- Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py` và `si_figure.md`) giữ cỡ chữ đồng đều giữa các nhãn trong cùng một cụm thay vì bị thu nhỏ lẻ loi một dòng:
+  - Hỗ trợ gom cụm đồng cỡ (`group`): công cụ tự đo 2 lượt để đồng bộ cỡ chữ cho toàn bộ các nhãn cùng cấp bậc/cùng cụm (kể cả nhãn xoay góc `angle`), triệt tiêu tình trạng cỡ chữ nhảy lệch theo chiều cao nét chữ gốc hoặc dấu tiếng Việt.
+  - Khi một nhãn bị co nhỏ dưới cỡ mục tiêu (hoặc kéo tụt cả cụm), bước `apply` in ngay cảnh báo `WARN` kèm kích thước khung cần nới (`needs WxH px`), giúp Agent biết chính xác cần nới rộng `draw_box` sang khoảng trống xung quanh bao nhiêu để giữ cỡ chữ lớn đều nhau mà không phải đoán mò. Mã nguồn OCR và tách hình giữ nguyên.
+
 ## [1.0.32] - 2026-12-15
 - Tinh chỉnh chỉ dẫn dịch chữ trên ảnh (`si_figure.md`, `si_translation.md`) giúp lọc sạch nhãn rác OCR và giữ đúng những gì không cần dịch:
   - Khi lập đặc tả Việt hóa ảnh (Bước 2.5), lấy danh sách nhãn `[FIG-LABELS]` đã chốt từ Pha Dịch kết hợp ảnh gốc làm chuẩn (kiểm đủ mọi vị trí nhãn lặp và nhãn nhỏ/nghiêng), chỉ dùng kết quả OCR để tra tọa độ và màu sắc — nhờ đó loại bỏ các dòng rác do OCR nhận nhầm nét vẽ, cắt gọn vùng xóa khi OCR gộp nhầm đường chỉ dẫn hay công thức bên cạnh, và đối chiếu ngược với `[FIG-LABELS]` ở bước kiểm duyệt ảnh cuối.
