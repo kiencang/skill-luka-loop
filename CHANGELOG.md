@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.35] - 2026-12-15
+- Chế độ dịch tài liệu dài (`> 30` trang, `si_long_doc.md`): giảm kích thước mỗi khúc giao cho subagent từ tối đa 25 trang xuống **tối đa 16 trang** (`plan-chunks --max-pages`, mặc định `16`), vì khúc 25 trang dễ làm subagent quá tải. Ngưỡng bật chế độ subagent vẫn là trên 30 trang; tài liệu 31–32 trang vẫn chia 2 khúc, tài liệu dài hơn chia thành nhiều khúc nhỏ hơn (vd 60 trang thành 4 khúc 15 trang, 100 trang thành 7 khúc).
+
 ## [1.0.34] - 2026-12-15
 - Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py` và `si_figure.md`) nay hỗ trợ đầy đủ **chữ in nghiêng (`italic`)** cho cả nhãn chữ thẳng/xoay lẫn chữ chạy cong:
   - Tự động chọn đúng bản chữ nghiêng của bộ phông tiếng Việt theo đủ 4 độ đậm (`Inter-Italic`, `Inter-MediumItalic`, `Inter-SemiBoldItalic`, `Inter-BoldItalic`, dự phòng `Noto Sans Italic` / `DejaVu Sans Oblique`) để giữ trọn kiểu nhấn in nghiêng như ảnh gốc.
