@@ -2,6 +2,11 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.34] - 2026-12-15
+- Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py` và `si_figure.md`) nay hỗ trợ đầy đủ **chữ in nghiêng (`italic`)** cho cả nhãn chữ thẳng/xoay lẫn chữ chạy cong:
+  - Tự động chọn đúng bản chữ nghiêng của bộ phông tiếng Việt theo đủ 4 độ đậm (`Inter-Italic`, `Inter-MediumItalic`, `Inter-SemiBoldItalic`, `Inter-BoldItalic`, dự phòng `Noto Sans Italic` / `DejaVu Sans Oblique`) để giữ trọn kiểu nhấn in nghiêng như ảnh gốc.
+  - Làm khít hợp đồng hướng dẫn và kiểm tra môi trường (`translate_figure.py check` báo đủ 4 phông thường/đậm/nghiêng/đậm-nghiêng; `si_figure.md` ghi khớp đủ 4 mức độ đậm và tùy chọn `italic`). Mã nguồn OCR và tách hình giữ nguyên.
+
 ## [1.0.33] - 2026-12-15
 - Dịch chữ trên ảnh (Bước 2.5, `translate_figure.py` và `si_figure.md`) giữ cỡ chữ đồng đều giữa các nhãn trong cùng một cụm thay vì bị thu nhỏ lẻ loi một dòng:
   - Hỗ trợ gom cụm đồng cỡ (`group`): công cụ tự đo 2 lượt để đồng bộ cỡ chữ cho toàn bộ các nhãn cùng cấp bậc/cùng cụm (kể cả nhãn xoay góc `angle`), triệt tiêu tình trạng cỡ chữ nhảy lệch theo chiều cao nét chữ gốc hoặc dấu tiếng Việt.
