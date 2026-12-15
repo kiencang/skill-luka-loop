@@ -1,7 +1,7 @@
 """Long-document chunk planning, Markdown verification, and HTML assembly for subagent workflows.
 
 Used when a PDF has more than 30 pages so each subagent translates or lays out a balanced chunk
-(default <= 25 pages) inside a fresh context window, then Python validates page completeness and
+(default <= 16 pages) inside a fresh context window, then Python validates page completeness and
 assembles one `work/draft.html` for `pack_html.py`'s existing Auto-QA and Base64 packaging pipeline.
 """
 
@@ -25,7 +25,7 @@ from path_guards import (
     resolve_safe_out_directory,
 )
 
-DEFAULT_MAX_CHUNK_PAGES = 25
+DEFAULT_MAX_CHUNK_PAGES = 16
 MIN_CHUNK_PAGES = 5
 MAX_CHUNK_PAGES = 50
 MAX_TOTAL_PAGES = 500

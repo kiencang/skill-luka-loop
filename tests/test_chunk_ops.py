@@ -130,7 +130,7 @@ class TestPlanChunks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "total_pages"):
                 chunk_ops.plan_chunks(bool_manifest, repo_root=root)
 
-    def test_plan_chunks_default_max_pages_is_25(self) -> None:
+    def test_plan_chunks_default_max_pages_is_16(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             manifest = _write_manifest(root, total_pages=60)
@@ -138,12 +138,12 @@ class TestPlanChunks(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 plan = chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", repo_root=root)
 
-            self.assertEqual(plan["max_pages_per_chunk"], 25)
+            self.assertEqual(plan["max_pages_per_chunk"], 16)
             self.assertEqual(
                 [(c["start_page"], c["end_page"]) for c in plan["chunks"]],
-                [(1, 20), (21, 40), (41, 60)],
+                [(1, 15), (16, 30), (31, 45), (46, 60)],
             )
-            self.assertIn("Planned 3 chunks for 60 pages (max 25 pages/chunk)", buf.getvalue())
+            self.assertIn("Planned 4 chunks for 60 pages (max 16 pages/chunk)", buf.getvalue())
 
 
 class TestCheckMdChunks(unittest.TestCase):
@@ -581,7 +581,7 @@ class TestChunkCliEndToEnd(unittest.TestCase):
                 ],
             )
 
-            # 1. plan-chunks via CLI (default --max-pages=25 splits 32 pages into 2 balanced 16-page chunks)
+            # 1. plan-chunks via CLI (default --max-pages=16 splits 32 pages into 2 balanced 16-page chunks)
             p1 = subprocess.run(
                 [sys.executable, "-B", str(SCRIPTS_DIR / "extract_pdf_assets.py"), "plan-chunks"],
                 cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=60,

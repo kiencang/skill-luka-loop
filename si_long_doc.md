@@ -6,7 +6,7 @@
 
 ## Vai trò Agent chính (Điều phối / Coordinator) & Nguyên tắc chung
 
-Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc (chunks) cân bằng `<= 25` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn (fresh context window):
+Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc (chunks) cân bằng `<= 16` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn (fresh context window):
 
 - **Truyền `<WORKDIR>` và `<PDF_PATH>` vào mọi brief:** Vì mỗi subagent có thư mục làm việc mặc định riêng (separate default cwd), Agent chính chạy `pwd` lấy đường dẫn tuyệt đối `<WORKDIR>` ở đầu quy trình và ghi rõ cả `<WORKDIR>` lẫn `<PDF_PATH>` (từ dòng `Resolved PDF -> ...` ở Bước 1) vào brief của từng subagent. Mọi lệnh bash của subagent **bắt buộc** bắt đầu bằng `cd '<WORKDIR>' && ...`, và mọi tệp đọc/ghi dùng đường dẫn dưới `<WORKDIR>/...`.
 - **Luôn tạo subagent MỚI cho mỗi khúc:** Tuyệt đối **không tái sử dụng (do not reuse)** subagent đã chạy xong khúc trước cho khúc sau, để ngữ cảnh mỗi khúc luôn sạch như trang đầu.
@@ -18,13 +18,13 @@ Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh 
 
 ## 1. Lập kế hoạch khúc (`plan-chunks`)
 
-Ngay sau khi Bước 1 (`extract`) hoàn tất và báo `total_pages > 30`, lấy `<WORKDIR>` từ `pwd` và tách `manifest.json` thành các khúc cân bằng `<= 25` trang:
+Ngay sau khi Bước 1 (`extract`) hoàn tất và báo `total_pages > 30`, lấy `<WORKDIR>` từ `pwd` và tách `manifest.json` thành các khúc cân bằng `<= 16` trang:
 
 ```bash
-python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/manifest.json' --out-dir 'work/chunks' --max-pages 25
+python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/manifest.json' --out-dir 'work/chunks' --max-pages 16
 ```
 
-- **Contract `plan-chunks`:** `--manifest` *(mặc định `work/assets/manifest.json`)*, `--out-dir` *(mặc định `work/chunks`)*, `--max-pages <int>` *(`5–50`, mặc định `25`)*. Ghi `work/chunks/plan.json` và `work/chunks/chunk_XX_manifest.json` (chỉ chứa hình/trang scan/manual-crop thuộc đúng khoảng trang của khúc đó) rồi in bảng tóm tắt các khúc ra stdout.
+- **Contract `plan-chunks`:** `--manifest` *(mặc định `work/assets/manifest.json`)*, `--out-dir` *(mặc định `work/chunks`)*, `--max-pages <int>` *(`5–50`, mặc định `16`)*. Ghi `work/chunks/plan.json` và `work/chunks/chunk_XX_manifest.json` (chỉ chứa hình/trang scan/manual-crop thuộc đúng khoảng trang của khúc đó) rồi in bảng tóm tắt các khúc ra stdout.
 
 ---
 
