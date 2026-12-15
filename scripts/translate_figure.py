@@ -14,6 +14,9 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _luka  # noqa: E402,F401  (in the skill zip, scripts/luka/ ships bundled inside _luka.py)
+
 _LUKA_DIR = str(Path(__file__).resolve().parent / "luka")
 if _LUKA_DIR not in sys.path:
     sys.path.insert(0, _LUKA_DIR)

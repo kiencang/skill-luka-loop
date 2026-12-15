@@ -12,6 +12,7 @@ on:
       - 'si_*.md'
       - 'version.txt'
       - 'ruff.toml'
+      - 'dev/bundle_scripts.py'
       - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
@@ -31,7 +32,7 @@ jobs:
       - name: Ruff (scripts and tests)
         run: |
           python -m pip install ruff==0.15.7
-          python -m ruff check scripts tests
+          python -m ruff check scripts tests dev/bundle_scripts.py
 
   test:
     # Gemini Task runs the skill on a Linux VM, so the suite runs on Ubuntu.
@@ -73,6 +74,12 @@ jobs:
           PYTHONUTF8: '1'
           PYTHONDONTWRITEBYTECODE: '1'
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Run the tests again on the release-zip layout (scripts/luka/ bundled into scripts/_luka.py)
+        env:
+          PYTHONUTF8: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -B dev/bundle_scripts.py test
 
       - name: Check no test was skipped for a missing engine
         env:

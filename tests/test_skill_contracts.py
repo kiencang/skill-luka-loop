@@ -6,10 +6,14 @@ Markdown instructions has to exist in the real CLI, and every file the instructi
 
 from __future__ import annotations
 
+import ast
+import importlib.util
+import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -211,6 +215,47 @@ def _forwarded_argv(script: str, argv: list[str]) -> list[str]:
         module.main()
     assert len(captured) == 1
     return captured[0]
+
+
+@unittest.skipIf(os.environ.get("LUKA_BUNDLED_TEST") == "1", "already running on the bundled layout")
+class TestReleaseBundle(unittest.TestCase):
+    """The zip users download ships scripts/luka/ folded into scripts/_luka.py (dev/bundle_scripts.py)."""
+
+    def test_bundle_ships_six_files_and_every_luka_module_verbatim(self) -> None:
+        spec = importlib.util.spec_from_file_location("bundle_scripts", REPO_ROOT / "dev" / "bundle_scripts.py")
+        bundler = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bundler)
+        with tempfile.TemporaryDirectory() as td:
+            names = bundler.build(SCRIPTS_DIR, Path(td))
+            bundle = (Path(td) / "_luka.py").read_text(encoding="utf-8")
+
+        # Every script SKILL.md tells the agent to run ships, plus the bundle and requirements.txt; nothing else.
+        named = {Path(m.group(1)).name for doc in INSTRUCTION_DOCS for m in _CMD_RX.finditer(_read(doc))}
+        self.assertEqual(set(names), named | {"_luka.py", "requirements.txt"})
+
+        stored = {}
+        for node in ast.parse(bundle).body:
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.targets[0], ast.Subscript)
+                and getattr(node.targets[0].value, "id", "") == "_LB_MODULES"
+            ):
+                _is_pkg, rel, src = ast.literal_eval(node.value)
+                stored[rel] = src
+            elif isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "_LB_LAUNCHER_SOURCE":
+                self.assertEqual(ast.literal_eval(node.value), (SCRIPTS_DIR / "_luka.py").read_text(encoding="utf-8"))
+                stored["<launcher>"] = ""
+        on_disk = {
+            p.relative_to(SCRIPTS_DIR / "luka").as_posix(): p.read_text(encoding="utf-8")
+            for p in (SCRIPTS_DIR / "luka").rglob("*.py")
+            if "__pycache__" not in p.parts
+        }
+        self.assertIn("<launcher>", stored, "the original scripts/_luka.py launcher must be in the bundle")
+        stored.pop("<launcher>")
+        self.assertEqual(sorted(stored), sorted(on_disk))
+        for rel, src in on_disk.items():
+            self.assertEqual(stored[rel], src, f"{rel} must be stored verbatim")
+
 
 if __name__ == "__main__":
     unittest.main()

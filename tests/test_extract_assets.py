@@ -19,6 +19,15 @@ import pymupdf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "scripts" / "luka"
+# Luka-Loop's internal CLI (extract_assets.main), started the way the skill's scripts load it: through
+# scripts/_luka.py, which in the release zip also carries scripts/luka/ bundled (dev/bundle_scripts.py).
+ENGINE_CLI = [
+    sys.executable,
+    "-B",
+    "-c",
+    "import sys; sys.path[:0] = [" + repr(str(REPO_ROOT / "scripts")) + ", " + repr(str(SRC_DIR)) + "]; "
+    "import _luka, extract_assets; extract_assets.main()",
+]
 # Smallest draft head/body that passes the page-frame and typography check pack_html.py runs (si_layout.md Mục 2).
 LAYOUT_STYLE = "<style>:root{--font-sans:'Inter',sans-serif}html{font-size:18px}body{font-family:var(--font-sans)}</style>"
 PAGE_OPEN = '<section id="pdf-page-1" class="pdf-page">'
@@ -267,7 +276,7 @@ class TestExtractAssetsPdfExtraction(unittest.TestCase):
 
         out_utf8 = self.tmp_dir / "Thư mục đầu ra"
         proc = subprocess.run(
-            [sys.executable, "-B", str(SRC_DIR / "extract_assets.py"), str(valid_pdf), "--out-dir", str(out_utf8), "--meta"],
+            [*ENGINE_CLI, str(valid_pdf), "--out-dir", str(out_utf8), "--meta"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -277,7 +286,7 @@ class TestExtractAssetsPdfExtraction(unittest.TestCase):
         self.assertIn("Thư mục đầu ra", proc.stdout)
 
         proc_bad_dpi = subprocess.run(
-            [sys.executable, "-B", str(SRC_DIR / "extract_assets.py"), str(valid_pdf), "--out-dir", str(out_utf8), "--dpi", "10"],
+            [*ENGINE_CLI, str(valid_pdf), "--out-dir", str(out_utf8), "--dpi", "10"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -795,9 +804,7 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
         cli_pages = self.tmp_dir / "cli_pages"
         proc = subprocess.run(
             [
-                sys.executable,
-                "-B",
-                str(SRC_DIR / "extract_assets.py"),
+                *ENGINE_CLI,
                 "--mode",
                 "render-pages",
                 str(pdf_path),
@@ -850,9 +857,7 @@ class TestExtractAssetsFallbackAndOptimizer(unittest.TestCase):
         )
         proc = subprocess.run(
             [
-                sys.executable,
-                "-B",
-                str(SRC_DIR / "extract_assets.py"),
+                *ENGINE_CLI,
                 "--mode",
                 "crop-json",
                 "--spec",
@@ -1264,8 +1269,8 @@ class TestPathGuardsModule(unittest.TestCase):
                 sys.executable,
                 "-B",
                 "-c",
-                "import sys; sys.path.insert(0, r'" + str(SRC_DIR) + "'); "
-                "import extract_assets, figure_detector, image_ops; "
+                "import sys; sys.path[:0] = [" + repr(str(REPO_ROOT / "scripts")) + ", " + repr(str(SRC_DIR)) + "]; "
+                "import _luka, extract_assets, figure_detector, image_ops; "
                 "assert 'pymupdf' not in sys.modules",
             ],
             capture_output=True,

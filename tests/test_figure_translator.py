@@ -372,8 +372,8 @@ class CliGuardTests(_Workspace):
                 sys.executable,
                 "-B",
                 "-c",
-                f"import sys; sys.path.insert(0, {str(SCRIPTS / 'luka')!r}); "
-                "import figure_translator; assert 'pymupdf' not in sys.modules and '_pymupdf_compat' not in sys.modules",
+                f"import sys; sys.path[:0] = [{str(SCRIPTS)!r}, {str(SCRIPTS / 'luka')!r}]; "
+                "import _luka, figure_translator; assert 'pymupdf' not in sys.modules and '_pymupdf_compat' not in sys.modules",
             ],
             cwd=self.ws,
             capture_output=True,

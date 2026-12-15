@@ -3,7 +3,8 @@
 # always serves the skill as of the latest release (not the tip of main).
 # Pushing a version tag (e.g. 1.0.9) is enough: if the tag has no GitHub Release yet, this
 # workflow creates one, using the tag's CHANGELOG.md section as the release notes.
-# The zip is built with `git archive`, which honours the export-ignore rules in .gitattributes.
+# The zip is built by dev/bundle_scripts.py: `git archive` (which honours the export-ignore rules in .gitattributes),
+# then scripts/luka/ is folded into a single scripts/_luka.py, so Gemini Task fetches 6 script files instead of ~43.
 # The release is only created after the `verify` job has run ruff and the full test suite on the tagged
 # commit, so a tag pushed together with main (before CI on main has finished) cannot publish a broken skill.
 name: Release asset
@@ -80,13 +81,22 @@ jobs:
           python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt $extra ruff==0.15.7
 
       - name: Ruff (scripts and tests)
-        run: python -m ruff check scripts tests
+        run: |
+          python -m ruff check scripts tests
+          if [ -f dev/bundle_scripts.py ]; then python -m ruff check dev/bundle_scripts.py; fi
 
       - name: Run unit and end-to-end tests (PyMuPDF + forced fallback)
         env:
           PYTHONUTF8: '1'
           PYTHONDONTWRITEBYTECODE: '1'
         run: python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Run the tests again on the release-zip layout (scripts/luka/ bundled into scripts/_luka.py)
+        if: hashFiles('dev/bundle_scripts.py') != ''
+        env:
+          PYTHONUTF8: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -B dev/bundle_scripts.py test
 
       - name: Check no test was skipped for a missing engine
         env:
@@ -147,7 +157,17 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          git archive --format=zip --prefix=skill-luka-loop/ -o skill-luka-loop.zip "refs/tags/$TAG"
+          # The tag's own bundler builds its zip (an older tag without one gets a plain `git archive`).
+          if git cat-file -e "refs/tags/$TAG:dev/bundle_scripts.py" 2>/dev/null; then
+            git show "refs/tags/$TAG:dev/bundle_scripts.py" > "$RUNNER_TEMP/bundle_scripts.py"
+            python3 -B "$RUNNER_TEMP/bundle_scripts.py" zip --repo . --ref "refs/tags/$TAG" --out skill-luka-loop.zip
+            unzip -l skill-luka-loop.zip | grep -q "skill-luka-loop/scripts/_luka.py"
+            if unzip -l skill-luka-loop.zip | grep -q "skill-luka-loop/scripts/luka/"; then
+              echo "::error::scripts/luka/ was not bundled into scripts/_luka.py"; exit 1
+            fi
+          else
+            git archive --format=zip --prefix=skill-luka-loop/ -o skill-luka-loop.zip "refs/tags/$TAG"
+          fi
           unzip -l skill-luka-loop.zip
           unzip -l skill-luka-loop.zip | grep -q "skill-luka-loop/SKILL.md"
           if unzip -l skill-luka-loop.zip | grep -qE "skill-luka-loop/(tests|demo|images|dev|\.github)/"; then
