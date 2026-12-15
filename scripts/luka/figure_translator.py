@@ -79,18 +79,55 @@ _FONT_CANDIDATES: dict[str, list[str]] = {
 }
 
 
-def _resolve_font_path(weight: str = "medium") -> str:
+_ITALIC_FONT_CANDIDATES: dict[str, list[str]] = {
+    "bold": [
+        "/usr/share/fonts/opentype/inter/Inter-BoldItalic.otf",
+        "/usr/share/fonts/truetype/inter/Inter-BoldItalic.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-BoldItalic.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+    ],
+    "semibold": [
+        "/usr/share/fonts/opentype/inter/Inter-SemiBoldItalic.otf",
+        "/usr/share/fonts/truetype/inter/Inter-SemiBoldItalic.ttf",
+        "/usr/share/fonts/opentype/inter/Inter-BoldItalic.otf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
+    ],
+    "medium": [
+        "/usr/share/fonts/opentype/inter/Inter-MediumItalic.otf",
+        "/usr/share/fonts/truetype/inter/Inter-MediumItalic.ttf",
+        "/usr/share/fonts/opentype/inter/Inter-Italic.otf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
+    ],
+    "regular": [
+        "/usr/share/fonts/opentype/inter/Inter-Italic.otf",
+        "/usr/share/fonts/truetype/inter/Inter-Italic.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Italic.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
+    ],
+}
+
+
+def _resolve_font_path(weight: str = "medium", *, italic: bool = False) -> str:
     """Find an installed Vietnamese-capable sans-serif TrueType/OpenType font."""
     key = (weight or "medium").strip().lower()
     if key not in _FONT_CANDIDATES:
         key = "medium"
-    for cand in _FONT_CANDIDATES[key]:
-        if os.path.isfile(cand):
-            return cand
+    if italic:
+        for cand in _ITALIC_FONT_CANDIDATES[key]:
+            if os.path.isfile(cand):
+                return cand
+    else:
+        for cand in _FONT_CANDIDATES[key]:
+            if os.path.isfile(cand):
+                return cand
     # Fallback via fontconfig `fc-match`
     fc_match = shutil.which("fc-match")
     if fc_match:
-        pattern = "sans-serif:bold:lang=vi" if key in ("bold", "semibold") else "sans-serif:lang=vi"
+        slant_tag = ":italic" if italic else ""
+        weight_tag = ":bold" if key in ("bold", "semibold") else ""
+        pattern = f"sans-serif{weight_tag}{slant_tag}:lang=vi"
         try:
             out = subprocess.check_output(
                 [fc_match, "-f", "%{file}", pattern],
@@ -102,8 +139,12 @@ def _resolve_font_path(weight: str = "medium") -> str:
                 return out
         except (OSError, subprocess.SubprocessError):
             pass
+    if italic:
+        for cand in _FONT_CANDIDATES[key]:
+            if os.path.isfile(cand):
+                return cand
     raise FileNotFoundError(
-        f"No Vietnamese-capable sans-serif font found for weight='{weight}'. "
+        f"No Vietnamese-capable sans-serif font found for weight='{weight}', italic={italic}. "
         "Install Inter, Noto Sans, or DejaVu Sans."
     )
 
@@ -304,6 +345,8 @@ def _validate_spec_payload(spec: Any, spec_path: Path) -> tuple[int, list[dict[s
         if item.get("group") is not None:
             if not isinstance(item["group"], str) or len(item["group"].strip()) > 64:
                 raise ValueError(f"Invalid group in items[{idx}]: expected a string (<= 64 chars).")
+        if item.get("italic") is not None and not isinstance(item["italic"], bool):
+            raise ValueError(f"Invalid italic in items[{idx}]: expected boolean true or false.")
 
     curved_items = spec.get("curved_items")
     if curved_items is None:
@@ -331,6 +374,8 @@ def _validate_spec_payload(spec: Any, spec_path: Path) -> tuple[int, list[dict[s
             _validate_finite_number(c_item["letter_spacing"], f"curved_items[{idx}].letter_spacing")
         if c_item.get("color") is not None:
             _validate_rgb(c_item["color"], f"curved_items[{idx}].color")
+        if c_item.get("italic") is not None and not isinstance(c_item["italic"], bool):
+            raise ValueError(f"Invalid italic in curved_items[{idx}]: expected boolean true or false.")
         if c_item.get("erase_arc") is not None:
             arc = c_item["erase_arc"]
             if not isinstance(arc, dict):
@@ -403,9 +448,13 @@ def check_dependencies() -> dict[str, Any]:
     try:
         status["font_regular"] = _resolve_font_path("regular")
         status["font_bold"] = _resolve_font_path("bold")
+        status["font_italic"] = _resolve_font_path("regular", italic=True)
+        status["font_bold_italic"] = _resolve_font_path("bold", italic=True)
     except FileNotFoundError:
         status["font_regular"] = None
         status["font_bold"] = None
+        status["font_italic"] = None
+        status["font_bold_italic"] = None
         status["ok"] = False
         status["missing"].append("Vietnamese sans-serif font")
 
@@ -1187,7 +1236,8 @@ def _draw_curved_text_cairo(pil_img: Any, item: dict[str, Any]) -> Any:
     surface = cairo.ImageSurface.create_for_data(bgra, cairo.FORMAT_ARGB32, w, h, w * 4)
     ctx = cairo.Context(surface)
     weight = cairo.FONT_WEIGHT_BOLD if str(item.get("weight", "bold")).lower() in ("bold", "semibold") else cairo.FONT_WEIGHT_NORMAL
-    ctx.select_font_face(font_family, cairo.FONT_SLANT_NORMAL, weight)
+    slant = cairo.FONT_SLANT_ITALIC if bool(item.get("italic", False)) else cairo.FONT_SLANT_NORMAL
+    ctx.select_font_face(font_family, slant, weight)
     ctx.set_font_size(font_size)
     ctx.set_source_rgba(*color_rgba)
 
@@ -1536,7 +1586,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
     # Two-pass layout: Pass 1 measures every label, unifies font sizes within each `group`, and warns
     # whenever a label shrinks below its target size (reporting the exact box size needed at target size).
     draw = ImageDraw.Draw(pil_img)
-    font_cache: dict[str, str] = {}
+    font_cache: dict[tuple[str, bool], str] = {}
     max_dim = max(pil_img.width, pil_img.height, 1)
     draw_plans: list[dict[str, Any]] = []
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -1546,8 +1596,10 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
         if not text:
             continue
         weight = str(item.get("weight", "medium")).lower()
-        if weight not in font_cache:
-            font_cache[weight] = _resolve_font_path(weight)
+        italic = bool(item.get("italic", False))
+        font_key = (weight, italic)
+        if font_key not in font_cache:
+            font_cache[font_key] = _resolve_font_path(weight, italic=italic)
 
         if "color" in item and item["color"] is not None:
             rgb = _validate_rgb(item["color"], "color")
@@ -1575,7 +1627,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             "layout_w": layout_w,
             "layout_h": layout_h,
             "text": text,
-            "font_path": font_cache[weight],
+            "font_path": font_cache[font_key],
             "color_rgb": color_rgb,
             "angle_deg": angle_deg,
             "has_rotation": has_rotation,

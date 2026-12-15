@@ -184,6 +184,8 @@ class CliGuardTests(_Workspace):
         proc = self.run_cli("check")
         status = json.loads(proc.stdout)
         self.assertEqual(proc.returncode == 0, status["ok"], proc.stderr)
+        for key in ("font_regular", "font_bold", "font_italic", "font_bold_italic"):
+            self.assertIn(key, status)
         if not status["ok"]:
             self.assertTrue(status["missing"])
 
@@ -329,6 +331,8 @@ class CliGuardTests(_Workspace):
             ("bad rgb", {"items": [{"erase_box": [0, 0, 10, 10], "color": [300, 0, 0]}]}, "RGB channel out of range"),
             ("non-string group", {"items": [{"erase_box": [0, 0, 10, 10], "group": 123}]}, "Invalid group"),
             ("oversized group", {"items": [{"erase_box": [0, 0, 10, 10], "group": "g" * 65}]}, "Invalid group"),
+            ("non-bool italic", {"items": [{"erase_box": [0, 0, 10, 10], "italic": "yes"}]}, "Invalid italic"),
+            ("non-bool curved italic", {"curved_items": [{"cx": 50, "cy": 50, "radius": 30, "center_angle_deg": 0, "italic": 1, "text": "A"}]}, "Invalid italic"),
             ("non-positive curved radius", {"curved_items": [{"cx": 50, "cy": 50, "radius": 0, "center_angle_deg": 0, "text": "A"}]}, "Invalid radius"),
             ("bad erase_arc radii", {"curved_items": [{"cx": 50, "cy": 50, "radius": 40, "center_angle_deg": 0, "erase_arc": {"r_in": 50, "r_out": 40, "start_angle_deg": 0, "end_angle_deg": 90}}]}, "Invalid arc radii"),
         ]
@@ -1232,6 +1236,63 @@ class EndToEndTests(_Workspace):
             h3_full = ink_height(px_w, (18, 118, 302, 164))
             self.assertGreater(h1_full, h1_shrunk + 4, f"group did not expand after widening item #3: {h1_shrunk}->{h1_full}")
             self.assertLessEqual(abs(h1_full - h3_full), 3)
+
+    def test_apply_italic_renders_slanted_vietnamese_text_differently_from_upright(self) -> None:
+        from PIL import Image
+
+        for wt in ("regular", "medium", "semibold", "bold"):
+            up = ft._resolve_font_path(wt, italic=False)
+            it = ft._resolve_font_path(wt, italic=True)
+            self.assertNotEqual(up, it, f"italic font fell back to upright for weight={wt}: {it}")
+            self.assertTrue(
+                any(tok in it.lower() for tok in ("italic", "oblique")),
+                f"resolved italic font for weight={wt} is not italic/oblique: {it}",
+            )
+
+        img = Image.new("RGB", (480, 180), (255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "italic_blank.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [20, 18, 220, 74], "erase_mode": "none", "text": "III Tiếng Việt", "weight": "regular", "italic": False, "max_size": 28, "color": [0, 0, 0]},
+                {"erase_box": [240, 18, 460, 74], "erase_mode": "none", "text": "III Tiếng Việt", "weight": "regular", "italic": True, "max_size": 28, "color": [0, 0, 0]},
+                {"erase_box": [20, 96, 120, 156], "erase_mode": "none", "text": "III", "weight": "bold", "italic": False, "max_size": 36, "color": [0, 0, 0]},
+                {"erase_box": [240, 96, 340, 156], "erase_mode": "none", "text": "III", "weight": "bold", "italic": True, "max_size": 36, "color": [0, 0, 0]},
+            ]
+        }
+        (self.ws / "work" / "italic_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/italic_blank.png",
+            "--spec",
+            "work/italic_spec.json",
+            "--out",
+            "work/assets/italic_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("WARN", proc.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "italic_out.png") as out:
+            px = out.convert("RGB")
+            # Regular Vietnamese italic produced clean ink inside its box.
+            it_ink = [(x, y) for x in range(240, 460) for y in range(18, 74) if sum(px.getpixel((x, y))) < 500]
+            self.assertGreater(len(it_ink), 200)
+
+            def slant_dx(box: tuple[int, int, int, int]) -> float:
+                x0, y0, x1, y1 = box
+                pts = [(x, y) for x in range(x0, x1) for y in range(y0, y1) if sum(px.getpixel((x, y))) < 500]
+                self.assertTrue(pts, f"no ink in {box}")
+                min_y, max_y = min(y for _, y in pts), max(y for _, y in pts)
+                band = max(3, (max_y - min_y) // 4)
+                top_xs = [x for x, y in pts if y <= min_y + band]
+                bot_xs = [x for x, y in pts if y >= max_y - band]
+                return (sum(top_xs) / len(top_xs)) - (sum(bot_xs) / len(bot_xs))
+
+            upright_slant = slant_dx((20, 96, 120, 156))
+            italic_slant = slant_dx((240, 96, 340, 156))
+            self.assertLess(abs(upright_slant), 1.0, f"upright 'III' unexpectedly slanted: {upright_slant:.2f}")
+            self.assertGreater(italic_slant, 2.0, f"italic 'III' did not lean right as expected: {italic_slant:.2f}")
 
 
 if __name__ == "__main__":
