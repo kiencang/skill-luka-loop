@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.36] - 2026-12-15
+- Gói `skill-luka-loop.zip` chỉ còn **6 tệp trong `scripts/`** thay vì 43: toàn bộ thư viện `scripts/luka/` được gộp nguyên văn vào một tệp `scripts/_luka.py`. Ở Bước 0, Agent của Gemini Task tải ít tệp hơn hẳn nên nạp skill nhanh và ổn định hơn, tránh làm máy chủ quá tải. Tên lệnh, tham số và kết quả không đổi: mọi tính năng (chia sách, dịch ảnh, chế độ tài liệu dài với subagent) giữ nguyên, và kết quả của các lệnh trên bản gộp được đối chiếu giống hệt bản gốc. Gói nhẹ hơn một chút (khoảng 280 KB) nhờ nén một tệp lớn hiệu quả hơn nhiều tệp nhỏ.
+- README: dung lượng gói cập nhật thành khoảng 280 KB.
+
 ## [1.0.35] - 2026-12-15
 - Chế độ dịch tài liệu dài (`> 30` trang, `si_long_doc.md`): giảm kích thước mỗi khúc giao cho subagent từ tối đa 25 trang xuống **tối đa 16 trang** (`plan-chunks --max-pages`, mặc định `16`), vì khúc 25 trang dễ làm subagent quá tải. Ngưỡng bật chế độ subagent vẫn là trên 30 trang; tài liệu 31–32 trang vẫn chia 2 khúc, tài liệu dài hơn chia thành nhiều khúc nhỏ hơn (vd 60 trang thành 4 khúc 15 trang, 100 trang thành 7 khúc).
 
