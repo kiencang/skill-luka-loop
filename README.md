@@ -7,7 +7,7 @@
 
 **Link tải Skill Luka Loop**: [skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
-Lưu ý quan trọng: Gemini quản lý nội dung rất chặt, người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google.
+**Lưu ý quan trọng**: Người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google.
 
 Ưu điểm chính:
 - Giúp **cải thiện chất lượng**, bao gồm cả bản dịch & cách trình bày;
