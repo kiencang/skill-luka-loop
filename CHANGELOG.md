@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.38] - 2026-12-16
+- Chế độ dịch tài liệu dài (`si_long_doc.md`) nay chỉ bật khi tài liệu **trên 35 trang** (trước đây trên 30 trang): tài liệu đến 35 trang được dịch trọn trong một phiên, không phải chia khúc.
+- Mỗi khúc giao cho subagent dài **tối đa 20 trang** (trước đây 16 trang; `plan-chunks --max-pages`, mặc định `20`), vẫn chia đều nên không có khúc cuối chỉ vài trang: 36 trang thành 2 khúc 18 trang, 60 trang thành 3 khúc 20 trang, 100 trang thành 5 khúc. Ít khúc hơn nghĩa là ít lượt subagent hơn và ít chỗ nối giữa các khúc hơn.
+
 ## [1.0.37] - 2026-12-16
 - Gọn mã bên trong, không đổi cách dùng: bước kiểm tra đường dẫn (giữ cho các script chỉ đọc, ghi và dọn tệp bên trong thư mục làm việc, chặn mọi lối tắt symlink/junction trỏ ra ngoài) trước đây được chép lại ở 9 nơi, nay dùng chung một chỗ, nên về sau sửa hay siết chặt quy tắc chỉ cần làm một lần. Tên lệnh, tham số, thông báo lỗi và kết quả dịch giữ nguyên; đã đối chiếu trên Debian 12 với symlink thật cho kết quả giống hệt bản trước.
 
