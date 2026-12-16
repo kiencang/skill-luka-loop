@@ -7,7 +7,7 @@
 
 **Link tải Skill Luka Loop**: [skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
 
-**Lưu ý quan trọng**: Người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google.
+**Lưu ý quan trọng**: Người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google. Xem thêm chính sách của Google tại đây: [https://policies.google.com/terms/generative-ai/use-policy](https://policies.google.com/terms/generative-ai/use-policy)
 
 Ưu điểm chính:
 - Giúp **cải thiện chất lượng**, bao gồm cả bản dịch & cách trình bày;
