@@ -141,6 +141,34 @@ def _path_key(path_str: str) -> str:
     return os.path.normcase(path_str)
 
 
+def _match_root(abs_path: str, roots: list[str] | list[Path]) -> str | None:
+    """Return the first of `roots` (normalized) that strictly contains `abs_path`, or None."""
+    key = _path_key(abs_path)
+    for root in roots:
+        norm_root = _norm_abs_str(root)
+        if key.startswith(_path_key(norm_root) + os.sep):
+            return norm_root
+    return None
+
+
+def _walk_below_no_reparse(base: str, target: str, reparse_prefix: str) -> str | None:
+    """Check each path segment from `base` (exclusive) down to `target` without following links.
+
+    Raises ValueError(f"{reparse_prefix}: <segment>") at the first symlink/junction. Returns the first segment
+    that does not exist (nothing below it can exist either), or None when every segment exists.
+    """
+    probe = base
+    for seg in re.split(r"[\\/]+", target[len(base) :].lstrip("\\/")):
+        if not seg:
+            continue
+        probe = os.path.join(probe, seg)
+        if not os.path.lexists(probe):
+            return probe
+        if is_reparse_point(probe):
+            raise ValueError(f"{reparse_prefix}: {probe}")
+    return None
+
+
 def assert_local_no_unc_path(path_value: str | Path | None, param_name: str = "Path") -> None:
     """Reject UNC/network paths and remote file:// URIs."""
     if path_value is None:
@@ -224,14 +252,9 @@ def assert_safe_output_path(
             matched_anchor = a
 
     if matched_anchor:
-        rel = norm_target[len(matched_anchor) :].lstrip("\\/")
-        probe = matched_anchor
-        for seg in re.split(r"[\\/]+", rel):
-            if not seg:
-                continue
-            probe = os.path.join(probe, seg)
-            if os.path.lexists(probe) and is_reparse_point(probe):
-                raise ValueError(f"Refusing to write through symlink/junction (ReparsePoint) for {label}: {probe}")
+        _walk_below_no_reparse(
+            matched_anchor, norm_target, f"Refusing to write through symlink/junction (ReparsePoint) for {label}"
+        )
     else:
         cursor = norm_target
         drive_root = _norm_abs_str(ntpath.splitdrive(norm_target)[0] + os.sep)
@@ -299,16 +322,8 @@ def resolve_safe_sub_image_path(base_dir: Path, relative_src: str) -> Path | Non
     if os.path.lexists(norm_base) and is_reparse_point(norm_base):
         raise ValueError(f"Blocked reparse point (symlink/junction) at image base directory: {norm_base}")
 
-    rel = norm_target[len(norm_base) :].lstrip("\\/")
-    probe = norm_base
-    for seg in re.split(r"[\\/]+", rel):
-        if not seg:
-            continue
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            return None
-        if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in image path: {probe}")
+    if _walk_below_no_reparse(norm_base, norm_target, "Blocked reparse point (symlink/junction) in image path"):
+        return None
 
     if not os.path.lexists(norm_target):
         return None
@@ -364,13 +379,7 @@ def resolve_safe_crop_input_file(raw_page_path: str, allowed_roots: list[str] | 
     assert_local_no_unc_path(trimmed, "page_png")
     abs_src = _norm_abs_str(trimmed)
 
-    matched_root = None
-    abs_key = _path_key(abs_src)
-    for r in allowed_roots:
-        r_norm = _norm_abs_str(r)
-        if abs_key.startswith(_path_key(r_norm) + os.sep):
-            matched_root = r_norm
-            break
+    matched_root = _match_root(abs_src, allowed_roots)
     if not matched_root:
         raise ValueError(
             f"Path traversal blocked: page_png '{raw_page_path}' resolves outside allowed directories ({abs_src})"
@@ -379,16 +388,8 @@ def resolve_safe_crop_input_file(raw_page_path: str, allowed_roots: list[str] | 
     if os.path.lexists(matched_root) and is_reparse_point(matched_root):
         raise ValueError(f"Blocked reparse point (symlink/junction) at input root: {matched_root}")
 
-    rel = abs_src[len(matched_root) :].lstrip("\\/")
-    probe = matched_root
-    for seg in re.split(r"[\\/]+", rel):
-        if not seg:
-            continue
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            raise FileNotFoundError(f"Source page PNG not found: {raw_page_path}")
-        if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in page_png path: {probe}")
+    if _walk_below_no_reparse(matched_root, abs_src, "Blocked reparse point (symlink/junction) in page_png path"):
+        raise FileNotFoundError(f"Source page PNG not found: {raw_page_path}")
 
     if not os.path.isfile(abs_src):
         raise FileNotFoundError(f"Source page PNG not found: {raw_page_path}")
@@ -486,20 +487,13 @@ def get_allowed_work_roots(repo_root: Path | None = None) -> list[str]:
 
 def _assert_no_reparse_points_in_tree(root_work_dir: str, target_dir: str) -> None:
     """Reject symlinks/junctions anywhere from allowed `work` root down through all descendants."""
-    rel = target_dir[len(root_work_dir) :].lstrip("\\/")
-    segments = [s for s in re.split(r"[\\/]+", rel) if s]
-
-    probe = root_work_dir
-    if not os.path.lexists(probe):
-        raise FileNotFoundError(f"Missing directory: {probe}")
-    if is_reparse_point(probe):
-        raise ValueError(f"Refusing to clean reparse point (symlink/junction): {probe}")
-    for seg in segments:
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            raise FileNotFoundError(f"Missing directory: {probe}")
-        if is_reparse_point(probe):
-            raise ValueError(f"Refusing to clean reparse point (symlink/junction): {probe}")
+    if not os.path.lexists(root_work_dir):
+        raise FileNotFoundError(f"Missing directory: {root_work_dir}")
+    if is_reparse_point(root_work_dir):
+        raise ValueError(f"Refusing to clean reparse point (symlink/junction): {root_work_dir}")
+    missing = _walk_below_no_reparse(root_work_dir, target_dir, "Refusing to clean reparse point (symlink/junction)")
+    if missing:
+        raise FileNotFoundError(f"Missing directory: {missing}")
 
     queue: list[str] = [target_dir]
     while queue:

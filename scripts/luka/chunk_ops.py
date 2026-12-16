@@ -18,6 +18,7 @@ from typing import Any
 from path_guards import (
     _norm_abs_str,
     _path_key,
+    _walk_below_no_reparse,
     assert_local_no_unc_path,
     assert_safe_output_path,
     get_repo_root,
@@ -88,18 +89,9 @@ def _assert_inside_workspace(abs_path: str, root_str: str, label: str, raw_displ
 def _assert_no_reparse_from_root(root_str: str, abs_path: str, label: str, must_exist: bool) -> None:
     if os.path.lexists(root_str) and is_reparse_point(root_str):
         raise ValueError(f"Blocked reparse point (symlink/junction) at workspace root: {root_str}")
-    rel = abs_path[len(root_str) :].lstrip("\\/")
-    probe = root_str
-    for seg in re.split(r"[\\/]+", rel):
-        if not seg:
-            continue
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            if must_exist:
-                raise FileNotFoundError(f"File not found for {label}: {abs_path}")
-            return
-        if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) for {label}: {probe}")
+    missing = _walk_below_no_reparse(root_str, abs_path, f"Blocked reparse point (symlink/junction) for {label}")
+    if missing and must_exist:
+        raise FileNotFoundError(f"File not found for {label}: {abs_path}")
 
 
 def _resolve_workspace_input_file(

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any
 
 from path_guards import (
     _is_within_system_temp,
+    _match_root,
     _norm_abs_str,
     _path_key,
+    _walk_below_no_reparse,
     _validate_non_fs_prefix,
     assert_local_no_unc_path,
     assert_safe_output_path,
@@ -58,11 +59,7 @@ def resolve_confined_input_pdf(
 
     allowed_roots = _get_allowed_subdir_roots("input", repo_root=repo_root)
     abs_pdf = _norm_abs_str(raw)
-    matched_root = None
-    for root in allowed_roots:
-        if _path_key(abs_pdf).startswith(_path_key(root) + os.sep):
-            matched_root = root
-            break
+    matched_root = _match_root(abs_pdf, allowed_roots)
     if not matched_root:
         raise ValueError(
             f"Refusing --pdf outside 'input/' directory (only PDFs inside 'input/' may be split): {raw}"
@@ -71,16 +68,8 @@ def resolve_confined_input_pdf(
     if os.path.lexists(matched_root) and is_reparse_point(matched_root):
         raise ValueError(f"Blocked reparse point (symlink/junction) at input root: {matched_root}")
 
-    rel = abs_pdf[len(matched_root) :].lstrip("\\/")
-    probe = matched_root
-    for seg in re.split(r"[\\/]+", rel):
-        if not seg:
-            continue
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            raise FileNotFoundError(f"Input PDF file not found inside input/: {raw}")
-        if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in --pdf: {probe}")
+    if _walk_below_no_reparse(matched_root, abs_pdf, "Blocked reparse point (symlink/junction) in --pdf"):
+        raise FileNotFoundError(f"Input PDF file not found inside input/: {raw}")
 
     p = Path(abs_pdf)
     if not p.is_file():
@@ -142,24 +131,12 @@ def resolve_confined_spec_json(
     if cwd and _is_within_system_temp(cwd) and _path_key(cwd) not in [_path_key(a) for a in allowed_roots]:
         allowed_roots.append(cwd)
 
-    matched_root = None
-    for root in allowed_roots:
-        if _path_key(abs_spec).startswith(_path_key(root) + os.sep):
-            matched_root = root
-            break
+    matched_root = _match_root(abs_spec, allowed_roots)
     if not matched_root:
         raise ValueError(f"Refusing --spec outside workspace: {raw}")
 
-    rel = abs_spec[len(matched_root) :].lstrip("\\/")
-    probe = matched_root
-    for seg in re.split(r"[\\/]+", rel):
-        if not seg:
-            continue
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            raise FileNotFoundError(f"Spec JSON file not found: {raw}")
-        if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in --spec: {probe}")
+    if _walk_below_no_reparse(matched_root, abs_spec, "Blocked reparse point (symlink/junction) in --spec"):
+        raise FileNotFoundError(f"Spec JSON file not found: {raw}")
     p = Path(abs_spec)
     if not p.is_file():
         raise FileNotFoundError(f"Spec JSON file not found: {raw}")

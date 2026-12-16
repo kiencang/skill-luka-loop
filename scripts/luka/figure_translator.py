@@ -20,9 +20,10 @@ from typing import Any
 
 from image_ops import assert_safe_image_file
 from path_guards import (
+    _match_root,
     _norm_abs_str,
-    _path_key,
     _validate_non_fs_prefix,
+    _walk_below_no_reparse,
     assert_local_no_unc_path,
     assert_safe_output_path,
     get_allowed_crop_input_roots,
@@ -166,12 +167,7 @@ def _resolve_workspace_output_file(
     safe_out = assert_safe_output_path(out_path, label=label, is_directory=False)
     assert safe_out is not None
     norm_out = _norm_abs_str(safe_out)
-    out_key = _path_key(norm_out)
-    matched_root = None
-    for root in allowed_roots:
-        if out_key.startswith(_path_key(root) + os.sep):
-            matched_root = root
-            break
+    matched_root = _match_root(norm_out, allowed_roots)
     if not matched_root:
         raise ValueError(f"Path traversal blocked: {label} '{out_path}' resolves outside workspace ({norm_out})")
     if os.path.lexists(matched_root) and is_reparse_point(matched_root):
@@ -190,27 +186,14 @@ def _resolve_workspace_spec_file(spec_path: Path | str, allowed_roots: list[str]
     _validate_non_fs_prefix(raw, "--spec")
     assert_local_no_unc_path(raw, "--spec")
     abs_spec = _norm_abs_str(raw)
-    abs_key = _path_key(abs_spec)
-    matched_root = None
-    for root in allowed_roots:
-        if abs_key.startswith(_path_key(root) + os.sep):
-            matched_root = root
-            break
+    matched_root = _match_root(abs_spec, allowed_roots)
     if not matched_root:
         raise ValueError(f"Path traversal blocked: --spec '{spec_path}' resolves outside workspace ({abs_spec})")
     if os.path.lexists(matched_root) and is_reparse_point(matched_root):
         raise ValueError(f"Blocked reparse point (symlink/junction) at workspace root: {matched_root}")
 
-    rel = abs_spec[len(matched_root) :].lstrip("\\/")
-    probe = matched_root
-    for seg in re.split(r"[\\/]+", rel):
-        if not seg:
-            continue
-        probe = os.path.join(probe, seg)
-        if not os.path.lexists(probe):
-            raise FileNotFoundError(f"Spec JSON not found: {spec_path}")
-        if is_reparse_point(probe):
-            raise ValueError(f"Blocked reparse point (symlink/junction) in --spec path: {probe}")
+    if _walk_below_no_reparse(matched_root, abs_spec, "Blocked reparse point (symlink/junction) in --spec path"):
+        raise FileNotFoundError(f"Spec JSON not found: {spec_path}")
 
     p = Path(abs_spec)
     if not p.is_file():
