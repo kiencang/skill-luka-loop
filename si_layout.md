@@ -39,7 +39,7 @@ Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoà
   - **Chống mở rộng nhầm tài liệu 1 cột:** Không kéo `--page-width` của cả tài liệu 1 cột lên `>= 840px` chỉ vì có một vài bảng nhiều cột; thay vào đó giữ trang gọn ở `760px–780px` và bọc riêng bảng đó bằng `.table-wrapper` hoặc hạ cỡ chữ bảng xuống `0.85rem`.
   - **Ngoại lệ nới rộng TỪNG TRANG cho sơ đồ (`.page-wide`):** chỉ trang mà nội dung chính là một sơ đồ Nhóm A dựng lại cần thêm bề ngang (có `>= 3` ô/cột xếp cạnh nhau, làn song song hoặc dòng thời gian ngang, mà ở bề rộng chuẩn các ô bị ép thành cột chữ hẹp hay lệch hàng) mới được gắn thêm lớp: `<section id="pdf-page-N" class="pdf-page page-wide">`, Global CSS khai báo một lần `.pdf-page.page-wide { --page-width: 960px; --page-pad-x: 40px; }` (**trần cứng `1000px`**). **Mọi trang khác BẮT BUỘC giữ `--page-width` chung của tài liệu** — không gắn `.page-wide` cho trang văn xuôi, trang chỉ có bảng (bảng rộng xử lý theo ý trên; bảng in xoay ngang dùng `.page-landscape` ở ý ngay dưới), trang có hình ảnh `<img>`, hay để "cho thoáng". Không đặt `--page-width` riêng bằng `style` trên từng `<section>`.
   - **Ngoại lệ trang bảng khổ ngang (`.page-landscape`):** chỉ dùng khi bảng trong PDF gốc được **in xoay 90°** trên trang dọc (chữ trong bảng chạy dọc theo chiều cao trang: tác giả thiết kế bảng cho khổ ngang rồi xoay để vừa trang tạp chí), hoặc **chính trang gốc là khổ ngang** (rộng hơn cao) và nội dung chính là bảng. Gắn `<section id="pdf-page-N" class="pdf-page page-landscape">` cho đúng các trang đó, kể cả các trang "(tiếp theo)" của cùng bảng; lớp này có sẵn trong Base CSS (Mục 2.4): `--page-width: 1300px` (gần tỷ lệ A4 ngang), bảng giữ bề rộng tối thiểu và cuộn ngang trên màn hình hẹp, khi in tự chuyển sang trang A4 ngang. Không dùng cho bảng nhiều cột in thẳng bình thường (xử lý bằng `.table-wrapper`/hạ cỡ chữ như trên), cho sơ đồ (dùng `.page-wide`) hay trang văn xuôi.
-- **Chiều cao linh hoạt (`height: auto`):** Dùng `min-height` nhẹ hoặc để `height: auto` tự giãn theo chữ tiếng Việt; **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`.
+- **Chiều cao linh hoạt (`height: auto`):** Base CSS đặt sàn chiều cao trên màn hình (`--page-min-height`: `800px`, trang ngang `600px`) để trang trắng hay trang ít dòng không co thành dải mỏng; nội dung dài vẫn tự giãn (`height: auto`), bản in không bị ảnh hưởng. **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`. Trang gốc để trắng vẫn dựng thành một `<section class="pdf-page">`, chỉ ghi một dòng chú thích mờ "(Trang này để trống trong bản gốc.)", không bỏ trang.
 
 ### 2.3 Chiến lược CSS 2 Tầng (Chống Lặp CSS — Tiết Kiệm Token & Cô Lập Trang)
 1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.col-grid`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>`, `.cjk` và `@media print`.
@@ -54,6 +54,7 @@ Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoà
     --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
     --page-width: 780px;       /* CHỌN THEO MỤC 2.2: 1 cột = 760–780px | 1 cột bảng rộng/sidebar = 820–860px | 2–3 cột / slide ngang = 920–1000px */
     --page-pad-x: 52px;        /* 1 cột = 48–56px (vùng chữ ~650–680px) | 1 cột bảng rộng = 44–48px | 2–3 cột = 36–44px */
+    --page-min-height: 800px;  /* sàn chiều cao trang trên màn hình: trang trắng/ít dòng không co thành dải mỏng */
     --doc-canvas: #eef2f6;
     --doc-paper: #ffffff;
     --doc-surface: #f8fafc;
@@ -92,6 +93,7 @@ body {
     border-radius: 6px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
 }
+@media screen { .pdf-page { min-height: var(--page-min-height); } } /* chỉ trên màn hình; bản in giữ nguyên */
 
 h1, h2, h3, h4, h5, h6 {
     color: var(--doc-heading);
@@ -152,7 +154,7 @@ tr.summary-row td { font-weight: 700; background-color: var(--doc-surface); bord
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-note { font-size: 0.85rem; color: var(--doc-muted); margin-top: 0.35rem; break-before: avoid; page-break-before: avoid; }
 /* Trang bảng khổ ngang — CHỈ cho bảng in xoay 90° hoặc trang gốc khổ ngang có bảng (Mục 2.2) */
-.pdf-page.page-landscape { --page-width: 1300px; --page-pad-x: 40px; }
+.pdf-page.page-landscape { --page-width: 1300px; --page-pad-x: 40px; --page-min-height: 600px; }
 @media screen { .pdf-page.page-landscape .table-wrapper > table { min-width: 1100px; } }
 
 /* Hộp Callout / Định lý */
