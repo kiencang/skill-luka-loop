@@ -1,6 +1,6 @@
 # Hướng dẫn Bước 2.5 — Việt hóa Nhãn chữ Trực tiếp trên Ảnh Nhóm B (`scripts/translate_figure.py`)
 
-> Tài liệu chuyên trách **Bước 2.5 (mặc định TẮT)** cho Luồng B của [`skill-luka-loop`](./SKILL.md). Chỉ nạp và đọc trọn 1 lần khi người dùng yêu cầu dịch cả chữ trên ảnh và tài liệu có ảnh Nhóm B mang khối `[FIG-LABELS]`. Dùng chung cho cả luồng trực tiếp (`<= 30` trang) lẫn **Subagent Dịch ảnh** ở chế độ tài liệu dài ([`si_long_doc.md`](./si_long_doc.md)).
+> Tài liệu chuyên trách **Bước 2.5 (mặc định TẮT)** cho Luồng B của [`skill-luka-loop`](./SKILL.md). Chỉ nạp và đọc trọn 1 lần khi người dùng yêu cầu dịch cả chữ trên ảnh và tài liệu có ảnh Nhóm B mang khối `[FIG-LABELS]`. Dùng chung cho cả luồng trực tiếp (`<= 35` trang) lẫn **Subagent Dịch ảnh** ở chế độ tài liệu dài ([`si_long_doc.md`](./si_long_doc.md)).
 >
 > **Áp dụng có chọn lọc (Triage khi đã BẬT):** Chỉ chạy cho ảnh **Nhóm B** có nhãn chữ tiếng Anh rõ ràng (biểu đồ, sơ đồ giải phẫu, infographic, hình minh họa có nhãn trong hình). **Bỏ qua** ảnh chụp không có chữ, hình đã là tiếng Việt, sơ đồ **Nhóm A** (dựng bằng HTML/CSS ở Bước 3), hoặc hình có chữ đè lên nền ảnh chụp/y khoa quá rối mà xóa nền sẽ làm hỏng chi tiết quan trọng (những hình này giữ ảnh gốc kèm `<span class="fig-labels">` ở Bước 3).
 >

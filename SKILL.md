@@ -54,7 +54,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
   - **Đầu ra `manifest.json` & stdout:** `pdf`, `dpi`, `total_pages`, `scanned_pages[]` (`1`-based), `manual_crop_pages[]` (`1`-based — trang công cụ **không tự tách hình** vì quá nặng với bộ dự phòng hoặc vượt giới hạn thời gian), và `figures[]` (`file`, `page`, `source` `"raster"|"vector"|"hybrid"`, `drawings` `int`, `placement` `"figure"|"table_cell"`, `box` `[x0, y0, x1, y1]` chuẩn hóa `0.0–1.0` **cùng hệ tọa độ với lệnh `crop`**, `width_px`, `height_px`, `caption`, `context`). Stdout luôn in `Resolved PDF -> <path>` và khối `=== MANIFEST JSON START ===` (nếu `<= --max-meta-bytes`) hoặc báo `Manifest too large for stdout` để đọc tệp theo từng đoạn.
   - **Fallback PDF scan / cắt hình thủ công:** Mặc định bỏ qua; chỉ chạy theo mục **Phụ lục** khi `scanned_pages` hoặc `manual_crop_pages` khác rỗng, hoặc PDF chuẩn có ảnh/biểu đồ **phức tạp (Nhóm B)** bị tách sót **hoặc cắt hỏng rõ ràng**.
 
-> **Tài liệu dài (`> 30` trang — Điều phối Subagent):** Nếu Bước 1 báo `total_pages > 30` (tới `500` trang) và môi trường hỗ trợ subagent, nạp và **đọc trọn 1 lần** [si_long_doc.md](./si_long_doc.md) rồi điều phối subagent theo từng khúc (chunks) `<= 16` trang theo đúng quy trình trong tệp đó (không dịch/dựng trực tiếp cả tài liệu trong cùng một phiên). Nếu `total_pages <= 30` hoặc không có subagent, **không đọc `si_long_doc.md`** — đi tiếp **Bước 2 → Bước 4** bên dưới.
+> **Tài liệu dài (`> 35` trang — Điều phối Subagent):** Nếu Bước 1 báo `total_pages > 35` (tới `500` trang) và môi trường hỗ trợ subagent, nạp và **đọc trọn 1 lần** [si_long_doc.md](./si_long_doc.md) rồi điều phối subagent theo từng khúc (chunks) `<= 20` trang theo đúng quy trình trong tệp đó (không dịch/dựng trực tiếp cả tài liệu trong cùng một phiên). Nếu `total_pages <= 35` hoặc không có subagent, **không đọc `si_long_doc.md`** — đi tiếp **Bước 2 → Bước 4** bên dưới.
 
 ### Bước 2: Đối chiếu Ảnh & Dịch thuần sang Markdown (`work/translated.md`)
 
@@ -113,10 +113,10 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
 Chạy **đúng một lệnh** dưới đây: nhúng ảnh Base64 (giữ nguyên 100% HTML/CSS do AI tạo), chạy Auto-QA bảo toàn thiết kế, xuất **`artifacts/file_generation/ttl=63d/output/<tên_file_gốc>_layout_vi.html`** và tự xóa thư mục nháp `work/` (gồm cả `work/translated.md`, `work/glossary.md`, `work/draft.html`, `work/chunks/`):
 
 ```bash
-# Tài liệu <= 30 trang (luồng trực tiếp):
+# Tài liệu <= 35 trang (luồng trực tiếp):
 python3 -B scripts/pack_html.py --html 'work/draft.html' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
 
-# Tài liệu > 30 trang (tự lắp ghép các khúc subagent -> work/draft.html rồi chạy Auto-QA & đóng gói):
+# Tài liệu > 35 trang (tự lắp ghép các khúc subagent -> work/draft.html rồi chạy Auto-QA & đóng gói):
 python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunks/plan.json' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
 ```
 
