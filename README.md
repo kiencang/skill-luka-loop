@@ -21,7 +21,7 @@ Lưu ý(*): Việc dịch dài cả 500 trang không được khuyến nghị tr
 Thông tin thêm:
 - Tốc độ dịch dao động trong khoảng 20 - 40s / trang, con số thực tế còn tùy thuộc mức độ phức tạp của nội dung, có dịch cả hình hay không;
 - Với cuốn sách dài, người dùng có thể giao nhiệm vụ cho Gemini Task sau đó tắt máy làm việc khác, vài tiếng sau vào lại nhận kết quả;
-- Ở thời điểm hiện tại, dịch 100 trang hết khoảng 2 - 3% ngưỡng tuần trên tài khoản miễn phí. Con số có thể thay đổi tùy theo chính sách của Gemini;
+- Ở thời điểm hiện tại, dịch 100 trang hết khoảng 5% ngưỡng tuần trên tài khoản miễn phí. Con số có thể thay đổi tùy theo chính sách của Gemini;
 
 Câu lệnh cần biết:
 - `Dịch sang tiếng Việt.`: mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví dụ hình đại diện ở trên là sử dụng câu lệnh này;
