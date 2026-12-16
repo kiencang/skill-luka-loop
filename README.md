@@ -16,7 +16,7 @@
 - Có khả năng **dịch được chữ nằm trong ảnh** khi được yêu cầu (xem thêm `Câu lệnh cần biết` bên dưới);
 - Có thể **chia cuốn sách lớn thành các chương** nhỏ hơn khi được yêu cầu (xem thêm `Câu lệnh cần biết` bên dưới);
 
-Lưu ý(*): Việc dịch dài cả 500 trang không được khuyến nghị trên tài khoản miễn phí do giới hạn tài nguyên. Với kiểu tài khoản này bạn chỉ nên dịch dài liên tục tối đa 100 trang. Ngoài ra nếu muốn sớm có tài liệu để đọc, bạn nên chia cuốn sách thành các chương để dịch dần.
+Lưu ý(*): Việc dịch dài cả 500 trang không được khuyến nghị trên tài khoản miễn phí do giới hạn tài nguyên. Với kiểu tài khoản này bạn chỉ nên dịch dài liên tục tối đa **100 trang** (vì có thể hết hạn mức 5h giữa chừng). Ngoài ra nếu muốn sớm có tài liệu để đọc, bạn nên chia cuốn sách thành các chương để dịch dần.
 
 Thông tin thêm:
 - Tốc độ dịch dao động trong khoảng 20 - 40s / trang, con số thực tế còn tùy thuộc mức độ phức tạp của nội dung, có dịch cả hình hay không;
