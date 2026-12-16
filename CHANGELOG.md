@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.40] - 2026-12-17
+- Bước chuẩn bị đầu phiên không còn có thể đứng chờ cả phút khi môi trường không cài được PyMuPDF (thường gặp ở Gemini Task bản miễn phí): lần thử cài chỉ chờ mạng tối đa khoảng 10 giây rồi chuyển ngay sang bộ dự phòng, và không gọi mạng thêm để kiểm tra phiên bản `pip`. Môi trường cài được PyMuPDF vẫn cài như trước.
+
 ## [1.0.39] - 2026-12-16
 - Trang bản dịch không còn co lại thành một dải mỏng khi trang gốc để trắng hoặc chỉ có vài dòng (trang mở chương, trang chuyển phần, mục lục ngắn): khi xem trên màn hình, mỗi trang cao tối thiểu `800px` (trang bảng khổ ngang `600px`), nên vẫn nhận ra đó là một trang riêng như trong bản gốc. Trang có nội dung đầy vẫn tự giãn theo chữ như trước, và bản in hay PDF không thay đổi. Trang gốc để trắng được giữ lại kèm một dòng chú thích mờ *(Trang này để trống trong bản gốc.)* thay vì bị bỏ đi. Đối chiếu trên 445 trang bản dịch thật: chỉ 2 trang thưa thay đổi chiều cao, mọi trang khác giữ nguyên.
 

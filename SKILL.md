@@ -25,7 +25,7 @@ Phiên bản Luka-Loop cho máy chủ Linux: dùng chung bộ tách hình (figur
 
 ```bash
 [ -e scripts ] || ln -sfn skills/user/skill-luka-loop/scripts scripts
-python3 -B -c 'import pymupdf; print("PyMuPDF", pymupdf.VersionBind)' 2>/dev/null   || python3 -m pip install -q -r scripts/requirements.txt 2>/dev/null   || python3 -B -c 'import pypdf, pdfplumber, PIL, shutil; assert shutil.which("pdftoppm"); print("Fallback engine OK: pypdf + pdfplumber + Pillow + pdftoppm")'
+python3 -B -c 'import pymupdf; print("PyMuPDF", pymupdf.VersionBind)' 2>/dev/null   || python3 -m pip install -q --disable-pip-version-check --retries 1 --timeout 5 -r scripts/requirements.txt 2>/dev/null   || python3 -B -c 'import pypdf, pdfplumber, PIL, shutil; assert shutil.which("pdftoppm"); print("Fallback engine OK: pypdf + pdfplumber + Pillow + pdftoppm")'
 ```
 
 Nếu môi trường không có mạng để cài `PyMuPDF`, các lệnh trong `scripts/` tự động chuyển sang bộ dự phòng (`pypdf + pdfplumber + Pillow + pdftoppm`) mà không cần đổi tham số.
