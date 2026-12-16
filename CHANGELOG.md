@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.37] - 2026-12-16
+- Gọn mã bên trong, không đổi cách dùng: bước kiểm tra đường dẫn (giữ cho các script chỉ đọc, ghi và dọn tệp bên trong thư mục làm việc, chặn mọi lối tắt symlink/junction trỏ ra ngoài) trước đây được chép lại ở 9 nơi, nay dùng chung một chỗ, nên về sau sửa hay siết chặt quy tắc chỉ cần làm một lần. Tên lệnh, tham số, thông báo lỗi và kết quả dịch giữ nguyên; đã đối chiếu trên Debian 12 với symlink thật cho kết quả giống hệt bản trước.
+
 ## [1.0.36] - 2026-12-15
 - Gói `skill-luka-loop.zip` chỉ còn **6 tệp trong `scripts/`** thay vì 43: toàn bộ thư viện `scripts/luka/` được gộp nguyên văn vào một tệp `scripts/_luka.py`. Ở Bước 0, Agent của Gemini Task tải ít tệp hơn hẳn nên nạp skill nhanh và ổn định hơn, tránh làm máy chủ quá tải. Tên lệnh, tham số và kết quả không đổi: mọi tính năng (chia sách, dịch ảnh, chế độ tài liệu dài với subagent) giữ nguyên, và kết quả của các lệnh trên bản gộp được đối chiếu giống hệt bản gốc. Gói nhẹ hơn một chút (khoảng 280 KB) nhờ nén một tệp lớn hiệu quả hơn nhiều tệp nhỏ.
 - README: dung lượng gói cập nhật thành khoảng 280 KB.
