@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.39] - 2026-12-16
+- Trang bản dịch không còn co lại thành một dải mỏng khi trang gốc để trắng hoặc chỉ có vài dòng (trang mở chương, trang chuyển phần, mục lục ngắn): khi xem trên màn hình, mỗi trang cao tối thiểu `800px` (trang bảng khổ ngang `600px`), nên vẫn nhận ra đó là một trang riêng như trong bản gốc. Trang có nội dung đầy vẫn tự giãn theo chữ như trước, và bản in hay PDF không thay đổi. Trang gốc để trắng được giữ lại kèm một dòng chú thích mờ *(Trang này để trống trong bản gốc.)* thay vì bị bỏ đi. Đối chiếu trên 445 trang bản dịch thật: chỉ 2 trang thưa thay đổi chiều cao, mọi trang khác giữ nguyên.
+
 ## [1.0.38] - 2026-12-16
 - Chế độ dịch tài liệu dài (`si_long_doc.md`) nay chỉ bật khi tài liệu **trên 35 trang** (trước đây trên 30 trang): tài liệu đến 35 trang được dịch trọn trong một phiên, không phải chia khúc.
 - Mỗi khúc giao cho subagent dài **tối đa 20 trang** (trước đây 16 trang; `plan-chunks --max-pages`, mặc định `20`), vẫn chia đều nên không có khúc cuối chỉ vài trang: 36 trang thành 2 khúc 18 trang, 60 trang thành 3 khúc 20 trang, 100 trang thành 5 khúc. Ít khúc hơn nghĩa là ít lượt subagent hơn và ít chỗ nối giữa các khúc hơn.
