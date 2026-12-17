@@ -194,10 +194,11 @@ def _add_plan_chunks_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--manifest", type=Path, default=Path("work/assets/manifest.json"))
     ap.add_argument("--out-dir", type=Path, default=Path("work/chunks"))
     ap.add_argument("--max-pages", type=_MAX_CHUNK_PAGES, default=DEFAULT_MAX_CHUNK_PAGES)
+    ap.add_argument("--pdf", type=Path, default=None, help="Source PDF: also write one chunk_XX.pdf per chunk")
 
 
 def _run_plan_chunks(args: argparse.Namespace) -> None:
-    plan_chunks(args.manifest, out_dir=args.out_dir, max_pages=args.max_pages)
+    plan_chunks(args.manifest, out_dir=args.out_dir, max_pages=args.max_pages, pdf_path=args.pdf)
 
 
 def _add_check_chunks_args(ap: argparse.ArgumentParser) -> None:

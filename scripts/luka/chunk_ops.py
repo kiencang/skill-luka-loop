@@ -189,14 +189,60 @@ def _balanced_page_ranges(total_pages: int, max_pages: int) -> list[tuple[int, i
     return ranges
 
 
+def _open_source_pdf(pdf_path: str | Path, manifest: dict[str, Any], total_pages: int) -> Any:
+    """Open the PDF that `manifest.json` was extracted from, refusing a different file (name or page count)."""
+    from image_ops import ensure_pymupdf
+
+    assert_local_no_unc_path(pdf_path, "--pdf")
+    src = Path(os.path.abspath(str(pdf_path)))
+    if not src.is_file():
+        raise FileNotFoundError(f"--pdf file not found: {pdf_path}")
+    if is_reparse_point(src):
+        raise ValueError(f"Refusing --pdf that is a link or reparse point: {pdf_path}")
+    expected_name = Path(str(manifest.get("pdf") or "")).name
+    if expected_name and re.sub(r"[\x00-\x1F\x7F]+", " ", src.name).strip() != expected_name:
+        raise ValueError(f"--pdf {src.name!r} is not the PDF manifest.json was extracted from ({expected_name!r}).")
+    doc = ensure_pymupdf().open(src)
+    if doc.needs_pass:
+        doc.close()
+        raise RuntimeError(f"PDF is password-protected/encrypted and cannot be split: {pdf_path}")
+    if len(doc) != total_pages:
+        pages = len(doc)
+        doc.close()
+        raise ValueError(f"--pdf has {pages} pages but manifest.json has total_pages={total_pages}: {pdf_path}")
+    return doc
+
+
+def _write_chunk_pdf(doc: Any, first_page: int, last_page: int, out_path: Path) -> None:
+    """Copy pages `first_page..last_page` (1-based) of `doc` into a new PDF at `out_path`.
+
+    Links and annotations are left out: a subagent only reads the page content, and with pypdf an annotation that
+    points elsewhere drags the rest of the book into the chunk file.
+    """
+    from image_ops import ensure_pymupdf
+
+    part = ensure_pymupdf().open()
+    try:
+        part.insert_pdf(doc, from_page=first_page - 1, to_page=last_page - 1, links=False, annots=False)
+        part.save(str(out_path), garbage=3, deflate=True)
+    finally:
+        part.close()
+
+
 def plan_chunks(
     manifest_path: str | Path = "work/assets/manifest.json",
     out_dir: str | Path = "work/chunks",
     max_pages: int = DEFAULT_MAX_CHUNK_PAGES,
     *,
+    pdf_path: str | Path | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Split `manifest.json` into balanced page chunks (<= `max_pages`) for subagent processing."""
+    """Split `manifest.json` into balanced page chunks (<= `max_pages`) for subagent processing.
+
+    With `pdf_path` (the PDF the manifest came from), each chunk also gets its own `chunk_XX.pdf` so a translation
+    subagent reads only its pages instead of the whole book. Every chunk but the last carries one extra trailing page
+    (`lookahead_page`, the first page of the next chunk), read only to finish a sentence or table that runs on.
+    """
     if not _is_int(max_pages) or max_pages < MIN_CHUNK_PAGES or max_pages > MAX_CHUNK_PAGES:
         raise ValueError(f"--max-pages must be between {MIN_CHUNK_PAGES} and {MAX_CHUNK_PAGES} (got {max_pages})")
 
@@ -235,59 +281,74 @@ def plan_chunks(
     chunk_count = len(ranges)
     width = max(2, len(str(chunk_count)))
     chunks: list[dict[str, Any]] = []
+    source_doc = _open_source_pdf(pdf_path, manifest, total_pages) if pdf_path is not None else None
+    try:
+        for idx, (start_page, end_page) in enumerate(ranges, start=1):
+            chunk_id = f"chunk_{idx:0{width}d}"
+            chunk_figures = [
+                fig
+                for fig in figures
+                if isinstance(fig, dict) and _is_int(fig.get("page")) and start_page <= fig["page"] <= end_page
+            ]
+            chunk_scanned = sorted(
+                p for p in scanned_raw if _is_int(p) and start_page <= p <= end_page
+            )
+            chunk_manual = sorted(
+                p for p in manual_raw if _is_int(p) and start_page <= p <= end_page
+            )
 
-    for idx, (start_page, end_page) in enumerate(ranges, start=1):
-        chunk_id = f"chunk_{idx:0{width}d}"
-        chunk_figures = [
-            fig
-            for fig in figures
-            if isinstance(fig, dict) and _is_int(fig.get("page")) and start_page <= fig["page"] <= end_page
-        ]
-        chunk_scanned = sorted(
-            p for p in scanned_raw if _is_int(p) and start_page <= p <= end_page
-        )
-        chunk_manual = sorted(
-            p for p in manual_raw if _is_int(p) and start_page <= p <= end_page
-        )
-
-        chunk_manifest_path = _resolve_workspace_output_file(
-            safe_out_dir / f"{chunk_id}_manifest.json", f"{chunk_id} manifest", repo_root=root
-        )
-        chunk_manifest_data = {
-            "pdf": manifest.get("pdf", ""),
-            "dpi": manifest.get("dpi", 180),
-            "total_pages": total_pages,
-            "chunk_id": chunk_id,
-            "chunk_index": idx,
-            "chunk_count": chunk_count,
-            "start_page": start_page,
-            "end_page": end_page,
-            "scanned_pages": chunk_scanned,
-            "manual_crop_pages": chunk_manual,
-            "figures": chunk_figures,
-        }
-        chunk_manifest_path.write_text(
-            json.dumps(chunk_manifest_data, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-
-        chunks.append(
-            {
-                "id": chunk_id,
-                "index": idx,
+            chunk_manifest_path = _resolve_workspace_output_file(
+                safe_out_dir / f"{chunk_id}_manifest.json", f"{chunk_id} manifest", repo_root=root
+            )
+            chunk_manifest_data = {
+                "pdf": manifest.get("pdf", ""),
+                "dpi": manifest.get("dpi", 180),
+                "total_pages": total_pages,
+                "chunk_id": chunk_id,
+                "chunk_index": idx,
+                "chunk_count": chunk_count,
                 "start_page": start_page,
                 "end_page": end_page,
-                "pages": f"{start_page}-{end_page}",
-                "page_count": end_page - start_page + 1,
-                "manifest_file": _rel_posix(chunk_manifest_path, root),
-                "md_file": _rel_posix(safe_out_dir / f"{chunk_id}.md", root),
-                "html_file": _rel_posix(safe_out_dir / f"{chunk_id}_sections.html", root),
-                "figure_count": len(chunk_figures),
                 "scanned_pages": chunk_scanned,
                 "manual_crop_pages": chunk_manual,
+                "figures": chunk_figures,
             }
-        )
+            chunk_manifest_path.write_text(
+                json.dumps(chunk_manifest_data, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            pdf_file: str | None = None
+            lookahead_page = end_page + 1 if end_page < total_pages else None
+            if source_doc is not None:
+                chunk_pdf_path = _resolve_workspace_output_file(
+                    safe_out_dir / f"{chunk_id}.pdf", f"{chunk_id} pdf", repo_root=root
+                )
+                _write_chunk_pdf(source_doc, start_page, lookahead_page or end_page, chunk_pdf_path)
+                pdf_file = _rel_posix(chunk_pdf_path, root)
+
+            chunks.append(
+                {
+                    "id": chunk_id,
+                    "index": idx,
+                    "start_page": start_page,
+                    "end_page": end_page,
+                    "pages": f"{start_page}-{end_page}",
+                    "page_count": end_page - start_page + 1,
+                    "manifest_file": _rel_posix(chunk_manifest_path, root),
+                    "md_file": _rel_posix(safe_out_dir / f"{chunk_id}.md", root),
+                    "html_file": _rel_posix(safe_out_dir / f"{chunk_id}_sections.html", root),
+                    "figure_count": len(chunk_figures),
+                    "scanned_pages": chunk_scanned,
+                    "manual_crop_pages": chunk_manual,
+                    "pdf_file": pdf_file,
+                    "lookahead_page": lookahead_page if pdf_file else None,
+                }
+            )
+    finally:
+        if source_doc is not None:
+            source_doc.close()
 
     plan_path = _resolve_workspace_output_file(safe_out_dir / "plan.json", "plan.json", repo_root=root)
     plan: dict[str, Any] = {
@@ -315,6 +376,9 @@ def plan_chunks(
             extras.append(f"scanned={c['scanned_pages']}")
         if c["manual_crop_pages"]:
             extras.append(f"manual_crop={c['manual_crop_pages']}")
+        if c["pdf_file"]:
+            read_only = f", +p{c['lookahead_page']} read-only" if c["lookahead_page"] else ""
+            extras.append(f"pdf={c['pdf_file']} (pages {c['pages']}{read_only})")
         extra_str = f" | {' '.join(extras)}" if extras else ""
         print(
             f"  {c['id']}: pages {c['pages']} ({c['page_count']}p, {c['figure_count']} figs) -> "

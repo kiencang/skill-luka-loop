@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -144,6 +145,118 @@ class TestPlanChunks(unittest.TestCase):
                 [(1, 20), (21, 40), (41, 60)],
             )
             self.assertIn("Planned 3 chunks for 60 pages (max 20 pages/chunk)", buf.getvalue())
+
+
+HAS_PYMUPDF = importlib.util.find_spec("pymupdf") is not None
+HAS_COMPAT_LIBS = all(importlib.util.find_spec(m) is not None for m in ("pypdf", "pdfplumber", "PIL"))
+
+
+def _write_numbered_pdf(path: Path, pages: int, *, link_to_image_page: bool = False) -> None:
+    """A PDF whose page N reads `Original page N`, so a chunk PDF shows which source pages it holds.
+
+    With `link_to_image_page`, the last page carries an image and page 1 links to it.
+    """
+    import pymupdf
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = pymupdf.open()
+    for n in range(1, pages + 1):
+        doc.new_page().insert_text((72, 72), f"Original page {n}")
+    if link_to_image_page:
+        doc[-1].insert_image(pymupdf.Rect(72, 100, 300, 328), stream=_make_tiny_png(64, 64))
+        doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 60, 200, 80), "page": pages - 1})
+    doc.save(str(path))
+    doc.close()
+
+
+def _page_texts(path: Path) -> list[str]:
+    import pymupdf
+
+    with pymupdf.open(path) as doc:
+        return [page.get_text().strip() for page in doc]
+
+
+def _write_book_manifest(root: Path, total_pages: int) -> Path:
+    manifest = _write_manifest(root, total_pages=total_pages)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["pdf"] = "book.pdf"  # extract writes the file name only
+    manifest.write_text(json.dumps(data) + "\n", encoding="utf-8", newline="\n")
+    return manifest
+
+
+@unittest.skipUnless(HAS_PYMUPDF, "PyMuPDF is needed to build and read the test PDF")
+class TestPlanChunksPdf(unittest.TestCase):
+    def test_each_chunk_pdf_holds_its_pages_plus_the_next_page_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_numbered_pdf(root / "input" / "book.pdf", 41)
+            manifest = _write_book_manifest(root, 41)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                plan = chunk_ops.plan_chunks(
+                    manifest, out_dir=root / "work" / "chunks", pdf_path=root / "input" / "book.pdf", repo_root=root
+                )
+
+            chunks = plan["chunks"]
+            self.assertEqual([c["pages"] for c in chunks], ["1-14", "15-28", "29-41"])
+            self.assertEqual([c["lookahead_page"] for c in chunks], [15, 29, None])
+            self.assertEqual([c["pdf_file"] for c in chunks],
+                             [f"work/chunks/chunk_0{i}.pdf" for i in (1, 2, 3)])
+            for c, first, last in zip(chunks, (1, 15, 29), (15, 29, 41)):
+                texts = _page_texts(root / c["pdf_file"])
+                self.assertEqual(texts, [f"Original page {n}" for n in range(first, last + 1)], c["id"])
+            out = buf.getvalue()
+            self.assertIn("pdf=work/chunks/chunk_02.pdf (pages 15-28, +p29 read-only)", out)
+            self.assertIn("pdf=work/chunks/chunk_03.pdf (pages 29-41)", out)
+
+    def test_a_pdf_that_does_not_match_the_manifest_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_numbered_pdf(root / "input" / "book.pdf", 40)
+            _write_numbered_pdf(root / "input" / "other.pdf", 41)
+            manifest = _write_book_manifest(root, 41)
+            with self.assertRaisesRegex(ValueError, "40 pages but manifest.json has total_pages=41"):
+                chunk_ops.plan_chunks(manifest, pdf_path=root / "input" / "book.pdf", repo_root=root)
+            with self.assertRaisesRegex(ValueError, "is not the PDF manifest.json was extracted from"):
+                chunk_ops.plan_chunks(manifest, pdf_path=root / "input" / "other.pdf", repo_root=root)
+            with self.assertRaisesRegex(FileNotFoundError, "--pdf file not found"):
+                chunk_ops.plan_chunks(manifest, pdf_path=root / "input" / "missing.pdf", repo_root=root)
+            self.assertFalse((root / "work" / "chunks" / "plan.json").exists())
+
+    def test_without_pdf_no_chunk_pdf_is_written(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = _write_book_manifest(root, 41)
+            with contextlib.redirect_stdout(io.StringIO()):
+                plan = chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", repo_root=root)
+            self.assertEqual({c["pdf_file"] for c in plan["chunks"]}, {None})
+            self.assertEqual({c["lookahead_page"] for c in plan["chunks"]}, {None})
+            self.assertEqual(list((root / "work" / "chunks").glob("*.pdf")), [])
+
+    @unittest.skipUnless(HAS_COMPAT_LIBS, "fallback libraries are needed")
+    def test_cli_writes_chunk_pdfs_with_the_fallback_engine(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            _write_numbered_pdf(ws / "input" / "book.pdf", 41, link_to_image_page=True)
+            _write_book_manifest(ws, 41)
+            proc = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS_DIR / "extract_pdf_assets.py"), "plan-chunks",
+                 "--pdf", "input/book.pdf"],
+                cwd=ws, capture_output=True, text=True, encoding="utf-8", timeout=120,
+                env=dict(os.environ, LUKA_FORCE_COMPAT="1", PYTHONDONTWRITEBYTECODE="1"),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(_page_texts(ws / "work" / "chunks" / "chunk_02.pdf"),
+                             [f"Original page {n}" for n in range(15, 30)])
+            # The link on page 1 must not drag page 41 (and its image) into chunk_01.pdf.
+            import pymupdf
+
+            with pymupdf.open(ws / "work" / "chunks" / "chunk_01.pdf") as part:
+                self.assertEqual(len(part), 15)
+                streams = [part.xref_get_key(x, "Subtype")[1] for x in range(1, part.xref_length())]
+                self.assertNotIn("/Image", streams)
+            with pymupdf.open(ws / "work" / "chunks" / "chunk_03.pdf") as part:
+                self.assertEqual(len(part[-1].get_images()), 1)
 
 
 class TestCheckMdChunks(unittest.TestCase):
