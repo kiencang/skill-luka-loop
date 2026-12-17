@@ -4,7 +4,9 @@
 
 Mỗi trang nhắm một quy tắc trong `si_layout.md` hoặc `SKILL.md`. Dịch tệp này bằng skill rồi đối chiếu bản HTML với bảng dưới, ta sẽ thấy Agent có làm đúng chỉ dẫn hay không.
 
-Dựng lại bằng `python -B dev/make_layout_test_pdf.py` (cần Edge hoặc Chrome; font Windows). Thư mục `dev/` không có trong gói zip.
+Dựng lại tệp PDF bằng `python -B dev/make_layout_test_pdf.py` (cần Edge hoặc Chrome; font Windows). Thư mục `dev/` không có trong gói zip.
+
+Bản dịch mẫu: `hydrogen_vi_layout-behaviour-test.html` là kết quả dịch tệp PDF này bằng skill, dùng mô hình **Gemini Hydrogen** (2026-12-17). Có thể mở để đối chiếu với bảng dưới.
 
 | Trang | Nội dung | Kết quả mong đợi trong bản dịch |
 |---|---|---|
