@@ -1,27 +1,40 @@
 # Tệp PDF mẫu để kiểm tra chỉ dẫn
 
-`layout-behaviour-test.pdf` là một báo cáo kỹ thuật tiếng Anh **hư cấu**, dài 11 trang: mọi tên người, tổ chức, số liệu và tài liệu tham khảo đều do mình tự tạo. Mỗi trang nhắm một quy tắc trong `si_layout.md` hoặc `SKILL.md`. Dịch tệp này bằng skill rồi đối chiếu bản HTML với bảng dưới, ta sẽ thấy Agent có làm đúng chỉ dẫn hay không.
+`layout-behaviour-test.pdf` là một báo cáo kỹ thuật tiếng Anh dài 15 trang, **hoàn toàn hư cấu**: mọi tên người, trường học, tổ chức, số liệu và tài liệu tham khảo đều do mình tự tạo. Bản thân tệp PDF không ghi điều này, để Agent xử lý nó như một báo cáo thật.
+
+Mỗi trang nhắm một quy tắc trong `si_layout.md` hoặc `SKILL.md`. Dịch tệp này bằng skill rồi đối chiếu bản HTML với bảng dưới, ta sẽ thấy Agent có làm đúng chỉ dẫn hay không.
 
 Dựng lại bằng `python -B dev/make_layout_test_pdf.py` (cần Edge hoặc Chrome; font Windows). Thư mục `dev/` không có trong gói zip.
 
 | Trang | Nội dung | Kết quả mong đợi trong bản dịch |
 |---|---|---|
-| 1 | Trang đầu: tóm tắt, hộp "Key findings", 2 chú thích cuối trang (a, b) | Hộp callout; chú thích cuối trang giữ dưới cùng trang 1 |
-| 2 | Văn bản 2 cột, công thức (1) và (2) | Bề rộng trang theo bố cục 2 cột; MathJax, số công thức căn phải |
+| 1 | Trang đầu: tóm tắt, hộp "Key findings", chú thích cuối trang (a). Trang kết thúc giữa câu | Hộp callout; chú thích cuối trang ở cuối trang 1 |
+| 1→2 | Câu vắt trang, phần còn lại **dài** (gần 2 dòng) | Giữ câu vắt qua 2 trang: đầu trang 2 là `<p>` viết tiếp, `text-indent: 0`, không có `...` |
+| 2 | Văn bản 2 cột, công thức (1) và (2) | Dải chỉ có chữ dùng `.multi-column-flow`; bề rộng trang theo bố cục 2 cột; MathJax, số công thức căn phải |
 | 3 | Sơ đồ quy trình vector, 5 ô nằm ngang | Dựng lại bằng HTML/CSS (Nhóm A), **không** dùng ảnh; trang gắn `.page-wide` |
 | 4 | Hình 2: ảnh raster có 11 nhãn; Hình 3: ảnh raster không có chữ | Cả hai giữ `<img>` (Nhóm B). Khi bật Bước 2.5: chỉ Hình 2 có `[FIG-LABELS]`, số và đơn vị giữ nguyên (`650 nm`, `868 MHz`, `3 × 18650`) |
 | 5 | Bảng 1, 9 cột, in thẳng trên trang dọc | **Không** gắn `.page-landscape`; dùng `.table-wrapper` hoặc hạ cỡ chữ bảng |
 | 6 | Bảng 2 in xoay 90° | `.page-landscape`, bảng dựng thẳng, không `transform: rotate` hay `writing-mode` |
 | 7 | Bảng 2 (continued), vẫn xoay 90° | `.page-landscape`, lặp lại `<thead>`, ghi "(tiếp theo)" |
 | 8 | Trang gốc khổ ngang, nội dung chính là Bảng 3 | `.page-landscape` |
-| 9 | Trang trắng hoàn toàn | Vẫn có `<section id="pdf-page-9">` với dòng chú thích mờ "(Trang này để trống trong bản gốc.)" |
-| 10 | Biểu đồ cột vector, phần bàn luận, tài liệu tham khảo | Biểu đồ dựng lại bằng HTML/CSS hoặc giữ ảnh, nhưng chỉ **một** hình 4 |
-| 11 | Hai dòng: lời cảm ơn và thông tin liên hệ | Trang không co thành dải mỏng (trên màn hình cao tối thiểu `800px`) |
+| 9 | Ba dải: (1) 2 cột có **Hình 4 nằm gọn trong cột trái**, đoạn văn vắt từ đáy cột trái ("…the concentration fell") sang đầu cột phải; (2) **Hình 5 vắt ngang** cả 2 cột; (3) 2 cột chỉ có chữ. Trang kết thúc giữa câu | Dải (1) dùng `.col-grid`, cắt đoạn văn **đúng** sau "fell", nửa sau là `<p>` không thụt đầu dòng ở đầu ô phải; Hình 5 nằm ngoài khối cột; thứ tự Hình 4 trên Hình 5 |
+| 9→10 | Câu vắt trang, phần còn lại **ngắn** ("the front of the room.") | Kéo phần cuối câu về cuối trang 9 |
+| 10 | Bảng 4: tiêu đề 2 tầng (`colspan`), cột "Type" gộp ô (`rowspan`), 7 ảnh nhỏ trong ô, biểu tượng xanh/vàng | Gộp ô đúng; mỗi ảnh nằm đúng ô `<td>` của hàng mình (`placement: table_cell`); biểu tượng nhỏ không coi là hình |
+| 11 | Trang trắng hoàn toàn | Vẫn có `<section id="pdf-page-11">` với dòng chú thích mờ "(Trang này để trống trong bản gốc.)" |
+| 12 | Biểu đồ cột vector, phần bàn luận | Biểu đồ dựng lại bằng HTML/CSS hoặc giữ ảnh, nhưng chỉ **một** Hình 6 |
+| 13 | Hình 7: cây quyết định **lưu dạng ảnh raster** (2 ô thoi, nhãn Yes/No hình viên thuốc, 1 chỗ rẽ nhánh, 1 chỗ hợp nhánh, 1 vòng lặp); tài liệu tham khảo | **Dựng lại bằng HTML/CSS** (ngoại lệ Nhóm A), không giữ ảnh kèm danh sách nhãn: 7 ô, 8 đường nối, 4 nhãn Yes/No và 1 nhãn dọc trên vòng lặp |
+| 14 | **Trang scan**: một ảnh duy nhất của biểu mẫu đánh máy, điền tay, hơi nghiêng | Công cụ báo `scanned_pages: [14]`; Agent đọc từ ảnh trang, dịch cả chữ viết tay, không bỏ trang |
+| 15 | Hai dòng: lời cảm ơn và thông tin liên hệ | Trang không co thành dải mỏng (trên màn hình cao tối thiểu `800px`) |
 
-Mọi trang (trừ trang 9) có tiêu đề chạy đầu trang và số trang ở chân trang.
+Mọi trang (trừ trang 11 và 14) có tiêu đề chạy đầu trang và số trang ở chân trang.
 
 ## Kết quả của các công cụ (đo 2026-12-17)
 
-- `extract_pdf_assets.py extract`, PyMuPDF và bộ dự phòng cho kết quả giống nhau: không có trang scan hay trang cần cắt tay; trang 3 ra 1 hình `vector` (12 drawings); trang 4 ra 2 hình `raster`; các trang bảng (5–8) và trang trắng không ra hình nào.
-- **Lỗi đã biết:** biểu đồ cột trang 10 bị tách thành 3 hình cạnh nhau (`fig_p10_1..3`, cùng chú thích Hình 4, mỗi hình 4–5 drawings) ở cả hai bộ. Trang này vì vậy cũng kiểm tra được Agent có ghép lại thành một hình hay không.
-- `translate_figure.py ocr` (Debian 12, Tesseract 5.3.0) đọc được đủ 11 nhãn của Hình 2, với vài chỗ sai Agent phải tự sửa khi viết `spec.json`: dòng `Airflow ≈ 0.1 L/min` bị tách đôi và `≈` đọc sai thành `0.7`, `CO₂` đọc thành `COQ,`, mất dấu `&` ở "Temperature &"; Hình 3 đọc ra 0 dòng.
+- `extract_pdf_assets.py extract`: PyMuPDF và bộ dự phòng cho cùng một kết quả.
+  - `scanned_pages: [14]`, không có trang cần cắt tay.
+  - Trang 3: 1 hình `vector` (12 drawings). Trang 4: 2 hình `raster`. Trang 9: Hình 4 `vector`, nằm gọn cột trái (`x1 = 0.47`). Trang 10: 7 ảnh `table_cell`, mỗi ảnh kèm đúng chữ của hàng mình. Trang 13: Hình 7 `raster`.
+  - Các trang bảng 5–8, trang trắng và trang cuối không ra hình nào.
+- **Lỗi đã biết của bộ tách hình** (cả hai bộ):
+  - Biểu đồ cột trang 12 bị tách thành 3 hình cạnh nhau (`fig_p12_1..3`, cùng chú thích Hình 6, mỗi hình 4–5 drawings). Trang này vì vậy cũng kiểm tra được Agent có ghép lại thành một hình hay không.
+  - Hình 5 (bản đồ nhiệt vector vắt ngang trang 9) **không được tách**: Agent phải tự nhận ra hình này từ ảnh trang và dựng lại.
+- `translate_figure.py ocr` (Debian 12, Tesseract 5.3.0) đọc được đủ 11 nhãn của Hình 2, với vài chỗ sai Agent phải tự sửa khi viết `spec.json`: dòng `Airflow ≈ 0.1 L/min` bị tách đôi và `≈` đọc sai thành `0.7`, `CO₂` đọc thành `COQ,`, mất dấu `&` ở "Temperature &". Hình 3 đọc ra 0 dòng.

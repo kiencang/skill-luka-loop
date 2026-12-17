@@ -1,9 +1,10 @@
-"""Build dev/samples/layout-behaviour-test.pdf, an 11-page synthetic English report for testing the skill. Dev-only.
+"""Build dev/samples/layout-behaviour-test.pdf, a 15-page synthetic English report for testing the skill. Dev-only.
 
 Every page targets one rule of si_layout.md / SKILL.md, so a translation of this PDF shows at a glance whether
 the agent followed it:
 
-  p1   title page: abstract, "Key findings" callout box, footnotes
+  p1   title page: abstract, "Key findings" callout box, a footnote; ends in the middle of a sentence whose long
+       remainder opens p2
   p2   two-column text with two numbered equations (MathML) and a cross-reference to Fig. 1
   p3   vector flowchart, five boxes side by side (group A: rebuilt in HTML/CSS on a `.page-wide` page)
   p4   raster cutaway with 11 English labels (group B, Step 2.5 figure translation) and a raster micrograph
@@ -12,11 +13,17 @@ the agent followed it:
   p6   table printed rotated 90 degrees on a portrait page (`.page-landscape`, rebuilt upright)
   p7   the same rotated table, continued (`.page-landscape` again, header row repeated)
   p8   a landscape page whose content is a table (the other `.page-landscape` case)
-  p9   a completely blank page (kept as a section with the faint "left blank" note)
-  p10  vector bar chart with axes and legend, discussion and references
-  p11  a few lines only (screen min-height of a sparse page)
+  p9   two-column bands: a figure inside one column with a paragraph split across the columns (`.col-grid`), a
+       figure spanning both columns, a text-only band; ends mid-sentence with a short remainder on p10
+  p10  merged-cell table (rowspan, two-level header) with raster icons in its cells (`placement: table_cell`)
+  p11  a completely blank page (kept as a section with the faint "left blank" note)
+  p12  vector bar chart with axes and legend, discussion
+  p13  decision tree saved as a raster picture (rebuild it in HTML: group A exception), references
+  p14  a scanned page: one picture of a typed and hand-filled form, no text layer (`scanned_pages`)
+  p15  a few lines only (screen min-height of a sparse page)
 
-All names, institutions, data and references are fictitious; the title page says so. The document is written as
+All names, institutions, data and references are fictitious (dev/samples/README.md says so; the PDF itself does
+not, so that it reads like a real report). The document is written as
 HTML, printed by Microsoft Edge or Chrome in headless mode (real text, vector diagrams), with the two raster
 figures drawn first: the cutaway as SVG captured to PNG by the same browser, the micrograph with numpy + Pillow.
 Fonts are Windows ones (Cambria, Segoe UI, Calibri, Arial); elsewhere the browser substitutes and line breaks move.
@@ -345,17 +352,207 @@ def make_micrograph(path: Path, seed: int = 11) -> None:
     add_photo_noise(rgb, 7.0, seed + 1).convert("L").save(path, quality=90)
 
 
-def make_cutaway(browser: str, work: Path, path: Path) -> None:
-    page = work / "cutaway.html"
+def capture(browser: str, work: Path, name: str, body: str, size: tuple[int, int], css: str = "") -> Image.Image:
+    """Screenshot `body` (HTML/SVG) at exactly `size` pixels with the headless browser."""
+    page = work / f"{name}.html"
     page.write_text("<!DOCTYPE html><html><head><meta charset='utf-8'><style>html,body{margin:0;overflow:hidden}"
-                    "</style></head><body>" + CUTAWAY_SVG + "</body></html>", encoding="utf-8", newline="\n")
-    shot = work / "cutaway_raw.png"
-    run_browser(browser, work, ["--screenshot=" + str(shot), "--window-size=1800,1200", "--hide-scrollbars",
-                                "--force-device-scale-factor=1", page.as_uri()])
+                    + css + "</style></head><body>" + body + "</body></html>", encoding="utf-8", newline="\n")
+    shot = work / f"{name}_raw.png"
+    run_browser(browser, work, ["--screenshot=" + str(shot), f"--window-size={size[0]},{size[1]}",
+                                "--hide-scrollbars", "--force-device-scale-factor=1", page.as_uri()])
     img = Image.open(shot).convert("RGB")
-    if img.size != (1800, 1200):
-        raise SystemExit(f"ERROR: cutaway screenshot is {img.size}, expected 1800x1200")
-    add_photo_noise(img, 3.0, 5).save(path, quality=92)
+    if img.size != size:
+        raise SystemExit(f"ERROR: {name} screenshot is {img.size}, expected {size}")
+    return img
+
+
+def make_cutaway(browser: str, work: Path, path: Path) -> None:
+    add_photo_noise(capture(browser, work, "cutaway", CUTAWAY_SVG, (1800, 1200)), 3.0, 5).save(path, quality=92)
+
+
+def make_icons(work: Path) -> None:
+    """Two small raster status icons for the table cells of Table 4 (no letters, so nothing to OCR)."""
+    s = 192
+    ok = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ok)
+    d.ellipse((8, 8, s - 8, s - 8), fill=(46, 158, 91, 255))
+    d.line(((52, 100), (84, 132), (142, 66)), fill="white", width=20, joint="curve")
+    ok.resize((96, 96), Image.LANCZOS).save(work / "icon_ok.png")
+    warn = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(warn)
+    d.polygon(((s / 2, 14), (s - 10, s - 20), (10, s - 20)), fill=(224, 160, 32, 255))
+    d.rounded_rectangle((s / 2 - 10, 62, s / 2 + 10, 128), radius=8, fill="white")
+    d.ellipse((s / 2 - 11, 140, s / 2 + 11, 162), fill="white")
+    warn.resize((96, 96), Image.LANCZOS).save(work / "icon_warn.png")
+    make_pictograms(work)
+
+
+def make_pictograms(work: Path) -> None:
+    """Text-free pictures for the first column of Table 4, big enough (15 mm) to be extracted as table-cell images."""
+    s = 360
+    ink, sky = (38, 50, 66), (170, 214, 245)
+
+    def canvas(bg: tuple[int, int, int]) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+        im = Image.new("RGB", (s, s), "white")
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((6, 6, s - 6, s - 6), radius=46, fill=bg)
+        return im, d
+
+    def save(im: Image.Image, name: str) -> None:
+        add_photo_noise(im.resize((240, 240), Image.LANCZOS), 1.5, len(name)).save(work / name)
+
+    im, d = canvas((223, 238, 250))  # open window
+    d.rectangle((70, 60, 290, 300), fill=sky, outline=ink, width=12)
+    d.line((180, 60, 180, 300), fill=ink, width=10)
+    d.polygon(((180, 66), (110, 96), (110, 284), (180, 294)), fill=(205, 228, 246), outline=ink)
+    d.line(((110, 96), (110, 284)), fill=ink, width=10)
+    for k in range(3):
+        d.arc((200 + k * 22, 150, 330 + k * 22, 230), 120, 240, fill=(47, 111, 179), width=9)
+    save(im, "pict_window.png")
+    im, d = canvas((243, 236, 226))  # door
+    d.rectangle((110, 50, 250, 310), fill=(176, 122, 76), outline=ink, width=12)
+    d.rectangle((132, 80, 228, 170), outline=(120, 78, 44), width=8)
+    d.rectangle((132, 196, 228, 286), outline=(120, 78, 44), width=8)
+    d.ellipse((214, 176, 236, 198), fill=(230, 190, 80))
+    save(im, "pict_door.png")
+    im, d = canvas((230, 234, 238))  # fan unit
+    d.rounded_rectangle((60, 60, 300, 300), radius=24, fill=(70, 78, 88), outline=ink, width=8)
+    d.ellipse((90, 90, 270, 270), fill=(32, 36, 42))
+    for k in range(6):
+        d.pieslice((100, 100, 260, 260), k * 60, k * 60 + 34, fill=(150, 160, 172))
+    d.ellipse((160, 160, 200, 200), fill=(200, 205, 210))
+    save(im, "pict_fan.png")
+    im, d = canvas((226, 243, 233))  # air purifier
+    d.rounded_rectangle((105, 40, 255, 318), radius=30, fill=(250, 251, 252), outline=ink, width=10)
+    for k in range(8):
+        d.line((132, 120 + k * 22, 228, 120 + k * 22), fill=(150, 158, 166), width=8)
+    d.ellipse((168, 62, 192, 86), fill=(46, 158, 91))
+    save(im, "pict_purifier.png")
+    im, d = canvas((238, 232, 248))  # CO2 display
+    d.rounded_rectangle((50, 90, 310, 260), radius=18, fill=(30, 34, 40), outline=ink, width=8)
+    for k, hgt in enumerate((40, 70, 110, 90, 130)):
+        col = (46, 158, 91) if hgt < 100 else (224, 160, 32)
+        d.rectangle((84 + k * 46, 236 - hgt, 114 + k * 46, 236), fill=col)
+    d.rectangle((160, 260, 200, 300), fill=(90, 96, 104))
+    d.rectangle((120, 296, 240, 312), fill=(90, 96, 104))
+    save(im, "pict_display.png")
+
+
+DECISION_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100"
+ font-family="Segoe UI, Arial, sans-serif" font-size="31" text-anchor="middle">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+<path d="M0 0 L10 5 L0 10 z" fill="#3b4148"/></marker></defs>
+<rect width="1600" height="1100" fill="#ffffff"/>
+<g stroke="#3b4148" stroke-width="4" fill="none" marker-end="url(#a)">
+  <line x1="800" y1="130" x2="800" y2="186"/>
+  <line x1="1030" y1="290" x2="1196" y2="290"/>
+  <line x1="800" y1="390" x2="800" y2="466"/>
+  <polyline points="550,570 330,570 330,716"/>
+  <polyline points="1050,570 1270,570 1270,716"/>
+  <polyline points="330,820 330,900 800,900 800,946"/>
+  <polyline points="1270,846 1270,900 800,900"/>
+  <polyline points="590,995 80,995 80,290 566,290"/>
+</g>
+<rect x="590" y="60" width="420" height="70" rx="35" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="4"/>
+<text x="800" y="106">Read the CO₂ display</text>
+<polygon points="800,190 1030,290 800,390 570,290" fill="#fff4e0" stroke="#d08a1c" stroke-width="4"/>
+<text x="800" y="282">CO₂ above</text><text x="800" y="320">1,000 ppm?</text>
+<polygon points="800,470 1050,570 800,670 550,570" fill="#fff4e0" stroke="#d08a1c" stroke-width="4"/>
+<text x="800" y="562">Outdoor PM2.5</text><text x="800" y="600">above 25 µg/m³?</text>
+<rect x="1200" y="245" width="330" height="90" rx="12" fill="#f2f3f4" stroke="#7a8086" stroke-width="4"/>
+<text x="1365" y="301">No action needed</text>
+<rect x="140" y="720" width="380" height="100" rx="12" fill="#e6f5ec" stroke="#2e8b57" stroke-width="4"/>
+<text x="330" y="762">Open windows fully</text><text x="330" y="800">for 10 minutes</text>
+<rect x="1060" y="720" width="420" height="126" rx="12" fill="#e6f5ec" stroke="#2e8b57" stroke-width="4"/>
+<text x="1270" y="762">Run the air purifier;</text><text x="1270" y="800">open windows for</text>
+<text x="1270" y="838">3 minutes only</text>
+<rect x="590" y="950" width="420" height="90" rx="12" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="4"/>
+<text x="800" y="993">Check again after</text><text x="800" y="1029">15 minutes</text>
+<g font-size="26" font-weight="700">
+  <rect x="1078" y="270" width="72" height="40" rx="20" fill="#fff" stroke="#7a8086" stroke-width="3"/>
+  <text x="1114" y="299" fill="#5b6167">No</text>
+  <rect x="760" y="408" width="80" height="40" rx="20" fill="#fff" stroke="#2e8b57" stroke-width="3"/>
+  <text x="800" y="437" fill="#2e8b57">Yes</text>
+  <rect x="404" y="550" width="72" height="40" rx="20" fill="#fff" stroke="#7a8086" stroke-width="3"/>
+  <text x="440" y="579" fill="#5b6167">No</text>
+  <rect x="1120" y="550" width="80" height="40" rx="20" fill="#fff" stroke="#2e8b57" stroke-width="3"/>
+  <text x="1160" y="579" fill="#2e8b57">Yes</text>
+</g>
+<text x="70" y="660" font-size="26" font-style="italic" fill="#2f6fb3" text-anchor="start"
+ transform="rotate(-90 70 660)">repeat until below 1,000 ppm</text>
+</svg>"""
+
+
+def make_decision_tree(browser: str, work: Path, path: Path) -> None:
+    """A flowchart saved as a picture: raster, but with text, so the rules say rebuild it (group A)."""
+    capture(browser, work, "decision", DECISION_SVG, (1600, 1100)).save(path, optimize=True)
+
+
+SCAN_HTML = """<div class="sheet">
+<div class="top"><span>Harbourview Institute for Environmental Health</span><span>Form FI-2</span></div>
+<h1>APPENDIX A &mdash; FIELD INSTALLATION CHECKLIST</h1>
+<table class="meta"><tr><td>School:</td><td class="fill">Brookside Primary</td><td>Classroom:</td>
+<td class="fill">C-05</td></tr><tr><td>Date:</td><td class="fill">4 September 2025</td><td>Installer:</td>
+<td class="fill">D. Okoro</td></tr></table>
+<ol>
+<li><span class="box">&#x2715;</span>Mount the node 1.1&ndash;1.5 m above the floor, away from doors and windows.</li>
+<li><span class="box">&#x2715;</span>Keep at least 1 m from radiators, kettles, printers and pupils' desks.</li>
+<li><span class="box">&#x2715;</span>Check that the fan runs and the inlet grille is free of dust.</li>
+<li><span class="box">&#x2715;</span>Confirm that the first LoRa packet has reached the gateway.</li>
+<li><span class="box">&#x2715;</span>Photograph the installation and record the serial number below.</li>
+<li><span class="box"></span>Hand the teacher the information leaflet (to follow in October).</li>
+</ol>
+<table class="meta"><tr><td>Serial no.:</td><td class="fill">PX-210-0457</td><td>Firmware:</td>
+<td class="fill">2.3.1</td></tr></table>
+<p class="lbl">Notes:</p>
+<p class="hand">Node on the back wall, next to the bookshelf. The window above the radiator is usually kept
+shut in winter &mdash; asked the teacher to open it during breaks.</p>
+<div class="sign"><div><span class="hand big">D. Okoro</span><br>Installer</div>
+<div><span class="hand big">J. Marsh</span><br>Head teacher</div></div>
+<div class="pno">A-1</div>
+</div>"""
+
+SCAN_CSS = """
+body{background:#fff}
+.sheet{width:1240px;height:1754px;box-sizing:border-box;padding:150px 150px 120px;font:26px/1.55 'Courier New',
+monospace;color:#1a1a1a;position:relative}
+.top{display:flex;justify-content:space-between;font-size:21px;border-bottom:2px solid #222;padding-bottom:10px}
+h1{font-size:31px;letter-spacing:1px;margin:70px 0 46px;font-weight:700}
+table.meta{border-collapse:collapse;margin:0 0 34px}
+table.meta td{padding:10px 18px 10px 0;white-space:nowrap}
+td.fill{border-bottom:2px dotted #555;min-width:280px;font-family:'Segoe Script','Comic Sans MS',cursive;
+font-size:27px;color:#1b2f6b}
+ol{padding-left:44px;margin:0 0 40px}
+li{margin-bottom:20px}
+.box{display:inline-block;width:30px;height:30px;border:2px solid #222;margin-right:20px;vertical-align:-5px;
+text-align:center;line-height:30px;font-family:'Segoe Script',cursive;color:#1b2f6b;font-size:26px}
+.lbl{margin:10px 0 6px;font-weight:700}
+.hand{font-family:'Segoe Script','Comic Sans MS',cursive;color:#1b2f6b;font-size:27px;line-height:1.8;margin:0}
+.big{font-size:34px}
+.sign{display:flex;justify-content:space-between;margin-top:150px}
+.sign div{width:380px;border-top:2px solid #222;padding-top:8px;font-size:22px;position:relative}
+.sign .hand{position:absolute;top:-62px;left:20px}
+.pno{position:absolute;bottom:40px;left:0;right:0;text-align:center;font-size:22px}
+"""
+
+
+def make_scan_page(browser: str, work: Path, path: Path, seed: int = 21) -> None:
+    """A typed and hand-filled form, printed and scanned: a whole page that is one picture, no text layer."""
+    img = capture(browser, work, "scan", SCAN_HTML, (1240, 1754), SCAN_CSS).convert("L")
+    rng = np.random.default_rng(seed)
+    img = img.rotate(-0.7, resample=Image.BICUBIC, expand=False, fillcolor=255)
+    arr = np.asarray(img, dtype=np.float32)
+    h, w = arr.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    paper = 236 - 10 * (xx / w) - 6 * (yy / h)  # uneven scanner lighting
+    arr = np.minimum(arr, paper) * (0.97 + 0.03 * rng.random((h, w)))
+    arr += rng.normal(0, 4.5, arr.shape)
+    for _ in range(45):  # dust
+        x, y = int(rng.integers(0, w)), int(rng.integers(0, h))
+        arr[y:y + 2, x:x + 2] = rng.uniform(60, 140)
+    arr[:, :18] *= 0.55  # shadow of the scanner lid along the edge
+    out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6))
+    out.save(path, quality=82)
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -450,6 +647,128 @@ def bar_chart_svg() -> str:
     return "\n".join(out)
 
 
+TIMES = ("08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00",
+         "13:30", "14:00", "14:30", "15:00", "15:30")
+CO2_CLOSED = (520, 900, 1180, 1420, 1610, 1450, 1580, 1720, 1800, 1350, 1180, 1430, 1610, 1700, 1760, 1500)
+CO2_BREAKS = (510, 860, 1120, 1350, 1530, 720, 1010, 1240, 1390, 640, 600, 930, 1180, 1340, 1450, 1050)
+HOURS = ("08", "09", "10", "11", "12", "13", "14", "15")
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri")
+HOUR_BASE = (700, 1050, 1250, 1150, 1310, 900, 1210, 1360)
+DAY_FACTOR = (1.00, 1.04, 1.06, 1.02, 0.91)
+
+
+def co2_day_svg() -> str:
+    """Line chart for one column: CO2 over a school day, windows closed vs opened at breaks."""
+    left, right, top, bottom, lo, hi = 62, 505, 18, 250, 400, 2000
+    out = ['<svg class="chart" viewBox="0 0 520 330" xmlns="http://www.w3.org/2000/svg" '
+           'font-family="Segoe UI, Arial, sans-serif">']
+
+    def y(v: float) -> float:
+        return bottom - (bottom - top) * (v - lo) / (hi - lo)
+
+    def x(i: int) -> float:
+        return left + (right - left) * i / (len(TIMES) - 1)
+
+    for t in range(lo, hi + 1, 400):
+        out.append(f'<line x1="{left}" y1="{y(t):.1f}" x2="{right}" y2="{y(t):.1f}" stroke="#e3e6ea"/>')
+        out.append(f'<text x="{left - 7}" y="{y(t) + 4:.1f}" font-size="12" fill="#444" text-anchor="end">{t:,}'
+                   '</text>')
+    for i in range(0, len(TIMES), 4):
+        out.append(f'<text x="{x(i):.1f}" y="{bottom + 18}" font-size="12" fill="#444" text-anchor="middle">'
+                   f'{TIMES[i]}</text>')
+    out.append(f'<line x1="{left}" y1="{bottom}" x2="{right}" y2="{bottom}" stroke="#333" stroke-width="1.2"/>')
+    out.append(f'<line x1="{left}" y1="{y(1000):.1f}" x2="{right}" y2="{y(1000):.1f}" stroke="#c0392b" '
+               'stroke-width="1.5" stroke-dasharray="6 4"/>')
+    out.append(f'<text transform="translate(14 {(top + bottom) / 2}) rotate(-90)" font-size="12.5" fill="#222" '
+               'text-anchor="middle">CO₂ (ppm)</text>')
+    for series, col in ((CO2_CLOSED, "#b03a5b"), (CO2_BREAKS, "#2f6fb3")):
+        pts = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in enumerate(series))
+        out.append(f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.6"/>')
+    out.append(f'<line x1="{left + 6}" y1="{bottom + 42}" x2="{left + 30}" y2="{bottom + 42}" stroke="#b03a5b" '
+               f'stroke-width="3"/><text x="{left + 36}" y="{bottom + 46}" font-size="12.5" fill="#222">'
+               'Windows closed</text>')
+    out.append(f'<line x1="{left + 180}" y1="{bottom + 42}" x2="{left + 204}" y2="{bottom + 42}" '
+               f'stroke="#2f6fb3" stroke-width="3"/><text x="{left + 210}" y="{bottom + 46}" font-size="12.5" '
+               'fill="#222">Windows opened at breaks</text>')
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def heat_colour(v: float) -> str:
+    t = max(0.0, min(1.0, (v - 600) / 1000))
+    stops = ((255, 247, 214), (253, 190, 110), (230, 110, 60), (165, 30, 45))
+    seg = min(int(t * 3), 2)
+    f = t * 3 - seg
+    c = [round(a + (b - a) * f) for a, b in zip(stops[seg], stops[seg + 1])]
+    return f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}"
+
+
+def heatmap_svg() -> str:
+    """Full-width heat map: mean CO2 by weekday and hour (contiguous cells, values printed in them)."""
+    left, top, cw, ch = 70, 30, 96, 44
+    out = ['<svg class="chart" viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" '
+           'font-family="Segoe UI, Arial, sans-serif">']
+    for j, hour in enumerate(HOURS):
+        out.append(f'<text x="{left + j * cw + cw / 2}" y="{top - 9}" font-size="14" fill="#333" '
+                   f'text-anchor="middle">{hour}:00</text>')
+    for i, day in enumerate(WEEKDAYS):
+        out.append(f'<text x="{left - 10}" y="{top + i * ch + ch / 2 + 5}" font-size="14" fill="#333" '
+                   f'text-anchor="end">{day}</text>')
+        for j, base in enumerate(HOUR_BASE):
+            v = round(base * DAY_FACTOR[i] / 10) * 10
+            out.append(f'<rect x="{left + j * cw}" y="{top + i * ch}" width="{cw}" height="{ch}" '
+                       f'fill="{heat_colour(v)}"/>')
+            ink = "#fff" if v >= 1300 else "#222"
+            out.append(f'<text x="{left + j * cw + cw / 2}" y="{top + i * ch + ch / 2 + 5}" font-size="13.5" '
+                       f'fill="{ink}" text-anchor="middle">{v:,}</text>')
+    lx = left + 8 * cw + 34
+    for k in range(20):
+        v = 600 + k * 50
+        out.append(f'<rect x="{lx}" y="{top + 5 * ch - (k + 1) * 11}" width="22" height="11.5" '
+                   f'fill="{heat_colour(v + 25)}"/>')
+    for v in (600, 1000, 1600):
+        yy = top + 5 * ch - (v - 600) / 50 * 11
+        out.append(f'<text x="{lx + 30}" y="{yy + 5:.1f}" font-size="13" fill="#333">{v:,}</text>')
+    out.append(f'<text x="{lx - 4}" y="{top - 9}" font-size="13" fill="#333">ppm</text>')
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def table4_html() -> str:
+    ok = '<img class="icon" src="icon_ok.png" alt="">'
+    warn = '<img class="icon" src="icon_warn.png" alt="">'
+    groups = (
+        ("Natural", (
+            ("Open windows fully for 10 min at every break", "−28", "−35", "+6", "+4", "0", ok, "window"),
+            ("Keep one window open 5 cm during lessons", "−22", "−26", "+9", "+5", "0", warn, "window"),
+            ("Open the classroom door for cross-ventilation", "−15", "−19", "+3", "+2", "0", warn, "door"),
+        )),
+        ("Mechanical", (
+            ("Service the supply fan and replace filters", "−18", "−14", "−21", "−17", "220", ok, "fan"),
+            ("Raise the supply air rate by 30%", "−24", "−20", "−5", "−3", "0", warn, "fan"),
+        )),
+        ("Portable", (
+            ("HEPA air purifier (CADR 250 m³/h)", "0", "0", "−45", "−38", "260", ok, "purifier"),
+            ("CO₂ display visible from the teacher's desk", "−12", "−9", "+2", "+1", "60", ok, "display"),
+        )),
+    )
+    out = ['<table class="t4"><caption><b>Table 4.</b> Effect of ventilation and filtration measures, relative to '
+           'the four weeks before each measure.</caption><thead>',
+           '<tr><th rowspan="2">Type</th><th rowspan="2" colspan="2">Measure</th><th colspan="2" class="grp">CO₂ change (%)'
+           '</th><th colspan="2" class="grp">PM2.5 change (%)</th><th rowspan="2" class="n">Cost per room '
+           '(USD)</th><th rowspan="2" class="c">Feasibility</th></tr>',
+           '<tr><th class="n">Winter</th><th class="n">Summer</th><th class="n">Winter</th>'
+           '<th class="n">Summer</th></tr></thead><tbody>']
+    for gname, rows in groups:
+        for k, (measure, c1, c2, p1, p2, cost, icon, pict) in enumerate(rows):
+            first = f'<td rowspan="{len(rows)}" class="type">{gname}</td>' if k == 0 else ""
+            cls = ' class="gstart"' if k == 0 else ""
+            out.append(f'<tr{cls}>{first}<td class="pict"><img src="pict_{pict}.png" alt=""></td><td>{measure}</td>' + "".join(f'<td class="n">{v}</td>' for v in
+                       (c1, c2, p1, p2, cost)) + f'<td class="c">{icon}</td></tr>')
+    out.append("</tbody></table>")
+    return "".join(out)
+
+
 # --------------------------------------------------------------------------------------------------------------
 # The report
 # --------------------------------------------------------------------------------------------------------------
@@ -518,6 +837,25 @@ tr.total td { font-weight: 700; border-top: 0.6pt solid #12324f; }
              transform: translateY(258mm) rotate(-90deg); }
 .refs { font-size: 8.6pt; line-height: 1.38; padding-left: 6mm; margin: 0; }
 .refs li { margin-bottom: 1mm; }
+p.cont { text-indent: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8mm; align-items: start; }
+.grid2 p:last-child { margin-bottom: 0; }
+figure.incol { margin: 2mm 0 3mm; }
+figure.span { margin: 4mm 0 4mm; }
+.t4 { font-size: 8.6pt; line-height: 1.3; margin-top: 3mm; }
+.t4 thead th { vertical-align: bottom; }
+.t4 thead tr:first-child th { border-bottom: none; }
+.t4 thead th.grp { text-align: center; border-bottom: 0.6pt solid #12324f; }
+.t4 thead tr + tr th { border-top: none; }
+.t4 td.type { font-weight: 700; color: #12324f; border-right: 0.5pt solid #c9d1d9; }
+.t4 tr.gstart td { border-top: 0.6pt solid #9aa5b1; }
+.t4 td.c, .t4 th.c { text-align: center; }
+.t4 td { vertical-align: middle; }
+.t4 td.pict { width: 16mm; padding: 1mm; }
+.t4 td.pict img { display: block; width: 15mm; height: 15mm; }
+img.icon { width: 4.6mm; height: 4.6mm; display: inline-block; vertical-align: middle; }
+.page.scan { padding: 0; }
+.page.scan img { display: block; width: 210mm; height: 296.6mm; }
 """
 
 RUNHEAD = ('<div class="runhead"><span>Low-Cost Air-Quality Sensors in Primary Schools</span>'
@@ -594,17 +932,25 @@ realistically do with the results.</p></div>
 indicators of classroom air quality. PM2.5 is associated with respiratory and cardiovascular effects, while high
 CO₂ is a proxy for an insufficient supply of fresh air and has been linked to poorer attention. Reference-grade
 monitors are accurate but cost several thousand dollars each, which puts continuous, room-by-room monitoring out
-of reach for most school districts.<sup class="fn">b</sup></p>
+of reach for most school districts.</p>
+<p>Schools are also a difficult setting for any measurement campaign. Rooms are shared by different classes
+during the day, windows and doors are opened and closed for reasons that have nothing to do with air quality, and
+staff have little time to look after instruments. Whatever is installed must keep working for months without
+attention, survive curious pupils, and produce results that a head teacher can understand without help.</p>
 <p>Low-cost optical sensors have changed that calculation, but their raw output drifts over time and is strongly
 affected by humidity. This report asks a practical question: with a modest calibration effort, are such sensors
-good enough to guide ventilation decisions in real schools?</p>
+good enough to guide ventilation decisions in real schools? Section 2 describes the sites, the instruments and
+the calibration procedure, Section 3 the sensor hardware, and Section 4 the results, from sensor accuracy to the
+daily and seasonal patterns in classrooms. Section 5 discusses what the results mean for schools, including the
+short decision guide that we gave to teachers at the end of the study, which</p>
 <div class="footnotes">
 <p><sup>a</sup> PM2.5 denotes airborne particles with an aerodynamic diameter of 2.5 µm or less.</p>
-<p><sup>b</sup> Synthetic test document: all people, institutions, data and references in it are fictitious.</p>
 </div>"""
 
     p2 = """
 <div class="two-col">
+<p class="cont">turned out to be the part of the project that teachers used most, even in schools where the
+online dashboard itself was rarely opened after the first few weeks.</p>
 <h2>2&nbsp;&nbsp;Methods</h2>
 <h3>2.1&nbsp;&nbsp;Study sites</h3>
 <p>The study covered eight public primary schools in a coastal city with a temperate maritime climate. They were
@@ -614,7 +960,8 @@ classrooms in total, plus one outdoor location on the roof or a sheltered wall.<
 <h3>2.2&nbsp;&nbsp;Sensor nodes</h3>
 <p>Each node combines an optical particle sensor, a non-dispersive infrared (NDIR) CO₂ sensor and a combined
 temperature and humidity sensor (Section 3). Nodes record one-minute averages and transmit them every ten minutes
-over a LoRaWAN network; a memory card keeps a backup copy in case the radio link fails.</p>
+over a LoRaWAN network; a memory card keeps a backup copy in case the radio link fails. Field staff installed
+every node with the same checklist (Appendix A).</p>
 <h3>2.3&nbsp;&nbsp;Calibration</h3>
 <p>Raw PM2.5 readings were corrected in two stages. The first stage removes the growth of hygroscopic particles
 at high relative humidity (RH):</p>
@@ -719,16 +1066,91 @@ lowest.</p>
 {table3_html()}
 <p class="tnote">Values are means of all classrooms in a school. Months with fewer than 10 valid school days in a
 classroom (none in this study) would be shown in italics.</p>"""
+    p9 = f"""
+<div class="grid2">
+<div>
+<h3 style="margin-top:0">4.4&nbsp;&nbsp;A typical school day</h3>
+<p>The daily cycle of CO₂ follows the timetable closely. Concentrations rise steeply in the first lesson, fall
+while pupils are out at break and lunch, and climb again as soon as they return. How far they fall depends almost
+entirely on what happens to the windows.</p>
+<figure class="incol">{co2_day_svg()}
+<figcaption><b>Figure 4.</b> CO₂ in classroom C-05 on two Tuesdays in November, with the windows kept closed and
+with the windows opened fully at each break. The dashed line marks 1,000 ppm.</figcaption></figure>
+<p>On the day with the windows closed, CO₂ in C-05 passed 1,000 ppm before 09:00 and stayed above it for the rest
+of the day apart from lunch (Fig. 4). When the teacher opened the windows fully at each break, the concentration
+fell</p>
+</div>
+<div>
+<p class="cont">to about 700 ppm within ten minutes, and the share of lessons spent above 1,000 ppm dropped from
+81% to 52%. The effect did not last through a whole lesson, but it reset the room to a much lower starting point
+each time.</p>
+<p>The same pattern appears in every naturally ventilated classroom. Averaged over the year, the highest values
+occur in the last lesson before lunch and the last lesson of the day, and Friday is the cleanest day of the week
+because two classes have their sports lessons outdoors (Fig. 5).</p>
+<p>Mechanically ventilated classrooms show a much flatter profile: their supply fans run on a fixed schedule from
+07:30, so CO₂ rarely rises above 900 ppm even in a full room, and breaks make little difference.</p>
+</div>
+</div>
+<figure class="span">{heatmap_svg()}
+<figcaption><b>Figure 5.</b> Mean CO₂ (ppm) by weekday and hour in the eleven naturally ventilated classrooms,
+September 2025 – June 2026. Lunch is 12:00–12:45.</figcaption></figure>
+<div class="grid2">
+<div>
+<h3 style="margin-top:0">4.5&nbsp;&nbsp;Teachers and windows</h3>
+<p>Teachers' habits explained much of the difference between classrooms in similar buildings. In interviews at
+the end of the year, most teachers knew that a stuffy room is bad for concentration, but few had a reliable sense
+of when a room had become stuffy: after a morning in the same room, a teacher usually noticed it only once CO₂ was
+well above 1,500 ppm.</p>
+</div>
+<div>
+<p>The interviews also showed why windows stayed closed: street noise, draughts onto the pupils next to the
+window and, in winter, the cost of heating.</p>
+<p>Simple feedback helped. In the six classrooms that received a CO₂ display in January, windows were opened at
+more breaks than before, and the share of lessons above 1,000 ppm fell by a third. Where the display hung on the
+back wall the effect was smaller: teachers were far more likely to open windows when the display was visible
+from</p>
+</div>
+</div>"""
+
     p10 = f"""
+<div class="two-col">
+<p class="cont">the front of the room.</p>
+<h3>4.6&nbsp;&nbsp;Which measures worked</h3>
+<p>From January onwards, schools tried the measures listed in Table 4. Each measure was introduced in at least
+two classrooms for four weeks and compared with the four weeks before it. Opening the windows fully at every break
+was the most effective measure that cost nothing, while a portable air purifier reduced PM2.5 sharply but, as
+expected, did nothing for CO₂.</p>
+</div>
+{table4_html()}
+<p class="tnote">Negative values are reductions. Feasibility: green, easy to keep up without extra staff time;
+amber, effective but with drawbacks reported by teachers (draughts, noise or higher energy use).</p>
+<p style="margin-top:3mm">Measures that relied on teachers changing a habit worked only while someone reminded
+them. In the two schools where the head teacher mentioned ventilation at the weekly staff meeting, the effect of
+opening windows at breaks lasted for the whole trial; elsewhere it faded after about two weeks.</p>"""
+
+    p12 = f"""
 <h2 style="margin-top:2mm">5&nbsp;&nbsp;Discussion</h2>
 <p>Three results matter most for schools. First, after calibration the sensors were accurate enough for the
 decisions schools actually make, such as when to open windows or whether a ventilation unit needs servicing.
 Second, indoor particle levels stayed below the outdoor levels and below the WHO 24-hour guideline in every school
-(Fig. 4). Third, CO₂ was the measurement that teachers found most useful, because it responds within minutes to
+(Fig. 6). Third, CO₂ was the measurement that teachers found most useful, because it responds within minutes to
 opening a window.</p>
 <figure>{bar_chart_svg()}
-<figcaption><b>Figure 4.</b> Mean indoor and outdoor PM2.5 by school during occupied hours. The dashed line marks
+<figcaption><b>Figure 6.</b> Mean indoor and outdoor PM2.5 by school during occupied hours. The dashed line marks
 the WHO 24-hour guideline of 15 µg/m³.</figcaption></figure>
+<p>The study has two main limitations. It covers a single city with a mild climate, where opening windows in
+winter is uncomfortable but possible; and the classrooms were not chosen at random, since schools volunteered to
+take part. Neither limitation is likely to change the main conclusion that ventilation, not outdoor pollution, is
+the first thing to fix.</p>"""
+
+    p13 = """
+<h3 style="margin-top:2mm">5.1&nbsp;&nbsp;Guidance for teachers</h3>
+<p>At the end of the study we condensed the results into a one-page decision guide (Fig. 7), which was printed
+and pinned next to the CO₂ display in each classroom. It deliberately asks only two questions, because teachers
+told us that anything longer would not be read in the middle of a lesson.</p>
+<figure style="width:140mm;margin-left:auto;margin-right:auto"><img src="fig7_decision.png" alt="">
+<figcaption><b>Figure 7.</b> Decision guide for teachers. The outdoor PM2.5 value comes from the school's
+outdoor node and is shown on the same display.</figcaption></figure>
 <h2>References</h2>
 <ol class="refs">
 <li>Holloway, M. and Tran, L. (2024). Humidity artefacts in optical particle counters: a field comparison.
@@ -740,7 +1162,7 @@ Leaders</i>. Harbourview: HIEH Press.</li>
 <li>Tran, L., Holloway, M. and Okoro, D. (2026). Drift correction for low-cost PM2.5 sensors using periodic
 co-location. <i>Harbourview Technical Notes</i>, 14, 3–17.</li>
 </ol>"""
-    p11 = """
+    p15 = """
 <h2 style="margin-top:2mm">Acknowledgements</h2>
 <p>We thank the staff and pupils of the eight participating schools for hosting the sensors, and the city's
 environmental monitoring unit for lending the reference instruments.</p>
@@ -748,7 +1170,8 @@ environmental monitoring unit for lending the reference instruments.</p>
 
     pages = [
         page(1, p1), page(2, p2), page(3, p3), page(4, p4), page(5, p5), page(6, p6), page(7, p7),
-        page(8, p8, "land"), '<div class="page"></div>', page(10, p10), page(11, p11),
+        page(8, p8, "land"), page(9, p9), page(10, p10), '<div class="page"></div>', page(12, p12),
+        page(13, p13), '<div class="page scan"><img src="appendix_scan.jpg" alt=""></div>', page(15, p15),
     ]
     return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Field Evaluation of Low-Cost '
             'Air-Quality Sensors in Urban Primary Schools</title><style>' + CSS + "</style></head><body>"
@@ -784,6 +1207,9 @@ def main() -> int:
         work.mkdir(parents=True, exist_ok=True)
         make_cutaway(browser, work, work / "fig2_cutaway.jpg")
         make_micrograph(work / "fig3_micrograph.jpg")
+        make_icons(work)
+        make_decision_tree(browser, work, work / "fig7_decision.png")
+        make_scan_page(browser, work, work / "appendix_scan.jpg")
         html = work / "report.html"
         html.write_text(build_html(claims), encoding="utf-8", newline="\n")
         a.out.parent.mkdir(parents=True, exist_ok=True)
