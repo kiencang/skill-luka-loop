@@ -205,6 +205,19 @@ class TestPlanChunksPdf(unittest.TestCase):
             for c, first, last in zip(chunks, (1, 15, 29), (15, 29, 41)):
                 texts = _page_texts(root / c["pdf_file"])
                 self.assertEqual(texts, [f"Original page {n}" for n in range(first, last + 1)], c["id"])
+            # The chunk manifest is all a subagent reads: it must carry the PDF, lookahead and neighbour files too.
+            manifests = [json.loads((root / c["manifest_file"]).read_text(encoding="utf-8")) for c in chunks]
+            self.assertEqual([m["pdf_file"] for m in manifests], [c["pdf_file"] for c in chunks])
+            self.assertEqual([m["lookahead_page"] for m in manifests], [15, 29, None])
+            self.assertEqual([m["md_file"] for m in manifests], [f"work/chunks/chunk_0{i}.md" for i in (1, 2, 3)])
+            self.assertEqual([m["html_file"] for m in manifests],
+                             [f"work/chunks/chunk_0{i}_sections.html" for i in (1, 2, 3)])
+            self.assertEqual([m["prev_md_file"] for m in manifests],
+                             [None, "work/chunks/chunk_01.md", "work/chunks/chunk_02.md"])
+            self.assertEqual([m["carry_in_file"] for m in manifests],
+                             [None, "work/chunks/chunk_01_carry.md", "work/chunks/chunk_02_carry.md"])
+            self.assertEqual([m["carry_out_file"] for m in manifests],
+                             ["work/chunks/chunk_01_carry.md", "work/chunks/chunk_02_carry.md", None])
             out = buf.getvalue()
             self.assertIn("pdf=work/chunks/chunk_02.pdf (pages 15-28, +p29 read-only)", out)
             self.assertIn("pdf=work/chunks/chunk_03.pdf (pages 29-41)", out)
@@ -232,6 +245,9 @@ class TestPlanChunksPdf(unittest.TestCase):
             self.assertEqual({c["pdf_file"] for c in plan["chunks"]}, {None})
             self.assertEqual({c["lookahead_page"] for c in plan["chunks"]}, {None})
             self.assertEqual(list((root / "work" / "chunks").glob("*.pdf")), [])
+            last = json.loads((root / plan["chunks"][-1]["manifest_file"]).read_text(encoding="utf-8"))
+            self.assertEqual((last["pdf_file"], last["lookahead_page"], last["carry_out_file"]), (None, None, None))
+            self.assertEqual(last["carry_in_file"], "work/chunks/chunk_02_carry.md")
 
     @unittest.skipUnless(HAS_COMPAT_LIBS, "fallback libraries are needed")
     def test_cli_writes_chunk_pdfs_with_the_fallback_engine(self) -> None:
@@ -491,6 +507,59 @@ class TestCheckMdChunks(unittest.TestCase):
             # Remaining slots must be spread across the second half (23..49) rather than clustered at the front
             self.assertTrue(any(30 <= p <= 45 for p in pages), f"Expected mid/late spread pages in {pages}")
             self.assertIn("Sample pages for Global CSS (10 pages):", buf.getvalue())
+
+
+    def test_check_md_chunks_writes_balanced_figure_batches_of_existing_images(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._setup_two_chunks(root, total_pages=22)
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            assets = root / "work" / "assets"
+            for n in range(1, 19):
+                (assets / f"fig_{n}.png").write_bytes(_make_tiny_png())
+            chunks_dir = root / "work" / "chunks"
+            (chunks_dir / "fig_batch_09.json").write_text("{}", encoding="utf-8")  # stale, from an earlier run
+
+            def write_md(with_labels: bool) -> None:
+                figs = iter(range(1, 21))
+                for ch in plan["chunks"]:
+                    blocks = []
+                    for p in range(ch["start_page"], ch["end_page"] + 1):
+                        extra = ""
+                        if with_labels and p <= 20:
+                            n = next(figs)
+                            name = "fig_missing.png" if n == 19 else f"fig_{n}.png"
+                            ref = f"[FIG: {name}]\nHình.\n" if n != 20 else ""
+                            labels = f"[FIG-LABELS] Label {n} -> Nhãn {n} [/FIG-LABELS]\n"
+                            extra = f"\n{ref}{labels}[/FIG]\n" if ref else f"\n{labels}"
+                        blocks.append(f"<!-- p:{p} -->\nNội dung trang {p}.{extra}\n<!-- /p:{p} -->")
+                    (root / ch["md_file"]).write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
+
+            write_md(with_labels=True)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                res = chunk_ops.check_md_chunks(plan_path, repo_root=root)
+
+            # 20 label blocks: 18 with an image on disk, 1 naming a missing file, 1 with no [FIG:] at all.
+            self.assertEqual(len(res["fig_labels"]), 20)
+            self.assertEqual(res["fig_labels_left_out"], 2)
+            self.assertEqual(res["fig_batches"], [f"work/chunks/fig_batch_0{i}.json" for i in (1, 2, 3)])
+            batches = [json.loads((root / b).read_text(encoding="utf-8")) for b in res["fig_batches"]]
+            self.assertEqual([len(b["figures"]) for b in batches], [6, 6, 6])
+            self.assertEqual({b["batch_count"] for b in batches}, {3})
+            self.assertEqual([f["file"] for b in batches for f in b["figures"]], [f"fig_{n}.png" for n in range(1, 19)])
+            self.assertFalse((chunks_dir / "fig_batch_09.json").exists())
+            self.assertIn(
+                "Figure batches for Step 2.5 (3 batches, <= 8 figures each; 2 left out: no image file in assets/): "
+                "work/chunks/fig_batch_01.json .. work/chunks/fig_batch_03.json",
+                buf.getvalue(),
+            )
+
+            write_md(with_labels=False)
+            with contextlib.redirect_stdout(io.StringIO()):
+                res2 = chunk_ops.check_md_chunks(plan_path, repo_root=root)
+            self.assertEqual(res2["fig_batches"], [])
+            self.assertEqual(sorted(chunks_dir.glob("fig_batch_*.json")), [])
 
 
 class TestAssembleHtmlFromChunks(unittest.TestCase):

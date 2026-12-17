@@ -36,11 +36,13 @@ MAX_CHUNK_TEXT_BYTES = 32 * 1024 * 1024  # 32 MB ceiling for one chunk Markdown 
 MIN_MD_WORDS_FOR_DROP_CHECK = 40
 MIN_HTML_WORD_RATIO = 0.40
 MIN_CSS_SAMPLE_PAGES = 10
+FIG_BATCH_MAX = 8  # figures per Step 2.5 subagent batch
 
 _PAGE_OPEN_RX = re.compile(r"<!--\s*p:\s*(\d+)\s*-->", re.IGNORECASE)
 _PAGE_CLOSE_RX = re.compile(r"<!--\s*/p:\s*(\d+)\s*-->", re.IGNORECASE)
 _PAGE_TAG_RX = re.compile(r"<!--\s*(/?)p:\s*(\d+)\s*-->", re.IGNORECASE)
 _PAGE_ID_RX = re.compile(r"^pdf-page-(\d+)$")
+_FIG_BATCH_NAME_RX = re.compile(r"^fig_batch_\d+\.json$")
 
 _FENCED_CODE_RX = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
 _INLINE_CODE_RX = re.compile(r"`[^`\n]+`")
@@ -297,6 +299,23 @@ def plan_chunks(
                 p for p in manual_raw if _is_int(p) and start_page <= p <= end_page
             )
 
+            pdf_file: str | None = None
+            lookahead_page = end_page + 1 if end_page < total_pages else None
+            if source_doc is not None:
+                chunk_pdf_path = _resolve_workspace_output_file(
+                    safe_out_dir / f"{chunk_id}.pdf", f"{chunk_id} pdf", repo_root=root
+                )
+                _write_chunk_pdf(source_doc, start_page, lookahead_page or end_page, chunk_pdf_path)
+                pdf_file = _rel_posix(chunk_pdf_path, root)
+
+            # Everything a subagent needs to find its neighbours' files, so the brief only names the chunk.
+            prev_id = f"chunk_{idx - 1:0{width}d}" if idx > 1 else None
+            md_file = _rel_posix(safe_out_dir / f"{chunk_id}.md", root)
+            html_file = _rel_posix(safe_out_dir / f"{chunk_id}_sections.html", root)
+            prev_md_file = _rel_posix(safe_out_dir / f"{prev_id}.md", root) if prev_id else None
+            carry_in_file = _rel_posix(safe_out_dir / f"{prev_id}_carry.md", root) if prev_id else None
+            carry_out_file = _rel_posix(safe_out_dir / f"{chunk_id}_carry.md", root) if idx < chunk_count else None
+
             chunk_manifest_path = _resolve_workspace_output_file(
                 safe_out_dir / f"{chunk_id}_manifest.json", f"{chunk_id} manifest", repo_root=root
             )
@@ -311,6 +330,13 @@ def plan_chunks(
                 "end_page": end_page,
                 "scanned_pages": chunk_scanned,
                 "manual_crop_pages": chunk_manual,
+                "pdf_file": pdf_file,
+                "lookahead_page": lookahead_page if pdf_file else None,
+                "md_file": md_file,
+                "html_file": html_file,
+                "prev_md_file": prev_md_file,
+                "carry_in_file": carry_in_file,
+                "carry_out_file": carry_out_file,
                 "figures": chunk_figures,
             }
             chunk_manifest_path.write_text(
@@ -319,14 +345,6 @@ def plan_chunks(
                 newline="\n",
             )
 
-            pdf_file: str | None = None
-            lookahead_page = end_page + 1 if end_page < total_pages else None
-            if source_doc is not None:
-                chunk_pdf_path = _resolve_workspace_output_file(
-                    safe_out_dir / f"{chunk_id}.pdf", f"{chunk_id} pdf", repo_root=root
-                )
-                _write_chunk_pdf(source_doc, start_page, lookahead_page or end_page, chunk_pdf_path)
-                pdf_file = _rel_posix(chunk_pdf_path, root)
 
             chunks.append(
                 {
@@ -337,8 +355,8 @@ def plan_chunks(
                     "pages": f"{start_page}-{end_page}",
                     "page_count": end_page - start_page + 1,
                     "manifest_file": _rel_posix(chunk_manifest_path, root),
-                    "md_file": _rel_posix(safe_out_dir / f"{chunk_id}.md", root),
-                    "html_file": _rel_posix(safe_out_dir / f"{chunk_id}_sections.html", root),
+                    "md_file": md_file,
+                    "html_file": html_file,
                     "figure_count": len(chunk_figures),
                     "scanned_pages": chunk_scanned,
                     "manual_crop_pages": chunk_manual,
@@ -635,6 +653,52 @@ def _select_css_sample_pages(
     return selected
 
 
+def _write_fig_batches(
+    chunks_dir: Path, plan: dict[str, Any], entries: list[dict[str, Any]], root: Path
+) -> tuple[list[str], int]:
+    """Split figure-label entries into balanced `fig_batch_XX.json` files (<= FIG_BATCH_MAX each) for Step 2.5.
+
+    Only entries naming an image that exists in `<work_dir>/assets/` go into a batch: the rest cannot be translated
+    and simply keep their labels in the caption. Stale batch files from an earlier run are removed first.
+    Returns the batch paths (workspace-relative) and the number of entries left out.
+    """
+    for old in chunks_dir.iterdir():
+        if _FIG_BATCH_NAME_RX.match(old.name) and old.is_file() and not is_reparse_point(old):
+            old.unlink()
+
+    work_dir_raw = str(plan.get("work_dir") or "work")
+    assets_abs = _norm_abs_str(root / work_dir_raw / "assets")
+    _assert_inside_workspace(assets_abs, _norm_abs_str(root), "plan.json work_dir", work_dir_raw)
+    assets_dir = Path(assets_abs)
+
+    usable: list[dict[str, Any]] = []
+    for entry in entries:
+        name = entry.get("file")
+        if (
+            isinstance(name, str)
+            and name
+            and "/" not in name
+            and name not in (".", "..")
+            and (assets_dir / name).is_file()
+            and not is_reparse_point(assets_dir / name)
+        ):
+            usable.append(entry)
+    if not usable:
+        return [], len(entries)
+
+    ranges = _balanced_page_ranges(len(usable), FIG_BATCH_MAX)
+    width = max(2, len(str(len(ranges))))
+    written: list[str] = []
+    for idx, (first, last) in enumerate(ranges, start=1):
+        target = _resolve_workspace_output_file(
+            chunks_dir / f"fig_batch_{idx:0{width}d}.json", "fig_batch", repo_root=root
+        )
+        payload = {"batch": idx, "batch_count": len(ranges), "figures": usable[first - 1 : last]}
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        written.append(_rel_posix(target, root))
+    return written, len(entries) - len(usable)
+
+
 def check_md_chunks(
     plan_path: str | Path = "work/chunks/plan.json",
     glossary_path: str | Path = "work/glossary.md",
@@ -717,6 +781,7 @@ def check_md_chunks(
         fig_labels_rel = _rel_posix(fig_labels_target, root)
     elif fig_labels_target.is_file():
         fig_labels_target.unlink()
+    fig_batches, fig_skipped = _write_fig_batches(safe_plan.parent, plan, fig_label_entries, root)
 
     latex_flag = "yes" if has_latex else "no"
     print(
@@ -726,6 +791,15 @@ def check_md_chunks(
     print(f"Sample pages for Global CSS ({len(sample_pages)} pages): {sample_str}")
     if fig_labels_rel is not None:
         print(f"Figure labels index ({len(fig_label_entries)} figures, optional Step 2.5): {fig_labels_rel}")
+        skipped_str = f"; {fig_skipped} left out: no image file in assets/" if fig_skipped else ""
+        if fig_batches:
+            span = fig_batches[0] if len(fig_batches) == 1 else f"{fig_batches[0]} .. {fig_batches[-1]}"
+            print(
+                f"Figure batches for Step 2.5 ({len(fig_batches)} batches, <= {FIG_BATCH_MAX} figures each"
+                f"{skipped_str}): {span}"
+            )
+        else:
+            print(f"Figure batches for Step 2.5: none{skipped_str}")
     return {
         "chunks": len(chunks),
         "pages": total_checked_pages,
@@ -734,6 +808,8 @@ def check_md_chunks(
         "fig_label_blocks": fig_label_blocks,
         "fig_labels_file": fig_labels_rel,
         "fig_labels": fig_label_entries,
+        "fig_batches": fig_batches,
+        "fig_labels_left_out": fig_skipped,
         "glossary_entries": glossary_entries,
         "sample_pages": [{"page": p, "reason": reason} for p, reason in sample_pages],
     }
