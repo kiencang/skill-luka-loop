@@ -43,7 +43,8 @@ _VALID_ERASE_MODES = frozenset({"auto", "solid", "inpaint_dark", "inpaint_light"
 _VALID_ALIGNS = frozenset({"left", "center", "right"})
 _VALID_VALIGNS = frozenset({"top", "middle", "bottom"})
 _VALID_OUT_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
-_VALID_TESS_LANG_RE = re.compile(r"^[A-Za-z0-9_+-]{1,64}$")
+# Tesseract language names joined by "+" (eng, chi_sim, eng+vie), at most 64 characters: never starts with "-".
+_VALID_TESS_LANG_RE = re.compile(r"^(?=.{1,64}$)[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)*$")
 
 # Tesseract page-segmentation modes of the whole-image passes of `ocr` when --psm is not given.
 DEFAULT_PSMS = (3, 11)

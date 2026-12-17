@@ -310,10 +310,20 @@ class CliGuardTests(_Workspace):
         self.assertIn("decompression-bomb / oversized image", p_apply.stderr)
         self.assertNotIn("Traceback", p_apply.stderr)
 
+    def test_lang_accepts_tesseract_language_names_only(self) -> None:
+        for lang in ("eng", "vie", "chi_sim", "chi_sim_vert", "eng+vie", "eng+chi_sim+vie", "a" * 64):
+            with self.subTest(lang=lang):
+                self.assertTrue(ft._VALID_TESS_LANG_RE.fullmatch(lang))
+        for lang in ("", "-psm", "--version", "-l", "eng+-x", "eng-x", "eng+", "+eng", "eng++vie", "eng vie",
+                     "../eng", "eng.traineddata", "a" * 65):
+            with self.subTest(lang=lang):
+                self.assertIsNone(ft._VALID_TESS_LANG_RE.fullmatch(lang))
+
     def test_ocr_rejects_invalid_lang_psm_and_min_conf_cleanly(self) -> None:
         (self.ws / "work" / "assets" / "fig.png").write_bytes(b"not really a png")
         for extra, expected in (
             (["--lang", "eng --psm 6"], "Invalid --lang"),
+            (["--lang=-psm"], "Invalid --lang"),
             (["--psm", "99"], "Invalid '--psm'"),
             (["--min-conf", "150"], "--min-conf must be between 0 and 100"),
         ):
