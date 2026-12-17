@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.41] - 2026-12-17
+- Sơ đồ đơn giản (lưu đồ, cây quyết định, sơ đồ tổ chức, chu trình, làn xử lý, sơ đồ kiến trúc…) nay có thể được dựng lại bằng một hình SVG nằm ngay trong trang, thay cho ô HTML kèm lớp đường nối. Đường gấp khúc, vòng lặp, rẽ nhánh và hợp nhánh vì thế nối đúng vào từng ô, chữ được ngắt dòng gọn trong ô. Hình co giãn theo đúng chỗ của nó trong bản gốc (cả bề ngang trang, trang rộng hay một cột của bố cục 2 cột) và chữ trong sơ đồ không nhỏ hơn cỡ 13. Biểu đồ số liệu, hình kỹ thuật và ảnh chụp vẫn giữ nguyên ảnh gốc, không bị vẽ lại. Thử trên một tài liệu mẫu 10 trang có 11 sơ đồ và 4 biểu đồ, ảnh: cả 11 sơ đồ được dựng lại, cả 4 hình số liệu giữ ảnh.
+
 ## [1.0.40] - 2026-12-17
 - Bước chuẩn bị đầu phiên không còn có thể đứng chờ cả phút khi môi trường không cài được PyMuPDF (thường gặp ở Gemini Task bản miễn phí): lần thử cài chỉ chờ mạng tối đa khoảng 10 giây rồi chuyển ngay sang bộ dự phòng, và không gọi mạng thêm để kiểm tra phiên bản `pip`. Môi trường cài được PyMuPDF vẫn cài như trước.
 
