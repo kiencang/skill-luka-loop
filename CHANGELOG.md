@@ -2,6 +2,15 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.44] - 2026-12-18
+- Chế độ dịch tài liệu dài (trên 35 trang) nhẹ hơn: mỗi subagent dịch nhận một tệp PDF riêng chỉ gồm các trang của khúc mình cộng 1 trang kế tiếp để đọc, không còn phải nạp cả cuốn sách. Thử trên 3 sách thật (83–383 trang): các tệp khúc cộng lại xấp xỉ dung lượng tệp gốc, khúc lớn nhất 2–4 MB, chữ khớp đủ 100% số trang.
+- Câu văn vắt qua ranh giới hai khúc được nối như một người dịch viết tiếp bản dở của đồng nghiệp: khúc trước nhìn trang đầu của khúc sau để hiểu trọn câu rồi dịch phần đầu câu; khúc sau đọc trang cuối bản dịch của khúc trước rồi viết nốt câu cho liền mạch, không lặp và không mất chữ. Bảng hay mục đang dở ở ranh giới cũng được nối đúng (trang sau lặp lại hàng tiêu đề bảng đã dịch). Thử với Gemini Hydrogen trên một tài liệu mẫu 50 trang có câu và bảng vắt đúng ranh giới khúc: đạt cả hai.
+- Agent chính gửi cho mỗi subagent (dịch, dịch ảnh, dựng bố cục) nguyên văn một bản hướng dẫn mẫu, nên quy tắc đến tay mọi subagent đầy đủ và như nhau: subagent dịch biết cách xử lý trang scan và trang cần cắt hình thủ công, subagent dựng bố cục không sửa khung CSS chung của cả tài liệu. Ảnh cần dịch chữ được chia sẵn thành từng lô tối đa 8 ảnh, mỗi subagent dịch ảnh chỉ đọc lô của mình.
+- Khi phiên bị gián đoạn (hết hạn mức, lỗi giữa chừng), Agent làm tiếp từ chỗ dở: giữ các khúc đã dịch xong, chỉ giao lại khúc còn thiếu; lỗi kiểm định ở bước đóng gói được sửa ngay trong tệp của khúc chứa trang lỗi.
+- Chia sách khi môi trường không có PyMuPDF (bộ dự phòng) không còn làm phình dung lượng: trước đây mỗi phần có thể kéo theo hình ảnh của cả cuốn sách (một cuốn 995 trang chia ra 346 MB thay vì 48 MB). Thử trên 8 sách: dung lượng các phần nay ngang bản chia bằng PyMuPDF, chữ và mục lục khớp 100%.
+- Yêu cầu *"dịch cả hình"* nay cũng được hiểu là bật dịch chữ trên ảnh. Chỉ dẫn được dọn lại: bỏ ghi chú in khổ A4 còn sót, nói rõ cần làm gì khi đọc nhãn trên ảnh quá giờ (giữ ảnh gốc), và với hình mờ thì dựng lại trang ở độ phân giải cao rồi cắt lại.
+- README: dung lượng gói cập nhật thành khoảng 300 KB.
+
 ## [1.0.43] - 2026-12-18
 - Dịch chữ trên ảnh (Bước 2.5) không còn có thể treo cả phiên vì một ảnh khó đọc: mỗi lần đọc nhãn bằng Tesseract dừng sau tối đa 60 giây. Lần đọc quá giờ được bỏ qua kèm cảnh báo để Agent kiểm tra lại ảnh; nếu cả ảnh không đọc được thì Agent giữ ảnh gốc và để nhãn trong chú thích, quy trình dịch vẫn tiếp tục. Với ảnh bình thường, kết quả đọc nhãn không đổi (đo trên 100 sơ đồ mẫu: giống hệt bản trước).
 - Siết kiểm tra đầu vào của công cụ dịch ảnh (tên ngôn ngữ OCR) và dọn một khai báo trùng trong phần kiểm định HTML; không ảnh hưởng tới bản dịch.
