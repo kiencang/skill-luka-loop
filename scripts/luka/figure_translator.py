@@ -49,6 +49,9 @@ _VALID_TESS_LANG_RE = re.compile(r"^[A-Za-z0-9_+-]{1,64}$")
 DEFAULT_PSMS = (3, 11)
 # Re-read crops are scaled so their text is about this tall (px), the size Tesseract reads best.
 REREAD_TEXT_HEIGHT = 36
+# Ceiling (s) for one Tesseract run. A pass over a figure takes about 1-2 s (4-13 s for all passes of one image), so
+# only a pathological image gets near it; pytesseract then kills the process and that pass is skipped.
+TESSERACT_TIMEOUT_S = 60
 
 _FONT_CANDIDATES: dict[str, list[str]] = {
     "bold": [
@@ -578,11 +581,27 @@ def _reading(segment: list[tuple[Box, str, float]], pass_tag: str) -> dict[str, 
     }
 
 
-def _tesseract_pass(img: Any, lang: str, psm: int, min_conf: float, pass_tag: str) -> tuple[list[Box], list[dict[str, Any]]]:
-    """OCR a whole image: every word box found (proposals for the re-read) and the line readings."""
+def _ocr_data(img: Any, lang: str, config: str) -> dict[str, Any] | None:
+    """pytesseract.image_to_data as a dict, or None when the run passed TESSERACT_TIMEOUT_S and was stopped."""
     import pytesseract
 
-    data = pytesseract.image_to_data(img, lang=lang, config=f"--psm {int(psm)}", output_type=pytesseract.Output.DICT)
+    try:
+        return pytesseract.image_to_data(
+            img, lang=lang, config=config, output_type=pytesseract.Output.DICT, timeout=TESSERACT_TIMEOUT_S
+        )
+    except RuntimeError as exc:  # pytesseract: "Tesseract process timeout", after killing the process
+        if "timeout" not in str(exc).lower():
+            raise
+        return None
+
+
+def _tesseract_pass(
+    img: Any, lang: str, psm: int, min_conf: float, pass_tag: str
+) -> tuple[list[Box], list[dict[str, Any]]] | None:
+    """OCR a whole image: every word box found (proposals for the re-read) and the line readings; None on timeout."""
+    data = _ocr_data(img, lang, f"--psm {int(psm)}")
+    if data is None:
+        return None
     boxes: list[Box] = []
     grouped: dict[tuple[int, int, int], list[tuple[Box, str, float]]] = {}
     for i in range(len(data["text"])):
@@ -671,10 +690,13 @@ def _prepare_crop(gray: Any, box: Box) -> tuple[Any, tuple[int, int, float]]:
     return binary, (cx0, cy0, scale)
 
 
-def _reread_lines(gray: Any, cands: list[Box], lang: str) -> list[dict[str, Any]]:
-    """Re-read every candidate line on its own crop; the crops share a few mosaic images to save Tesseract runs."""
+def _reread_lines(gray: Any, cands: list[Box], lang: str, timeouts: list[str]) -> list[dict[str, Any]]:
+    """Re-read every candidate line on its own crop; the crops share a few mosaic images to save Tesseract runs.
+
+    A mosaic whose Tesseract run times out is skipped (its lines keep the readings of the whole-image passes) and
+    noted in `timeouts`.
+    """
     import numpy as np
-    import pytesseract
 
     crops = [_prepare_crop(gray, c) for c in cands]
     words: list[list[tuple[Box, str, float, tuple[int, int, int]]]] = [[] for _ in cands]
@@ -692,7 +714,10 @@ def _reread_lines(gray: Any, cands: list[Box], lang: str) -> list[dict[str, Any]
         for top, idx in placed:
             b = crops[idx][0][:, : width - 2 * margin]
             mosaic[top : top + b.shape[0], margin : margin + b.shape[1]] = b
-        data = pytesseract.image_to_data(mosaic, lang=lang, config="--psm 6", output_type=pytesseract.Output.DICT)
+        data = _ocr_data(mosaic, lang, "--psm 6")
+        if data is None:
+            timeouts.append(f"re-read of {len(placed)} line(s)")
+            continue
         for k in range(len(data["text"])):
             txt = (data["text"][k] or "").strip()
             if not txt:
@@ -799,10 +824,20 @@ def ocr_figure(
     passes = [(f"{tag}/psm{m}", src, m) for m in psms for tag, src in (("normal", gray), ("inverted", inv))]
     sparse = 11 if psm is None else int(psm)
     passes += [(f"binary/psm{sparse}", bin_dark, sparse), (f"binary-inverted/psm{sparse}", bin_light, sparse)]
+    timeouts: list[str] = []
     for tag, src, mode in passes:
-        boxes, found = _tesseract_pass(src, lang, mode, min_conf, tag)
+        result = _tesseract_pass(src, lang, mode, min_conf, tag)
+        if result is None:
+            timeouts.append(tag)
+            continue
+        boxes, found = result
         word_boxes += boxes
         readings += found
+    if len(timeouts) == len(passes):
+        raise RuntimeError(
+            f"Tesseract timed out (over {TESSERACT_TIMEOUT_S} s per run) on every pass of {safe_in.name}; "
+            "leave this figure untranslated and keep its labels in the caption."
+        )
 
     lines = [box for box, _n in _group_into_lines(word_boxes, 0.9) if box[3] - box[1] >= 7 and box[2] - box[0] >= 10]
 
@@ -811,7 +846,7 @@ def ocr_figure(
 
     strokes = [b for b in _stroke_boxes(bin_dark, h) + _stroke_boxes(bin_light, h) if clear_of_words(b)]
     lines += [box for box, n in _group_into_lines(strokes, 0.6) if n >= 3 and box[2] - box[0] >= 1.5 * (box[3] - box[1])]
-    readings += _reread_lines(gray, lines, lang)
+    readings += _reread_lines(gray, lines, lang, timeouts)
 
     kept_readings = [r for r in readings if _keep_reading(r["text"], r["conf"])]
 
@@ -867,6 +902,11 @@ def ocr_figure(
     safe_out.parent.mkdir(parents=True, exist_ok=True)
     safe_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"OCR detected {len(enriched)} lines ({w}x{h}, rotate={rot}) -> {safe_out}")
+    if timeouts:
+        print(
+            f"WARN Tesseract timed out (over {TESSERACT_TIMEOUT_S} s) and was skipped for: {', '.join(timeouts)}; "
+            "labels may be missing, check the figure before writing the spec."
+        )
     return safe_out
 
 

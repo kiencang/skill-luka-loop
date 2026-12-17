@@ -7,7 +7,9 @@ Vietnamese-capable font; CI installs them, a machine without them skips those te
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -15,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -397,6 +400,82 @@ class CliGuardTests(_Workspace):
         self.assertEqual(proc.returncode, 1)
         self.assertIn("ERROR: Blocked reparse point", proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
+
+
+def _fake_pytesseract(image_to_data: object) -> mock._patch_dict:
+    """Stand-in for the pytesseract module: Tesseract need not be installed to test the timeout handling."""
+    fake = types.SimpleNamespace(image_to_data=image_to_data, Output=types.SimpleNamespace(DICT="dict"))
+    return mock.patch.dict(sys.modules, {"pytesseract": fake})
+
+
+def _no_words(*_args: object, **_kwargs: object) -> dict:
+    return {key: [] for key in ("text", "conf", "left", "top", "width", "height", "block_num", "par_num", "line_num")}
+
+
+def _timeout(*_args: object, **_kwargs: object) -> dict:
+    raise RuntimeError("Tesseract process timeout")
+
+
+class TesseractTimeoutTests(unittest.TestCase):
+    def test_every_run_has_a_timeout_and_a_timed_out_run_gives_none(self) -> None:
+        calls: list[dict] = []
+
+        def record(*args: object, **kwargs: object) -> dict:
+            calls.append(kwargs)
+            return _no_words()
+
+        with _fake_pytesseract(record):
+            self.assertEqual(ft._tesseract_pass(object(), "eng", 11, 30.0, "normal/psm11"), ([], []))
+        self.assertEqual(calls[0]["timeout"], ft.TESSERACT_TIMEOUT_S)
+        with _fake_pytesseract(_timeout):
+            self.assertIsNone(ft._ocr_data(object(), "eng", "--psm 3"))
+            self.assertIsNone(ft._tesseract_pass(object(), "eng", 3, 30.0, "normal/psm3"))
+
+    def test_other_tesseract_errors_still_raise(self) -> None:
+        def broken(*_args: object, **_kwargs: object) -> dict:
+            raise RuntimeError("Failed loading language 'xyz'")
+
+        with _fake_pytesseract(broken), self.assertRaisesRegex(RuntimeError, "Failed loading language"):
+            ft._ocr_data(object(), "xyz", "--psm 3")
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(m) for m in ("cv2", "numpy", "PIL")), "needs OpenCV, NumPy and Pillow")
+class OcrTimeoutTests(_Workspace):
+    def setUp(self) -> None:
+        super().setUp()
+        import cv2  # noqa: F401  # loaded outside the patched sys.modules, which would drop it again afterwards
+        from PIL import Image, ImageDraw
+
+        img = Image.new("RGB", (320, 120), (255, 255, 255))
+        ImageDraw.Draw(img).rectangle([20, 40, 300, 80], outline=(0, 0, 0), width=3)
+        img.save(self.ws / "work" / "assets" / "fig.png")
+        self._cwd = os.getcwd()
+        os.chdir(self.ws)
+
+    def tearDown(self) -> None:
+        os.chdir(self._cwd)  # before the workspace is removed: Windows cannot delete the current directory
+        super().tearDown()
+
+    def _ocr(self) -> Path:
+        return ft.ocr_figure("work/assets/fig.png", "work/fig_ocr.json")
+
+    def test_ocr_fails_clearly_when_every_pass_times_out(self) -> None:
+        with _fake_pytesseract(_timeout), self.assertRaisesRegex(RuntimeError, "timed out .* on every pass"):
+            self._ocr()
+        self.assertFalse((self.ws / "work" / "fig_ocr.json").exists())
+
+    def test_ocr_skips_a_timed_out_pass_and_warns(self) -> None:
+        def slow_psm3(*_args: object, **kwargs: object) -> dict:
+            return _timeout() if kwargs.get("config") == "--psm 3" else _no_words()
+
+        out = io.StringIO()
+        with _fake_pytesseract(slow_psm3), contextlib.redirect_stdout(out):
+            self._ocr()
+        self.assertTrue((self.ws / "work" / "fig_ocr.json").is_file())
+        warn = [ln for ln in out.getvalue().splitlines() if ln.startswith("WARN Tesseract timed out")]
+        self.assertEqual(len(warn), 1, out.getvalue())
+        self.assertIn("normal/psm3", warn[0])
+        self.assertIn("inverted/psm3", warn[0])
 
 
 @unittest.skipUnless(HAS_DEPS, "needs Tesseract, OpenCV, pytesseract and a Vietnamese-capable font")
