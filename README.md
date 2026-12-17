@@ -16,12 +16,13 @@ Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML ti
 
 ## Ưu điểm chính
 - Giúp **cải thiện chất lượng**, bao gồm cả bản dịch & cách trình bày;
-- Rất **nhỏ gọn**, chỉ khoảng 280 KB, dễ dùng với cả người không rành về công nghệ;
+- Rất **nhỏ gọn**, chỉ khoảng 285 KB, dễ dùng với cả người không rành về công nghệ;
 - Tận dụng được **ngưỡng miễn phí cao** của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
 - Bảo toàn **định dạng tốt**, bao gồm bố cục, hình ảnh & công thức toán học phức tạp;
 - Có thể **dịch liền mạch** nguyên một cuốn lên đến 500 trang(*), giữ thuật ngữ ngầm xuyên suốt trong quá trình dịch;
 - Có khả năng **dịch được chữ nằm trong ảnh** khi được yêu cầu (xem thêm [Câu lệnh cần biết](#câu-lệnh-cần-biết) bên dưới);
 - Có thể **chia cuốn sách lớn thành các chương** nhỏ hơn khi được yêu cầu (xem thêm [Câu lệnh cần biết](#câu-lệnh-cần-biết) bên dưới);
+- **Xuất file PDF** giữ nguyên cấu trúc như file HTML (nên xuất bằng trình duyệt Chrome để cho chất lượng tốt nhất).
 
 > [!NOTE]
 > (*) Việc dịch dài cả 500 trang không được khuyến nghị trên tài khoản miễn phí do giới hạn tài nguyên. Với kiểu tài khoản này bạn chỉ nên dịch dài liên tục tối đa **100 trang** (vì có thể hết hạn mức 5h giữa chừng). Ngoài ra nếu muốn sớm có tài liệu để đọc, bạn nên chia cuốn sách thành các chương để dịch dần.
