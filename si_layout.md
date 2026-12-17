@@ -23,23 +23,23 @@ Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoà
 - **Không sao chép/mô phỏng font của bản gốc:** Kể cả khi PDF gốc dùng font có chân (serif), chữ thư pháp hay font trang trí, **mọi** văn bản trong `work/draft.html` (thân bài, tiêu đề, bảng, chú thích, callout) vẫn dùng `--font-sans` (Inter). Không khai báo `font-family` nào khác ngoài `--font-sans` và `--font-mono`, ngoại trừ class `.cjk` có sẵn ở Mục 2.4 cho đoạn chữ Trung/Nhật/Hàn mà Inter không có: bọc đoạn đó trong `<span class="cjk" lang="zh|ja|ko">` để trình duyệt chọn đúng kiểu chữ. Muốn gợi lại sự khác biệt của bản gốc thì chỉ dùng cỡ chữ, độ đậm, nghiêng hoặc màu.
 - **Cỡ chữ thân bài mặc định:** **`18px`** (`1rem` trên `html`), `line-height: 1.6`.
   - *Thành phần phụ đọc theo câu/đoạn:* Hạ có kiểm soát trong **`14px–16.5px`** (`0.78rem–0.92rem`) tại bảng thông thường, `figcaption`, `.table-note`, `footnotes` và `running-header` để giữ tỷ lệ học thuật và bảo đảm dấu thanh kép tiếng Việt sắc nét.
-  - *Ngoại lệ cực hẹp (chỉ khi thực sự cần):* Nhãn ngắn trong sơ đồ Nhóm A chật, `badge`/tag, `running-header` dài hoặc bảng quá nhiều cột (7+ cột) khi `14px` vẫn tràn vỡ có thể hạ xuống **`12px–13.5px`** (`0.67rem–0.75rem`, ưu tiên `rem` để tự co đúng tỷ lệ khi xuất PDF) — **tuyệt đối không hạ dưới `12px`** (tương đương sàn `7pt` khi in, trừ `<sup>`/`<sub>`) và **không dùng cho văn xuôi nhiều dòng**.
+  - *Ngoại lệ cực hẹp (chỉ khi thực sự cần):* Nhãn ngắn trong sơ đồ Nhóm A chật, `badge`/tag, `running-header` dài hoặc bảng quá nhiều cột (7+ cột) khi `14px` vẫn tràn vỡ có thể hạ xuống **`12px–13.5px`** (`0.67rem–0.75rem`, ưu tiên `rem`) — **tuyệt đối không hạ dưới `12px`** (trừ `<sup>`/`<sub>`) và **không dùng cho văn xuôi nhiều dòng**.
 
 ### 2.2 Khung Giấy Từng Trang (class `.pdf-page`) & Chiều rộng Linh hoạt (`740px–1000px`)
 - Toàn bộ tài liệu đặt trên nền ngoài trung tính nhẹ (vd `#eef2f6`), mỗi trang PDF gốc được dựng thành **một khung giấy riêng biệt**:
   `<section id="pdf-page-N" class="pdf-page" data-page="N">...</section>` *(với `N = 1, 2, ...`)*.
 - **Độ rộng `--page-width` & lề ngang `--page-pad-x`:** Ở cỡ chữ mặc định `18px` (`Inter`), văn bản 1 cột đọc dễ chịu nhất khi **bề rộng vùng chữ thực** (`--page-width - 2 × --page-pad-x`) nằm quanh **`640px–680px`** (`~72–80` ký tự/dòng). Chọn 1 cặp giá trị ở `:root` theo bố cục chủ đạo của PDF gốc:
 
-  | Bố cục chủ đạo của PDF gốc | `--page-width` | `--page-pad-x` | Lề in `@page` |
-  | :--- | :---: | :---: | :---: |
-  | **1 cột tiêu chuẩn** *(sách, giáo trình, báo cáo văn xuôi, kể cả có bảng 3–5 cột)* | `760px–780px` *(hoặc `740px`)* | `48px–56px` | `12mm 16mm` |
-  | **1 cột có cột lề phụ (`sidebar`/margin notes) hoặc nhiều bảng rất rộng (`6+` cột)** | `820px–860px` | `44px–48px` | `10mm 14mm` |
-  | **2–3 cột, bài báo khoa học 2 cột, brochure, slide ngang 16:9** | `920px–1000px` *(tối đa `1000px`)* | `36px–44px` | `10mm 12mm` |
+  | Bố cục chủ đạo của PDF gốc | `--page-width` | `--page-pad-x` |
+  | :--- | :---: | :---: |
+  | **1 cột tiêu chuẩn** *(sách, giáo trình, báo cáo văn xuôi, kể cả có bảng 3–5 cột)* | `760px–780px` *(hoặc `740px`)* | `48px–56px` |
+  | **1 cột có cột lề phụ (`sidebar`/margin notes) hoặc nhiều bảng rất rộng (`6+` cột)** | `820px–860px` | `44px–48px` |
+  | **2–3 cột, bài báo khoa học 2 cột, brochure, slide ngang 16:9** | `920px–1000px` *(tối đa `1000px`)* | `36px–44px` |
 
   - **Chống mở rộng nhầm tài liệu 1 cột:** Không kéo `--page-width` của cả tài liệu 1 cột lên `>= 840px` chỉ vì có một vài bảng nhiều cột; thay vào đó giữ trang gọn ở `760px–780px` và bọc riêng bảng đó bằng `.table-wrapper` hoặc hạ cỡ chữ bảng xuống `0.85rem`.
   - **Ngoại lệ nới rộng TỪNG TRANG cho sơ đồ (`.page-wide`):** chỉ trang mà nội dung chính là một sơ đồ Nhóm A dựng lại cần thêm bề ngang (có `>= 3` ô/cột xếp cạnh nhau, làn song song hoặc dòng thời gian ngang, mà ở bề rộng chuẩn các ô bị ép thành cột chữ hẹp hay lệch hàng) mới được gắn thêm lớp: `<section id="pdf-page-N" class="pdf-page page-wide">`, Global CSS khai báo một lần `.pdf-page.page-wide { --page-width: 960px; --page-pad-x: 40px; }` (**trần cứng `1000px`**). **Mọi trang khác BẮT BUỘC giữ `--page-width` chung của tài liệu** — không gắn `.page-wide` cho trang văn xuôi, trang chỉ có bảng (bảng rộng xử lý theo ý trên; bảng in xoay ngang dùng `.page-landscape` ở ý ngay dưới), trang có hình ảnh `<img>`, hay để "cho thoáng". Không đặt `--page-width` riêng bằng `style` trên từng `<section>`.
   - **Ngoại lệ trang bảng khổ ngang (`.page-landscape`):** chỉ dùng khi bảng trong PDF gốc được **in xoay 90°** trên trang dọc (chữ trong bảng chạy dọc theo chiều cao trang: tác giả thiết kế bảng cho khổ ngang rồi xoay để vừa trang tạp chí), hoặc **chính trang gốc là khổ ngang** (rộng hơn cao) và nội dung chính là bảng. Gắn `<section id="pdf-page-N" class="pdf-page page-landscape">` cho đúng các trang đó, kể cả các trang "(tiếp theo)" của cùng bảng; lớp này có sẵn trong Base CSS (Mục 2.4): `--page-width: 1300px` (gần tỷ lệ A4 ngang), bảng giữ bề rộng tối thiểu và cuộn ngang trên màn hình hẹp, khi in giữ nguyên khổ ngang như trên màn hình. Không dùng cho bảng nhiều cột in thẳng bình thường (xử lý bằng `.table-wrapper`/hạ cỡ chữ như trên), cho sơ đồ (dùng `.page-wide`) hay trang văn xuôi.
-- **Chiều cao linh hoạt (`height: auto`):** Base CSS đặt sàn chiều cao trên màn hình (`--page-min-height`: `800px`, trang ngang `600px`) để trang trắng hay trang ít dòng không co thành dải mỏng; nội dung dài vẫn tự giãn (`height: auto`), bản in không bị ảnh hưởng. **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`. Trang gốc để trắng vẫn dựng thành một `<section class="pdf-page">`, chỉ ghi một dòng chú thích mờ "(Trang này để trống trong bản gốc.)", không bỏ trang.
+- **Chiều cao linh hoạt (`height: auto`):** Base CSS đặt sàn chiều cao trên màn hình (`--page-min-height`: `800px`, trang ngang `600px`) để trang trắng hay trang ít dòng không co thành dải mỏng; nội dung dài vẫn tự giãn (`height: auto`); khi in, mỗi trang giữ đúng kích thước như trên màn hình. **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`. Trang gốc để trắng vẫn dựng thành một `<section class="pdf-page">`, chỉ ghi một dòng chú thích mờ "(Trang này để trống trong bản gốc.)", không bỏ trang.
 
 ### 2.3 Chiến lược CSS 2 Tầng (Chống Lặp CSS — Tiết Kiệm Token & Cô Lập Trang)
 1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.col-grid`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>` và `.cjk`.
@@ -93,7 +93,7 @@ body {
     border-radius: 6px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
 }
-@media screen { .pdf-page { min-height: var(--page-min-height); } } /* chỉ trên màn hình; bản in giữ nguyên */
+@media screen { .pdf-page { min-height: var(--page-min-height); } } /* sàn chiều cao trên màn hình; bản in theo đúng kích thước này */
 
 h1, h2, h3, h4, h5, h6 {
     color: var(--doc-heading);
