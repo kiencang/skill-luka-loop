@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.42] - 2026-12-18
+- Bản dịch in ra PDF đẹp như trên màn hình: mở tệp HTML bằng Chrome hoặc Edge, nhấn **Ctrl+P** rồi chọn **Lưu dưới dạng PDF**, mỗi trang của bản dịch thành đúng một trang PDF cùng kích thước, giữ nguyên bố cục, màu nền, bảng, sơ đồ và công thức (không còn bị ép về khổ A4 với chữ nhỏ và lề rộng). Không cần chỉnh khổ giấy hay lề trong hộp thoại in. Thông báo cuối của Agent hướng dẫn luôn cách làm này. Cách hiển thị trên màn hình không thay đổi. Nên in từ máy tính, cửa sổ trình duyệt mở rộng bình thường: nếu cửa sổ hẹp hơn trang (điện thoại, cửa sổ thu nhỏ), trang được in theo khổ tỷ lệ A4 dự phòng. Thử trên 3 bản dịch mẫu (35 trang, có công thức, trang rộng và trang khổ ngang): mỗi trang HTML ra đúng một trang PDF.
+
 ## [1.0.41] - 2026-12-17
 - Sơ đồ đơn giản (lưu đồ, cây quyết định, sơ đồ tổ chức, chu trình, làn xử lý, sơ đồ kiến trúc…) nay có thể được dựng lại bằng một hình SVG nằm ngay trong trang, thay cho ô HTML kèm lớp đường nối. Đường gấp khúc, vòng lặp, rẽ nhánh và hợp nhánh vì thế nối đúng vào từng ô, chữ được ngắt dòng gọn trong ô. Hình co giãn theo đúng chỗ của nó trong bản gốc (cả bề ngang trang, trang rộng hay một cột của bố cục 2 cột) và chữ trong sơ đồ không nhỏ hơn cỡ 13. Biểu đồ số liệu, hình kỹ thuật và ảnh chụp vẫn giữ nguyên ảnh gốc, không bị vẽ lại. Thử trên một tài liệu mẫu 10 trang có 11 sơ đồ và 4 biểu đồ, ảnh: cả 11 sơ đồ được dựng lại, cả 4 hình số liệu giữ ảnh.
 
