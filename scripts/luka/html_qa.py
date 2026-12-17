@@ -815,9 +815,6 @@ class _QADOMScanner(HTMLParser):
 _COL_GRID_CLASS = "col-grid"
 # Elements that make a .col-grid band legitimate: a figure or table pinned inside one column (si_layout §3.1).
 _COL_GRID_ANCHOR_TAGS = frozenset({"img", "svg", "table", "figure", "picture", "canvas", "video"})
-_HTML_VOID_TAGS = frozenset(
-    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-)
 
 
 class _ColumnGridScanner(HTMLParser):
