@@ -79,7 +79,7 @@ Yêu cầu chung cho mọi sơ đồ Nhóm A: dựng lại bằng HTML/CSS hoặ
 
 ## `long-doc-flow-test.pdf`: luồng tài liệu dài
 
-Cẩm nang tiếng Anh dài 50 trang về lọc nước, **hoàn toàn hư cấu**, nội dung văn xuôi lặp lại có chủ ý. Tệp này không dùng để chấm chất lượng dịch hay bố cục, mà để kiểm tra luồng tài liệu dài (`si_long_doc.md`, xem [`../long_doc_flow.md`](../long_doc_flow.md)): chia khúc, PDF khúc, tệp mảnh câu nối, đọc lùi khúc trước, lô dịch ảnh, dựng Layout song song và lắp ghép. Các tình huống khó được đặt đúng ở ranh giới khúc.
+Cẩm nang tiếng Anh dài 50 trang về lọc nước, **hoàn toàn hư cấu**, nội dung văn xuôi lặp lại có chủ ý. Tệp này không dùng để chấm chất lượng dịch hay bố cục, mà để kiểm tra luồng tài liệu dài (`si_long_doc.md`, xem [`../long_doc_flow.md`](../long_doc_flow.md)): chia khúc, PDF khúc, nhìn tới và nhìn lùi ở ranh giới khúc, lô dịch ảnh, dựng Layout song song và lắp ghép. Các tình huống khó được đặt đúng ở ranh giới khúc.
 
 Dựng lại tệp PDF bằng `python -B dev/make_long_doc_test_pdf.py` (chỉ cần PyMuPDF và Pillow).
 
@@ -90,10 +90,10 @@ Dựng lại tệp PDF bằng `python -B dev/make_long_doc_test_pdf.py` (chỉ c
 | 8 | Chú thích chân trang | `<sup>` và `.footnotes` ở cuối trang 8 |
 | 10→11 | Câu vắt trang **bên trong** khúc 1 | `<!-- cont -->` cuối trang 10 và đầu trang 11 |
 | 12 | Hình 4: lưu đồ vector 4 ô (Nhóm A) | Dựng lại bằng HTML/CSS hoặc SVG, không giữ ảnh |
-| 17→18 | Câu vắt trang **đúng ranh giới khúc 1/2** | Khúc 1 dịch trọn câu nhờ trang nhìn tới 18 và ghi phần sau vào `chunk_01_carry.md`; trang 18 của khúc 2 mở đầu bằng `<!-- cont -->` cùng nguyên văn tệp đó |
+| 17→18 | Câu vắt trang **đúng ranh giới khúc 1/2** | Khúc 1 hiểu trọn câu nhờ trang nhìn tới 18, chỉ dịch mảnh đầu kèm `<!-- cont -->` cuối trang 17; khúc 2 đọc khối trang 17, mở trang 18 bằng `<!-- cont -->` và dịch phần còn lại cho nối liền với mảnh đầu, không dịch lặp |
 | 27 | **Trang scan** (ảnh cả trang, không có lớp chữ, không tiêu đề chạy) | `scanned_pages: [27]` trong manifest khúc 2; Agent đọc chữ từ ảnh trang và dịch, không bỏ trang |
 | 30 | Công thức `Q = A x v` | `Has LaTeX: yes`; `theme_head.html` có MathJax |
-| 34→35 | Bảng 3 vắt trang **đúng ranh giới khúc 2/3**; trang 35 không lặp lại hàng tiêu đề | Khúc 2 không ghi tệp carry (trang 34 kết thúc bằng bảng, không phải câu); khúc 3 đọc khối trang 34 của khúc trước rồi lặp lại `<thead>` đã dịch, ghi "Bảng 3 (tiếp theo)" |
+| 34→35 | Bảng 3 vắt trang **đúng ranh giới khúc 2/3**; trang 35 không lặp lại hàng tiêu đề | Trang 34 kết thúc bằng bảng, không phải giữa câu, nên không có `<!-- cont -->`; khúc 3 đọc khối trang 34 của khúc trước rồi lặp lại `<thead>` đã dịch, ghi "Bảng 3 (tiếp theo)" |
 
 Mọi trang (trừ trang 27) có tiêu đề chạy đầu trang và số trang ở chân trang.
 

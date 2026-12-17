@@ -19,7 +19,7 @@ Ngưỡng 35 trang và cỡ khúc tối đa 20 trang là riêng của skill này
 | Vai | Ngữ cảnh | Ghi |
 |---|---|---|
 | **Agent chính (coordinator)** | Giữ gọn: không tự dịch, không tự dựng HTML, không mở hàng chục ảnh trang | `work/chunks/plan.json` (qua `plan-chunks`), `work/theme_head.html`, `work/translated_figs.json`; gửi brief mẫu, không chuyển nội dung nào giữa các khúc |
-| **Subagent Dịch** (1 subagent mới / khúc, chạy **tuần tự**) | Sạch: `si_translation.md` + manifest khúc + PDF khúc + trang cuối khúc trước | `work/chunks/chunk_XX.md`, ghi nối `work/glossary.md`, `chunk_XX_carry.md` (nếu có câu vắt sang khúc sau) |
+| **Subagent Dịch** (1 subagent mới / khúc, chạy **tuần tự**) | Sạch: `si_translation.md` + manifest khúc + PDF khúc + trang cuối khúc trước | `work/chunks/chunk_XX.md`, ghi nối `work/glossary.md` |
 | **Subagent Dịch ảnh** (tùy chọn, 1 / lô `fig_batch_XX.json` tối đa 8 ảnh, **song song** tối đa 3–4) | Sạch: `si_figure.md` + tệp lô của mình + `glossary.md` | `work/<fig>_ocr.json`, `_spec.json`, `_vi.png` (riêng cho từng ảnh) |
 | **Subagent Layout** (1 / khúc, **song song cuốn chiếu** tối đa 3–4) | Sạch: `si_layout.md` + `theme_head.html` + `chunk_XX.md` + ảnh trang | `work/chunks/chunk_XX_sections.html` |
 | **Python** (`extract_pdf_assets.py`, `pack_html.py`) | — | Kế hoạch khúc, PDF khúc, kiểm tra, lắp ghép `work/draft.html`, Auto-QA, tệp HTML cuối |
@@ -43,7 +43,6 @@ Quy tắc chung (đầu `si_long_doc.md`):
 | `work/chunks/chunk_XX.pdf` | `plan-chunks --pdf` | Subagent Dịch |
 | `work/chunks/chunk_XX.md` | Subagent Dịch | `check-chunks`, Subagent Layout, kiểm tra tụt chữ khi lắp ghép |
 | `work/glossary.md` | Subagent Dịch (khúc 1 tạo, các khúc sau ghi nối) | Các khúc dịch sau, Subagent Dịch ảnh |
-| `work/chunks/chunk_XX_carry.md` | Subagent Dịch khúc XX (chỉ khi trang cuối dừng giữa câu) | Subagent Dịch khúc kế tiếp (`carry_in_file`) |
 | `work/chunks/fig_labels.json` | `check-chunks` (khi có `[FIG-LABELS]`) | Tra cứu; không subagent nào phải đọc |
 | `work/chunks/fig_batch_XX.json` | `check-chunks` | Mỗi Subagent Dịch ảnh đọc đúng 1 tệp |
 | `work/translated_figs.json` | Agent chính (Bước 2.5) | Subagent Layout |
@@ -83,7 +82,7 @@ python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/man
 
 **Đầu ra:**
 
-- `chunk_XX_manifest.json`: hình, trang scan, trang cắt tay thuộc khoảng trang của khúc; `chunk_index`, `chunk_count`, `start_page`, `end_page`, `pdf_file`, `lookahead_page`; và đường dẫn `md_file`, `html_file`, `prev_md_file` (bản dịch khúc trước), `carry_in_file` (`chunk_{XX-1}_carry.md`), `carry_out_file` (`chunk_XX_carry.md`). Trường không áp dụng là `null` (khúc đầu không có `prev_md_file`/`carry_in_file`, khúc cuối không có `carry_out_file`/`lookahead_page`). Đây là tệp duy nhất subagent cần để biết mọi đường dẫn. Tên khúc đánh số tối thiểu 2 chữ số (`chunk_01`…).
+- `chunk_XX_manifest.json`: hình, trang scan, trang cắt tay thuộc khoảng trang của khúc; `chunk_index`, `chunk_count`, `start_page`, `end_page`, `pdf_file`, `lookahead_page`; và đường dẫn `md_file`, `html_file`, `prev_md_file` (bản dịch khúc trước). Trường không áp dụng là `null` (khúc đầu không có `prev_md_file`, khúc cuối không có `lookahead_page`). Đây là tệp duy nhất subagent cần để biết mọi đường dẫn. Tên khúc đánh số tối thiểu 2 chữ số (`chunk_01`…).
 - `plan.json`: `version`, `pdf`, `dpi`, `total_pages`, `max_pages_per_chunk`, `work_dir`, `manifest`, `draft_html` (`work/draft.html`) và `chunks[]`, mỗi khúc có `id`, `start_page`, `end_page`, `pages`, `page_count`, `manifest_file`, `md_file`, `html_file`, `figure_count`, `scanned_pages`, `manual_crop_pages`, `pdf_file`, `lookahead_page`.
 - Với `--pdf`: `chunk_XX.pdf` = các trang của khúc **cộng trang `end_page + 1`** (trừ khúc cuối), ghi vào `lookahead_page`. Ví dụ 41 trang: `chunk_01.pdf` chứa trang gốc 1–15 (15 là trang nhìn tới), `chunk_02.pdf` 15–29, `chunk_03.pdf` 29–41.
   - Lệnh từ chối PDF khác tệp đã `extract`: khác tên với `manifest.json` → `is not the PDF manifest.json was extracted from`; khác số trang → `--pdf has X pages but manifest.json has total_pages=Y`. Từ chối cả PDF có mật khẩu và đường dẫn là link.
@@ -96,7 +95,7 @@ python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/man
 
 ### Mục 2 — Pha Dịch (tuần tự)
 
-Các khúc dịch lần lượt `chunk_01 → chunk_02 → …`; khúc sau chỉ bắt đầu khi khúc trước xong, vì `glossary.md` và mảnh câu ở ranh giới phải có sẵn trên đĩa. Agent chính không chuyển nội dung gì giữa hai khúc.
+Các khúc dịch lần lượt `chunk_01 → chunk_02 → …`; khúc sau chỉ bắt đầu khi khúc trước xong, vì `glossary.md` và bản dịch của khúc trước phải có sẵn trên đĩa. Agent chính không chuyển nội dung gì giữa hai khúc.
 
 Mỗi Subagent Dịch (theo brief mẫu của Mục 2):
 
@@ -104,12 +103,11 @@ Mỗi Subagent Dịch (theo brief mẫu của Mục 2):
 2. Mở xem các ảnh hình đã tách của khúc. Trang trong `scanned_pages` hoặc `manual_crop_pages` (hình chưa được tách), và hình Nhóm B bị sót hay cắt hỏng: render đúng trang đó, ghi `work/chunks/chunk_XX_crop_spec.json`, chạy `crop`, mở xem ảnh vừa cắt (không cắt sơ đồ Nhóm A). Quy tắc này vốn ở Phụ lục `SKILL.md`, mà subagent không đọc, nên được chép vào brief. Pha Dịch không render trang nào khác; Pha Layout tự render phần còn thiếu.
 3. **Thuật ngữ:** khúc 1 tạo `work/glossary.md` (theo Mục 3 của `si_translation.md`); các khúc sau đọc và chỉ ghi nối thuật ngữ mới, không sửa mục cũ.
 4. **Ranh giới khúc** (không dịch trùng trang nào):
-   - *Nhìn lùi* (từ khúc 2): đọc đúng khối trang cuối `<!-- p:start_page-1 --> … <!-- /p:start_page-1 -->` của `prev_md_file` (tìm bằng `grep -n`, chỉ đọc đoạn đó) để giữ văn phong, đại từ, thuật ngữ, mục đang dở; bảng vắt trang thì khối này đã có dòng tiêu đề bảng bằng tiếng Việt. Không xem ảnh trang trước.
-   - *Mảnh câu vào*: nếu `carry_in_file` tồn tại, trang `start_page` mở đầu (sau `[HEADER]` nếu có) bằng `<!-- cont -->` + **nguyên văn** tệp đó, rồi dịch tiếp từ sau câu ấy.
-   - *Nhìn tới* (mọi khúc trừ khúc cuối): nếu trang `end_page` dừng giữa câu, đọc trang cuối của `pdf_file` (trang gốc `end_page + 1`), dịch trọn câu, đặt mảnh đầu + `<!-- cont -->` cuối trang `end_page`, **không** ghi `<!-- p:end_page+1 -->`, và ghi phần tiếng Việt còn lại (chỉ chữ, không thẻ) vào `carry_out_file`. Không có câu vắt thì xóa `carry_out_file` cũ nếu còn.
-   - Mảnh câu nằm trên đĩa nên vẫn còn khi phiên bị gián đoạn, và khúc sau nhận đúng nguyên văn, không qua tay Agent chính.
+   - *Nhìn lùi* (từ khúc 2): đọc đúng khối trang cuối `<!-- p:start_page-1 --> … <!-- /p:start_page-1 -->` của `prev_md_file` (tìm bằng `grep -n`, chỉ đọc đoạn đó) để giữ văn phong, đại từ, thuật ngữ, mục và bảng đang dở; bảng vắt trang thì khối này đã có dòng tiêu đề bảng bằng tiếng Việt. Không xem ảnh trang trước. Nếu mảnh câu cuối của khối đó đi kèm `<!-- cont -->`, trang `start_page` mở đầu (sau `[HEADER]` nếu có) bằng `<!-- cont -->` rồi dịch phần còn lại của câu gốc cho nối liền đúng ngữ pháp với mảnh đầu; khối kết thúc trọn câu thì không thêm `cont`, không dịch lặp.
+   - *Nhìn tới* (mọi khúc trừ khúc cuối): nếu trang `end_page` dừng giữa câu, đọc trang cuối của `pdf_file` (trang gốc `end_page + 1`) để hiểu trọn câu, dịch mảnh đầu cho khớp ý cả câu, đặt `<!-- cont -->` ngay sau nó ở cuối trang `end_page`; **không** dịch phần còn lại và **không** ghi `<!-- p:end_page+1 -->`.
+   - Như một người dịch tiếp bản dở của đồng nghiệp: khúc sau dựa vào chính những gì khúc trước đã viết, nên không cần tệp trung gian hay kiểm tra riêng cho mối nối. Từ 2026-12-18 đã bỏ tệp mảnh câu `chunk_XX_carry.md` (khúc trước ghi nửa sau câu cho khúc sau chép lại): cách đó máy móc, thêm nhiều chỗ hỏng (quên ghi, bỏ qua, tệp cũ còn sót) và kéo theo cả một bộ kiểm tra.
 5. Ghi `md_file` theo Mục 4 của `si_translation.md`: khúc `<= 6` trang ghi một lần, dài hơn thì ghi nối từng lô 5–6 trang; đủ cặp `<!-- p:N --> … <!-- /p:N -->` cho mọi trang, dịch đủ 100%.
-6. Báo 2–3 dòng: `md_file`, khoảng trang, OK/lỗi, có ghi `carry_out_file` hay không.
+6. Báo 2–3 dòng: `md_file`, khoảng trang, OK/lỗi.
 
 ### Kiểm tra Pha Dịch (`check-chunks`)
 
@@ -123,17 +121,12 @@ python3 -B scripts/extract_pdf_assets.py check-chunks --plan 'work/chunks/plan.j
    - thẻ trang mở mà không đóng, đóng lạc, đóng sai số, trang trùng;
    - trang ngoài khoảng của khúc (`unexpected page markers outside …`): bắt trường hợp lỡ dịch trang nhìn tới hoặc đánh số theo PDF khúc;
    - thiếu trang, sai thứ tự, trang rỗng.
-3. Mối nối câu vắt ở mỗi ranh giới khúc (`_check_chunk_seams`). Trang `end_page` của khúc trước "kết thúc bằng `<!-- cont -->`" nếu thẻ đứng cuối sau khi bỏ các khối `[FN]`/`[FOOTER]` ở đuôi; trang `start_page` của khúc sau "mở bằng `<!-- cont -->`" nếu thẻ đứng đầu sau khi bỏ `[HEADER]`. Thẻ `cont` giữa hai trang trong cùng một khúc không bị kiểm ở đây.
-   - Khúc trước có `cont`, khúc sau không → **lỗi**, giao lại khúc sau; nếu `chunk_XX_carry.md` thiếu hoặc rỗng thì thông báo bảo dịch lại khúc trước trước (để có tệp mảnh câu), rồi mới tới khúc sau.
-   - Khúc sau có `cont`, khúc trước không → **lỗi**, giao lại khúc sau (bỏ qua tệp mảnh câu cũ nếu còn).
-   - Cả hai có `cont` → mối nối đủ, kể cả khi không còn tệp mảnh câu. Nếu tệp còn mà chữ sau `cont` ở khúc sau không bắt đầu bằng đúng nội dung tệp (so sau khi gộp khoảng trắng) → chỉ **cảnh báo**, in `[CHUNKS MD WARN] …` ngay sau dòng PASS và trả về trong `seam_warnings`.
-   - Không bên nào có `cont` → bỏ qua, tệp mảnh câu còn sót cũng vô hại.
-4. Đạt thì in:
+3. Đạt thì in:
    - `[CHUNKS MD PASS] Chunks: K/K | Pages: N/N | Has LaTeX: yes|no | Fig-label blocks: M | Glossary entries: G`
    - `Sample pages for Global CSS (S pages): …`: ít nhất 10 trang (`_select_css_sample_pages`): trang đầu, trang thân bài đầu tiên có `>= 80` từ, trang đầu tiên có bảng / hình / callout / công thức khối / chú thích, trang cuối, rồi lấp các khoảng trống lớn nhất (ưu tiên trang `>= 50` từ gần giữa khoảng).
    - Nếu có `[FIG-LABELS]`: ghi `work/chunks/fig_labels.json` (`{count, figures: [{file, page, chunk_id, labels}]}`) và in `Figure labels index (F figures, optional Step 2.5): …`. Không có thì xóa tệp cũ nếu còn.
    - Chia các mục có tệp ảnh thật trong `<work_dir>/assets/` thành lô cân bằng `<= 8` (`_write_fig_batches`, cùng công thức với chia khúc; vd 18 ảnh → 6 + 6 + 6): ghi `work/chunks/fig_batch_XX.json` (`{batch, batch_count, figures: [...]}`), xóa tệp lô cũ trước, rồi in `Figure batches for Step 2.5 (B batches, <= 8 figures each[; n left out: no image file in assets/]): work/chunks/fig_batch_01.json .. fig_batch_B.json` hoặc `Figure batches for Step 2.5: none`. Mục bị để ngoài (`"file": null` hoặc không có tệp) giữ ảnh gốc kèm `fig-labels`.
-5. Lỗi thì Agent chính giao sửa đúng khúc bị nêu rồi chạy lại `check-chunks`.
+4. Lỗi thì Agent chính giao sửa đúng khúc bị nêu rồi chạy lại `check-chunks`.
 
 ### Mục 3 — Bước 2.5: dịch chữ trên ảnh (chỉ khi người dùng bật)
 
@@ -174,23 +167,23 @@ python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunk
 
 ## 5. Lỗi giữa chừng và làm tiếp
 
-- **Một khúc lỗi hoặc timeout:** chỉ làm lại khúc đó (brief mẫu mới), giữ nguyên các khúc đã xong. Hoặc chia đôi: 2 subagent mới nối tiếp nhau, mỗi subagent nửa khoảng trang (ghi vào cuối brief mẫu), cùng ghi nối vào đúng `chunk_XX.md` (Pha Layout: `chunk_XX_sections.html`). Ở Pha Dịch chỉ nửa đầu đọc `carry_in_file`, chỉ nửa sau ghi `carry_out_file`; nửa sau nhìn lùi bằng khối trang cuối của chính `chunk_XX.md`.
+- **Một khúc lỗi hoặc timeout:** chỉ làm lại khúc đó (brief mẫu mới), giữ nguyên các khúc đã xong. Hoặc chia đôi: 2 subagent mới nối tiếp nhau, mỗi subagent nửa khoảng trang (ghi vào cuối brief mẫu), cùng ghi nối vào đúng `chunk_XX.md` (Pha Layout: `chunk_XX_sections.html`). Ở Pha Dịch nửa sau không đọc `prev_md_file` mà nhìn lùi bằng khối trang cuối nửa đầu vừa ghi trong chính `chunk_XX.md`.
 - **Không chạy lại `plan-chunks`**: đổi `--max-pages` hay chạy với manifest khác sẽ làm lệch các khúc đã xong.
 - **Phiên bị gián đoạn**, còn `work/chunks/plan.json`: không chạy lại `extract` hay `plan-chunks`.
-  - Pha Dịch: `check-chunks` liệt kê mọi khúc thiếu hoặc rỗng trang; chỉ giao lại các khúc đó, giữ `glossary.md` và các `chunk_XX_carry.md`.
+  - Pha Dịch: `check-chunks` liệt kê mọi khúc thiếu hoặc rỗng trang; chỉ giao lại các khúc đó, giữ `glossary.md`.
   - Đã có `theme_head.html`: chạy thẳng lệnh đóng gói; lỗi lắp ghép chỉ ra đúng khúc còn thiếu.
 
 ## 6. Chi phí và những chỗ đã tối ưu
 
 - **PDF:** Subagent Dịch chỉ đọc `chunk_XX.pdf` (tối đa 21 trang), không nạp cả cuốn; `<PDF_PATH>` chỉ là tham số cho `render`.
 - **Ảnh trang:** render theo nhu cầu, không render lại trang đã có (`render` luôn ghi đè nếu gọi lại, nên chỉ dẫn yêu cầu kiểm tra trước). Pha Dịch chỉ render khi cần cắt hình; Global CSS render các trang mẫu; Pha Layout render phần còn lại theo khúc.
-- **Agent chính:** không đọc `chunk_XX.md`, `fig_labels.json`, tệp lô ảnh hay `draft.html` trọn vẹn; dùng số liệu stdout và `grep -n`. Không chuyển mảnh câu giữa các khúc.
+- **Agent chính:** không đọc `chunk_XX.md`, `fig_labels.json`, tệp lô ảnh hay `draft.html` trọn vẹn; dùng số liệu stdout và `grep -n`. Không chuyển nội dung giữa các khúc.
 - **Brief:** brief mẫu tốn khoảng 1–1,5 nghìn token đầu ra mỗi subagent, rẻ hơn để subagent đọc cả `si_long_doc.md` (~21 KB) và không mất quy tắc như khi Agent chính tự tóm tắt.
 - **Subagent Dịch ảnh:** chỉ đọc tệp lô của mình (tối đa 8 mục), không đọc cả `fig_labels.json`.
 - **Nhìn lùi:** đọc đúng một khối trang Markdown, không xem ảnh trang trước.
 - **Phần đọc được giữ lại vì chất lượng:** mỗi Subagent Dịch đọc trọn `si_translation.md` (33 KB), mỗi Subagent Layout đọc trọn `si_layout.md` (40 KB); Subagent Dịch và Dịch ảnh đọc trọn `glossary.md`; Subagent Layout mở ảnh trang theo cụm.
 - **Lỗi được gom:** `check-chunks` và lắp ghép báo hết lỗi một lần, tránh vòng sửa–chạy lại từng lỗi.
-- **Song song:** Pha Dịch tuần tự (glossary và mảnh câu nối); Bước 2.5 và Pha Layout song song 3–4 subagent.
+- **Song song:** Pha Dịch tuần tự (glossary và nhìn lùi bản dịch khúc trước); Bước 2.5 và Pha Layout song song 3–4 subagent.
 
 ## 7. Hằng số và giới hạn
 
