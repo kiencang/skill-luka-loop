@@ -5,7 +5,9 @@
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
 </p>
 
-**Link tải Skill Luka Loop**: [skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+> [!TIP]
+> ### ⬇️ Tải Skill Luka Loop: [skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
+> Luôn là bản mới nhất. Tải tệp này về máy, **không cần giải nén**, rồi tải lên Gemini Task theo hướng dẫn bên dưới.
 
 **Lưu ý quan trọng**: Người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google. Xem thêm chính sách của Google tại đây: [https://policies.google.com/terms/generative-ai/use-policy](https://policies.google.com/terms/generative-ai/use-policy)
 
@@ -28,7 +30,7 @@ Thông tin thêm:
 Câu lệnh cần biết:
 - `Dịch sang tiếng Việt.`: mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví dụ hình đại diện ở trên là sử dụng câu lệnh này;
 - `Chia cuốn sách này thành các chương.`: để chia tài liệu lớn thành các phần nhỏ hơn, và dịch dần thay vì dịch luôn cả cuốn;
-- `Dịch sang tiếng Việt, dịch cả hình nhé.`: một số tài liệu có nhiều nhãn (label) trên hình ảnh, nếu bạn muốn vừa giữ định dạng gốc vừa _dịch cả chữ nằm bên trong hình_ thì sử dụng câu lệnh này. Một lưu ý nhỏ là dịch cả hình sẽ tốn thời gian hơn (tùy thuộc vào mức độ phức tạp của hình & số lượng hình), ngoài ra nếu AI thấy hình đã dịch chưa được tốt thì nó sẽ quay về dùng hình gốc để đảm bảo chất lượng.
+- `Dịch sang tiếng Việt, dịch cả hình.`: một số tài liệu có nhiều nhãn (label) trên hình ảnh, nếu bạn muốn vừa giữ định dạng gốc vừa _dịch cả chữ nằm bên trong hình_ thì sử dụng câu lệnh này. Một lưu ý nhỏ là dịch cả hình sẽ tốn thời gian hơn (tùy thuộc vào mức độ phức tạp của hình & số lượng hình), ngoài ra nếu AI thấy hình đã dịch chưa được tốt thì nó sẽ quay về dùng hình gốc để đảm bảo chất lượng.
 
 <p align="center">
   <img src="images/09.png" alt="Ví dụ về một hình được dịch">
