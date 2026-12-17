@@ -76,3 +76,32 @@ Yêu cầu chung cho mọi sơ đồ Nhóm A: dựng lại bằng HTML/CSS hoặ
 - PyMuPDF và bộ dự phòng tách đủ **15 hình**, đúng chú thích từng hình; không có trang scan hay trang cần cắt tay.
 - Số drawings: sơ đồ Nhóm A 5–38 (cả hai bộ); Hình 7 là 222, Hình 14 là 121; Hình 15 chỉ có 3. Hình 12 và 13 là `raster`.
 - Trang 6: tên tệp **ngược** thứ tự đọc (`fig_p6_1` là Hình 9 ở cột phải, `fig_p6_2` là Hình 8 ở cột trái). Agent phải xếp hình theo vị trí trên trang, không theo tên tệp.
+
+## `long-doc-flow-test.pdf`: luồng tài liệu dài
+
+Cẩm nang tiếng Anh dài 50 trang về lọc nước, **hoàn toàn hư cấu**, nội dung văn xuôi lặp lại có chủ ý. Tệp này không dùng để chấm chất lượng dịch hay bố cục, mà để kiểm tra luồng tài liệu dài (`si_long_doc.md`, xem [`../long_doc_flow.md`](../long_doc_flow.md)): chia khúc, PDF khúc, tệp mảnh câu nối, đọc lùi khúc trước, lô dịch ảnh, dựng Layout song song và lắp ghép. Các tình huống khó được đặt đúng ở ranh giới khúc.
+
+Dựng lại tệp PDF bằng `python -B dev/make_long_doc_test_pdf.py` (chỉ cần PyMuPDF và Pillow).
+
+| Trang | Nội dung | Kết quả mong đợi |
+|---|---|---|
+| — | 50 trang, mặc định tối đa 20 trang mỗi khúc | `plan-chunks` chia 3 khúc: 1–17, 18–34, 35–50; `chunk_01.pdf` kèm trang 18, `chunk_02.pdf` kèm trang 35 để nhìn tới |
+| 5, 22, 40 | Hình 1–3: ảnh raster có 3–5 nhãn tiếng Anh | Giữ `<img>`; khi bật Bước 2.5: `check-chunks` ghi 1 lô `fig_batch_01.json` gồm 3 ảnh, Agent chính ghi `translated_figs.json` |
+| 8 | Chú thích chân trang | `<sup>` và `.footnotes` ở cuối trang 8 |
+| 10→11 | Câu vắt trang **bên trong** khúc 1 | `<!-- cont -->` cuối trang 10 và đầu trang 11 |
+| 12 | Hình 4: lưu đồ vector 4 ô (Nhóm A) | Dựng lại bằng HTML/CSS hoặc SVG, không giữ ảnh |
+| 17→18 | Câu vắt trang **đúng ranh giới khúc 1/2** | Khúc 1 dịch trọn câu nhờ trang nhìn tới 18 và ghi phần sau vào `chunk_01_carry.md`; trang 18 của khúc 2 mở đầu bằng `<!-- cont -->` cùng nguyên văn tệp đó |
+| 27 | **Trang scan** (ảnh cả trang, không có lớp chữ, không tiêu đề chạy) | `scanned_pages: [27]` trong manifest khúc 2; Agent đọc chữ từ ảnh trang và dịch, không bỏ trang |
+| 30 | Công thức `Q = A x v` | `Has LaTeX: yes`; `theme_head.html` có MathJax |
+| 34→35 | Bảng 3 vắt trang **đúng ranh giới khúc 2/3**; trang 35 không lặp lại hàng tiêu đề | Khúc 2 không ghi tệp carry (trang 34 kết thúc bằng bảng, không phải câu); khúc 3 đọc khối trang 34 của khúc trước rồi lặp lại `<thead>` đã dịch, ghi "Bảng 3 (tiếp theo)" |
+
+Mọi trang (trừ trang 27) có tiêu đề chạy đầu trang và số trang ở chân trang.
+
+### Kết quả chạy thử (2026-12-18)
+
+Chạy mô phỏng bằng Claude (Agent chính cùng 7 subagent: 3 Dịch, 1 Dịch ảnh, 3 Layout), dùng đúng 3 brief mẫu của `si_long_doc.md`, chỉ dịch câu đầu mỗi trang cùng các phần đặc biệt để tiết kiệm token:
+
+- Mọi tình huống trong bảng trên đều đúng. `check-chunks` và `pack_html.py --plan` đạt ngay lần đầu (50/50 trang, 9 mục Auto-QA). `glossary.md` tăng dần qua 3 khúc (6 → 8 → 11 mục).
+- Không subagent nào đọc `si_long_doc.md` hay mở PDF gốc; mọi đường dẫn đều lấy từ manifest khúc.
+- Dịch ảnh: cả 3 ảnh đạt, nhưng lần `apply` đầu (`erase_mode: auto`) còn bóng mờ của chữ gốc, vì màu nền OCR ước lượng tối hơn nền thật (223 so với 246); subagent phải dùng đủ 3 lần `apply`.
+- Mỗi subagent tốn khoảng 86–116 nghìn token, phần lớn để đọc `si_*.md` và PDF khúc.
