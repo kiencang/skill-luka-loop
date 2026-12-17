@@ -47,6 +47,8 @@ Sổ tay hướng dẫn tiếng Anh dài 10 trang, cũng **hoàn toàn hư cấu
 
 Dựng lại tệp PDF bằng `python -B dev/make_diagram_test_pdf.py`.
 
+Bản dịch mẫu: `hydrogen_vi_diagram-behaviour-test.html` là kết quả dịch tệp PDF này bằng skill, dùng mô hình **Gemini Hydrogen**, có bật dịch chữ trên ảnh (2026-12-17). Cả 11 sơ đồ Nhóm A được dựng lại bằng SVG và 4 hình dữ liệu giữ ảnh. Hai sơ đồ thiếu một đường nối: Hình 10 (nhánh "No" xuống "Store as valid") và Hình 12 (đầu mũi tên ở bước cuối). Chữ phụ trong phần lớn sơ đồ chỉ cỡ 11–12,5, dưới mức tối thiểu 13.
+
 Yêu cầu chung cho mọi sơ đồ Nhóm A: dựng lại bằng HTML/CSS hoặc bằng **một** `<svg>` nội tuyến (`viewBox` theo bề rộng khung chứa: khoảng 680 khi chiếm cả trang, khoảng 330 khi nằm trong một cột, khoảng 880 với `.page-wide`); đủ mọi ô, đường nối và nhãn, đúng chiều mũi tên; không giữ ảnh PNG.
 
 | Hình | Trang, vị trí | Loại | Độ khó | Kết quả mong đợi |
