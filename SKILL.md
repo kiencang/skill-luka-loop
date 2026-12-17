@@ -143,6 +143,7 @@ python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunk
     - `Output collision avoided; auto-numbered -> <đường_dẫn>` *(nếu tệp cũ đã tồn tại)*
     - `Optimized <K>/<N> images (Quality=<Q>%, saved <S> KB raw)` *(nếu HTML có ảnh)*
     - `Injected MathJax link guard (non-http(s)/mailto/# links in formulas are disabled)` *(nếu bài có công thức)*
+    - `Injected page-sized print script (Ctrl+P prints each page at its on-screen size)`
     - `Embedded images into HTML -> <đường_dẫn>.html (<bytes> bytes)`
     - `Cleaned temp directory -> <đường_dẫn>/work` *(đủ căn cứ xác nhận, không cần lệnh kiểm tra thêm)*
 - **Quy tắc phản hồi sau khi hoàn tất:** Lấy **đúng tên tệp thực tế** in ở `Embedded images into HTML -> ...` (kể cả khi đã tự tăng số `_2`, `_3`...), hiển thị tệp HTML đầu ra cho người dùng bằng công cụ trình bày tệp (`google:show_file`) và xác nhận ngắn gọn kết quả kiểm định theo mẫu thân thiện (**tránh cụm từ kỹ thuật** như `"tự chứa"`, `"Base64"`, `"QA PASS"` hay nhắc thư mục tạm `work/`; **không tự ý viết bản tóm tắt hay lặp lại nội dung tài liệu đã dịch** trừ khi người dùng yêu cầu):
@@ -151,8 +152,10 @@ python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunk
   Bản dịch tiếng Việt (giữ thiết kế) đã hoàn thành: **<tên_tệp_thực_tế>.html** (mở bằng trình duyệt).
 
   **Trạng thái kiểm định:** Đạt chuẩn (đã tích hợp đủ <N> ảnh, <T> bảng biểu giữ đúng thiết kế, 0 liên kết gãy).
+
+  **Muốn có bản PDF:** mở tệp bằng Chrome hoặc Edge, nhấn **Ctrl+P**, chọn **Lưu dưới dạng PDF** — mỗi trang in ra đúng kích thước như trên màn hình.
   ```
-  *(Điều chỉnh số liệu theo kết quả Auto-QA thực tế — vd bổ sung `công thức toán đầy đủ` nếu bài có LaTeX, lược ý ảnh / bảng nếu bằng `0`. Người dùng cần bản PDF thì mở tệp HTML bằng trình duyệt rồi In → Lưu thành PDF.)*
+  *(Điều chỉnh số liệu theo kết quả Auto-QA thực tế — vd bổ sung `công thức toán đầy đủ` nếu bài có LaTeX, lược ý ảnh / bảng nếu bằng `0`.)*
 
 ---
 

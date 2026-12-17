@@ -38,11 +38,11 @@ Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoà
 
   - **Chống mở rộng nhầm tài liệu 1 cột:** Không kéo `--page-width` của cả tài liệu 1 cột lên `>= 840px` chỉ vì có một vài bảng nhiều cột; thay vào đó giữ trang gọn ở `760px–780px` và bọc riêng bảng đó bằng `.table-wrapper` hoặc hạ cỡ chữ bảng xuống `0.85rem`.
   - **Ngoại lệ nới rộng TỪNG TRANG cho sơ đồ (`.page-wide`):** chỉ trang mà nội dung chính là một sơ đồ Nhóm A dựng lại cần thêm bề ngang (có `>= 3` ô/cột xếp cạnh nhau, làn song song hoặc dòng thời gian ngang, mà ở bề rộng chuẩn các ô bị ép thành cột chữ hẹp hay lệch hàng) mới được gắn thêm lớp: `<section id="pdf-page-N" class="pdf-page page-wide">`, Global CSS khai báo một lần `.pdf-page.page-wide { --page-width: 960px; --page-pad-x: 40px; }` (**trần cứng `1000px`**). **Mọi trang khác BẮT BUỘC giữ `--page-width` chung của tài liệu** — không gắn `.page-wide` cho trang văn xuôi, trang chỉ có bảng (bảng rộng xử lý theo ý trên; bảng in xoay ngang dùng `.page-landscape` ở ý ngay dưới), trang có hình ảnh `<img>`, hay để "cho thoáng". Không đặt `--page-width` riêng bằng `style` trên từng `<section>`.
-  - **Ngoại lệ trang bảng khổ ngang (`.page-landscape`):** chỉ dùng khi bảng trong PDF gốc được **in xoay 90°** trên trang dọc (chữ trong bảng chạy dọc theo chiều cao trang: tác giả thiết kế bảng cho khổ ngang rồi xoay để vừa trang tạp chí), hoặc **chính trang gốc là khổ ngang** (rộng hơn cao) và nội dung chính là bảng. Gắn `<section id="pdf-page-N" class="pdf-page page-landscape">` cho đúng các trang đó, kể cả các trang "(tiếp theo)" của cùng bảng; lớp này có sẵn trong Base CSS (Mục 2.4): `--page-width: 1300px` (gần tỷ lệ A4 ngang), bảng giữ bề rộng tối thiểu và cuộn ngang trên màn hình hẹp, khi in tự chuyển sang trang A4 ngang. Không dùng cho bảng nhiều cột in thẳng bình thường (xử lý bằng `.table-wrapper`/hạ cỡ chữ như trên), cho sơ đồ (dùng `.page-wide`) hay trang văn xuôi.
+  - **Ngoại lệ trang bảng khổ ngang (`.page-landscape`):** chỉ dùng khi bảng trong PDF gốc được **in xoay 90°** trên trang dọc (chữ trong bảng chạy dọc theo chiều cao trang: tác giả thiết kế bảng cho khổ ngang rồi xoay để vừa trang tạp chí), hoặc **chính trang gốc là khổ ngang** (rộng hơn cao) và nội dung chính là bảng. Gắn `<section id="pdf-page-N" class="pdf-page page-landscape">` cho đúng các trang đó, kể cả các trang "(tiếp theo)" của cùng bảng; lớp này có sẵn trong Base CSS (Mục 2.4): `--page-width: 1300px` (gần tỷ lệ A4 ngang), bảng giữ bề rộng tối thiểu và cuộn ngang trên màn hình hẹp, khi in giữ nguyên khổ ngang như trên màn hình. Không dùng cho bảng nhiều cột in thẳng bình thường (xử lý bằng `.table-wrapper`/hạ cỡ chữ như trên), cho sơ đồ (dùng `.page-wide`) hay trang văn xuôi.
 - **Chiều cao linh hoạt (`height: auto`):** Base CSS đặt sàn chiều cao trên màn hình (`--page-min-height`: `800px`, trang ngang `600px`) để trang trắng hay trang ít dòng không co thành dải mỏng; nội dung dài vẫn tự giãn (`height: auto`), bản in không bị ảnh hưởng. **TUYỆT ĐỐI KHÔNG** đặt `height` cố định kèm `overflow: hidden`. Trang gốc để trắng vẫn dựng thành một `<section class="pdf-page">`, chỉ ghi một dòng chú thích mờ "(Trang này để trống trong bản gốc.)", không bỏ trang.
 
 ### 2.3 Chiến lược CSS 2 Tầng (Chống Lặp CSS — Tiết Kiệm Token & Cô Lập Trang)
-1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.col-grid`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>`, `.cjk` và `@media print`.
+1. **Tầng 1 — Global CSS (`<style>` đầu `<head>`):** Phân tích tổng quan PDF để định nghĩa **một lần duy nhất** bảng biến màu gốc (`--doc-paper`, `--doc-ink`, `--doc-muted`, `--doc-primary`, `--doc-accent`, `--doc-surface`, `--doc-border`), cỡ chữ, tỷ lệ tiêu đề (`h1`, `h2`, `h3` khớp tỷ lệ tài liệu gốc), `.pdf-page`, `.multi-column-flow`, `.col-grid`, `.academic-table` / `.grid-table`, `.callout`, `.running-header`, `.footnotes`, `<hr>` và `.cjk`.
 2. **Tầng 2 — Scoped CSS từng trang (`#pdf-page-N ...` hoặc `style="..."` nội tuyến):** Trong từng trang `<section id="pdf-page-N">`, tái sử dụng tối đa class Global CSS ở trên, **chỉ dùng bộ chọn `#pdf-page-N ...` hoặc `style="..."` nội tuyến** cho bố cục/màu sắc đặc thù riêng của trang đó (như trang bìa, banner màu, lưới bất đối xứng `grid-template-columns`, vị trí ảnh/hộp đặc biệt) — đảm bảo trang này hoàn toàn không ghi đè làm hỏng trang khác. Lưới 2 cột đều cho dải có hình/bảng trong cột thì dùng lại `.col-grid` của Tầng 1, không tự đặt thêm class lưới dùng chung khác.
 
 ### 2.4 Base CSS khởi tạo (Tùy biến biến màu & `--page-width` theo PDF gốc)
@@ -68,7 +68,7 @@ Bạn là **Senior Layout Engineer & Typographer**. Với bản dịch đã hoà
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { font-size: 18px; }      /* Gốc 1rem = 18px (khi in = 10.5pt) để mọi thành phần rem co đúng tỷ lệ */
+html { font-size: 18px; }      /* Gốc 1rem = 18px để mọi thành phần rem co đúng tỷ lệ */
 
 body {
     margin: 0;
@@ -194,29 +194,8 @@ pre code { background: transparent; padding: 0; font-size: 1em; }
 .eq-main { flex: 1; min-width: 0; text-align: center; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 .eq-main mjx-container { margin: 0 !important; }
 .eq-num { flex-shrink: 0; font-size: 0.9rem; color: var(--doc-muted); white-space: nowrap; }
-
-/* An toàn xuất PDF */
-@media print {
-    @page { size: A4; margin: 12mm 16mm; } /* 1 cột: 12mm 16mm | 1 cột bảng rộng: 10mm 14mm | 2–3 cột: 10mm 12mm */
-    @page landscape { size: A4 landscape; margin: 10mm 12mm; } /* chỉ các trang .page-landscape in khổ ngang */
-    html { font-size: 10.5pt; }
-    body { background: #ffffff !important; padding: 0 !important; }
-    figure img { max-height: 82vh; }
-    .eq-main { overflow: visible !important; }
-    .pdf-page {
-        width: 100% !important;
-        max-width: 100% !important;
-        margin: 0 0 12mm !important;
-        padding: 0 !important;
-        border: none !important;
-        box-shadow: none !important;
-        border-radius: 0 !important;
-    }
-    .pdf-page.print-break-after { break-after: page; page-break-after: always; }
-    .pdf-page.page-landscape { page: landscape; }
-}
 ```
-*(Lưu ý `@media print` & responsive: Nếu toàn bộ PDF gốc là slide/infographic khổ ngang, đổi thành `@page { size: A4 landscape; margin: 8mm 10mm; }`. Mọi media query responsive cho màn hình nhỏ **BẮT BUỘC** viết `@media screen and (max-width: ...)` — **TUYỆT ĐỐI KHÔNG** viết `@media (max-width: ...)` thiếu `screen and`, vì vùng in giấy A4 dọc chỉ rộng ~`703px` khiến trình duyệt kích hoạt nhầm bố cục 1 cột di động và phá vỡ lưới cột/thẻ KPI/lề bên khi xuất PDF. Chỉ gắn class `print-break-after` cho các trang ít chữ chắc chắn nằm gọn trong 1 trang giấy như trang bìa hoặc từng slide, tránh tạo trang thừa 1–2 dòng khi trang văn bản tiếng Việt dài ra.)*
+*(Lưu ý in & responsive: **Không viết `@media print` hay `@page`** — Bước 4 tự thêm phần in để mỗi trang in ra đúng kích thước trên màn hình (Ctrl+P → Lưu dưới dạng PDF) và tắt mọi khối `@media print`. Mọi media query responsive cho màn hình nhỏ **BẮT BUỘC** viết `@media screen and (max-width: ...)` — **TUYỆT ĐỐI KHÔNG** viết `@media (max-width: ...)` thiếu `screen and`, kẻo bố cục 1 cột di động bật nhầm khi in và phá vỡ lưới cột/thẻ KPI/lề bên.)*
 
 ---
 

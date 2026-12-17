@@ -208,7 +208,7 @@ def find_typography_issues(html_text: str) -> list[str]:
         issues.append(f"No root font size: add html {{ font-size: 18px; }} as in the Base CSS ({_HINT}.4).")
     elif _norm(_resolve(root_sizes[-1], variables)) not in _ROOT_SIZES:
         issues.append(
-            f"Root font size must be 18px (html {{ font-size: 18px; }}; 10.5pt only inside @media print), found: "
+            f"Root font size must be 18px (html {{ font-size: 18px; }}), found: "
             f"{root_sizes[-1]} ({_HINT}.1)."
         )
 

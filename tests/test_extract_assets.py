@@ -42,6 +42,7 @@ import manifest as mf  # noqa: E402
 import mathjax_guard as mjg  # noqa: E402
 import packager as pkg  # noqa: E402
 import path_guards as pg  # noqa: E402
+import print_fit as pf  # noqa: E402
 import reader_shell as shell  # noqa: E402
 
 
@@ -2336,7 +2337,7 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected_rx):
                     qa.run_html_qa_check(bad_html, skip_table_wrapper_check=True)
 
-        # 4. Dynamic CSP injection: script-src 'none' when the page has no MathJax (and so no inline script)
+        # 4. Dynamic CSP injection: without MathJax, script-src allows only the page-sized print script (by hash)
         clean_draft = self.tmp_dir / "csp_draft.html"
         clean_draft.write_text(f"<!DOCTYPE html><html><head><title>T</title>{LAYOUT_STYLE}</head><body>{PAGE_OPEN}<p>Hello</p>{PAGE_CLOSE}</body></html>", encoding="utf-8")
         layout_out = pkg.embed_images_and_package(
@@ -2346,7 +2347,8 @@ class TestHtmlPackagerCoreAndTranscript(unittest.TestCase):
         )
         layout_txt = layout_out.read_text(encoding="utf-8")
         self.assertIn('http-equiv="Content-Security-Policy" data-luka-csp="1"', layout_txt)
-        self.assertIn("script-src 'none';", layout_txt)
+        fit_hash = base64.b64encode(hashlib.sha256(pf.PRINT_FIT_BODY.encode("utf-8")).digest()).decode("ascii")
+        self.assertIn(f"script-src 'sha256-{fit_hash}';", layout_txt)
         self.assertIn("object-src 'none'", layout_txt)
         # Re-packaging stays idempotent (single CSP meta tag)
         self.assertEqual(layout_txt.count('data-luka-csp="1"'), 1)

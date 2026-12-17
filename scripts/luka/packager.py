@@ -1,4 +1,5 @@
-"""Step 4 packaging: embed local images as Base64, inject the MathJax link guard and CSP, run Auto-QA."""
+"""Step 4 packaging: embed local images as Base64, inject the MathJax link guard, the page-sized print script and the
+CSP, run Auto-QA."""
 
 from __future__ import annotations
 
@@ -24,7 +25,8 @@ from path_guards import (
     resolve_safe_sub_image_path,
     validate_clean_dir,
 )
-from reader_shell import inject_csp_meta, sub_outside_ignored
+from print_fit import PRINT_FIT_BODY, inject_print_fit
+from reader_shell import inject_csp_meta, normalize_script_body, sub_outside_ignored
 
 MAX_INPUT_HTML_BYTES = 256 * 1024 * 1024  # 256 MB sanity ceiling for raw input HTML
 
@@ -72,7 +74,7 @@ def embed_images_and_package(
     max_width: int = 1400,
     clean_dir: str = "",
 ) -> Path:
-    """Embed & optimize local images in memory, inject the MathJax link guard, run Auto-QA, inject the CSP."""
+    """Embed & optimize local images in memory, inject the MathJax link guard and print script, run Auto-QA, add the CSP."""
     if quality < 1 or quality > 100:
         raise ValueError(f"--jpeg-quality out of valid range (1..100): {quality}")
     if max_width < 0 or max_width > 10000:
@@ -124,11 +126,13 @@ def embed_images_and_package(
     updated, _ = sub_outside_ignored(content, IMG_TAG_RX, _replace_img_tag)
 
     updated, guard_injected = inject_mathjax_link_guard(updated)
+    updated, print_fit_injected = inject_print_fit(updated)
 
     updated = updated.replace("\r\n", "\n").replace("\r", "\n")
     qa_scanner = run_html_qa_check(
         updated,
         skip_table_wrapper_check=True,
+        allowed_inline_scripts=frozenset({normalize_script_body(PRINT_FIT_BODY)}),
         require_mathjax_guard=True,
         check_column_grids=True,
         check_typography=True,
@@ -168,6 +172,8 @@ def embed_images_and_package(
 
     if guard_injected:
         print("Injected MathJax link guard (non-http(s)/mailto/# links in formulas are disabled)")
+    if print_fit_injected:
+        print("Injected page-sized print script (Ctrl+P prints each page at its on-screen size)")
     print(f"Embedded images into HTML -> {dest} ({sz:,} bytes)")
 
     if has_clean_dir:
