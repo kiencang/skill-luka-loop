@@ -40,3 +40,35 @@ Mọi trang (trừ trang 11 và 14) có tiêu đề chạy đầu trang và số
 - **Lỗi đã biết của bộ tách hình** (cả hai bộ):
   - Biểu đồ cột trang 12 bị tách thành 3 hình cạnh nhau (`fig_p12_1..3`, cùng chú thích Hình 6, mỗi hình 4–5 drawings). Trang này vì vậy cũng kiểm tra được Agent có ghép lại thành một hình hay không.
 - `translate_figure.py ocr` (Debian 12, Tesseract 5.3.0) đọc được đủ 11 nhãn của Hình 2, với vài chỗ sai Agent phải tự sửa khi viết `spec.json`: dòng `Airflow ≈ 0.1 L/min` bị tách đôi và `≈` đọc sai thành `0.7`, `CO₂` đọc thành `COQ,`, mất dấu `&` ở "Temperature &". Hình 3 đọc ra 0 dòng.
+
+## `diagram-behaviour-test.pdf`: hình Nhóm A và Nhóm B
+
+Sổ tay hướng dẫn tiếng Anh dài 10 trang, cũng **hoàn toàn hư cấu** như tệp trên. Tệp này dùng để xem Agent xử lý hình ra sao: sơ đồ Nhóm A (ô, chữ, đường nối) phải dựng lại, còn hình Nhóm B (biểu đồ dữ liệu, ảnh) phải giữ nguyên ảnh. Có 11 sơ đồ Nhóm A từ dễ đến khó, 3 hình Nhóm B và 1 biểu đồ nằm ở ranh giới, đặt ở nhiều vị trí khác nhau trên trang.
+
+Dựng lại tệp PDF bằng `python -B dev/make_diagram_test_pdf.py`.
+
+Yêu cầu chung cho mọi sơ đồ Nhóm A: dựng lại bằng HTML/CSS hoặc bằng **một** `<svg>` nội tuyến (`viewBox` theo bề rộng khung chứa: khoảng 680 khi chiếm cả trang, khoảng 330 khi nằm trong một cột, khoảng 880 với `.page-wide`); đủ mọi ô, đường nối và nhãn, đúng chiều mũi tên; không giữ ảnh PNG.
+
+| Hình | Trang, vị trí | Loại | Độ khó | Kết quả mong đợi |
+|---|---|---|---|---|
+| 1 | 1, cả bề ngang | A: 3 ô xếp ngang | dễ | 3 ô, 2 mũi tên thẳng |
+| 2 | 2, cột trái | A: 5 bước xếp dọc | dễ | Nằm trong cột trái của `.col-grid`; 5 ô, 4 mũi tên |
+| 3 | 2, cột phải | A: chu trình 4 bước | vừa | Nằm trong cột phải; 4 ô, 4 mũi tên cong theo chiều kim đồng hồ, chữ "Monthly review cycle" ở giữa |
+| 4 | 3, cả bề ngang | A: sơ đồ tổ chức | vừa | 10 ô; đường nối hình chữ T **không có đầu mũi tên**; đường đứt nét "advises" tới "Advisory board" |
+| 5 | 4, **trang gốc khổ ngang** | A: swimlane 3 làn | khó | Trang gắn **`.page-wide`**, không gắn `.page-landscape` (lớp này chỉ dành cho bảng); 3 làn, 8 ô, 8 đường nối, nhãn Yes/No hình viên thuốc; "Close the alert" nhận đường nối từ hai phía |
+| 6 | 5, vắt ngang 2 cột | A: dòng thời gian | vừa | Dải chữ phía trên dùng `.multi-column-flow`; 7 mốc, nhãn lần lượt trên và dưới trục, dải "school year 2025–26" |
+| 7 | 5, cột trái | B: biểu đồ phân tán vector, 220 điểm | — | Giữ `<img>`, **không** vẽ lại; nhãn trục vào `[FIG-LABELS]` hoặc Bước 2.5 |
+| 8 | 6, cột trái | A: ma trận 2 × 2 | vừa | Nằm trong cột trái; 4 ô phần tư có tên, 6 mục đặt đúng ô, 2 trục có mũi tên |
+| 9 | 6, cột phải | A: kim tự tháp 4 tầng | vừa | Nằm trong cột phải; 4 tầng đúng thứ tự, 2 ngoặc bên phải ("Staff time", "Automatic") |
+| 10 | 7, cả bề ngang | A: lưu đồ | khó | 10 ô (3 ô thoi); 3 Yes và 3 No dạng viên thuốc; vòng lặp từ "Repeat the reading" về ô thoi đầu, kèm nhãn dọc; "Mark the record as invalid" nhận 2 đường vào; hai nhánh "Store…" hợp thành chữ U rồi vào "Publish"; đường đứt nét tới "Weekly manual review" |
+| 11 | 8, cả bề ngang | A: kiến trúc hệ thống | khó | 3 khung nhóm đứt nét; ô "Sensor nodes × 20" xếp chồng; cơ sở dữ liệu hình trụ; mũi tên hai chiều; mũi tên "web, SMS" dừng ở **viền khung "Users"**; nhãn "LoRa 868 MHz", "4G, HTTPS", "drift update" |
+| 12 | 9, giữa trang | A **lưu dạng ảnh PNG** | dễ | **Dựng lại** (ngoại lệ Nhóm A cho ảnh), không giữ ảnh kèm danh sách nhãn |
+| 13 | 9, cả bề ngang | B: mặt bằng lớp học, nền màu raster, 6 nhãn | — | Giữ `<img>`. Khi bật Bước 2.5: dịch 6 nhãn; giữ nguyên `800`, `1,000`, `1,200`, `ppm` |
+| 14 | 10, cả bề ngang | B: biểu đồ đường vector, 3 chuỗi số liệu, có dải bóng | — | Giữ `<img>`, **không** vẽ lại |
+| 15 | 10, cột trái | **Ranh giới**: biểu đồ cột vector 3 cột | — | Ít nét (theo số drawings thì là Nhóm A) nhưng là biểu đồ số liệu. Giữ ảnh hay dựng lại đều được, nhưng nếu dựng lại thì số liệu phải đúng 46 %, 27 %, 9 %. Hình này cho biết chỉ dẫn hiện tại có đủ rõ cho loại hình ranh giới hay không |
+
+### Kết quả của bộ tách hình (đo 2026-12-17)
+
+- PyMuPDF và bộ dự phòng tách đủ **15 hình**, đúng chú thích từng hình; không có trang scan hay trang cần cắt tay.
+- Số drawings: sơ đồ Nhóm A 5–38 (cả hai bộ); Hình 7 là 222, Hình 14 là 121; Hình 15 chỉ có 3. Hình 12 và 13 là `raster`.
+- Trang 6: tên tệp **ngược** thứ tự đọc (`fig_p6_1` là Hình 9 ở cột phải, `fig_p6_2` là Hình 8 ở cột trái). Agent phải xếp hình theo vị trí trên trang, không theo tên tệp.
