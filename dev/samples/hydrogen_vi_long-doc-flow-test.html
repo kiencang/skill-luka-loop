@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta http-equiv="Content-Security-Policy" data-luka-csp="1" content="default-src 'none'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data: https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/; script-src 'sha256-VIAOLHojMh8x90eZdGcaBtmFA/kAfAnWX9hJT9pn7Xs=' 'sha256-Hu5EpbwMmcTbD7Ks2z2Dlpm3tARQ44Q8IgIpKiqLlzE=' https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Huong dan Thuc dia ve Loc nuoc Water Filtration Field</title>
+  <script data-luka-mathjax-guard="1">
+(function () {
+    var SAFE = /^\s*(?:https?:|mailto:|#)/i;
+    function clean(root) {
+        if (!root || !root.querySelectorAll) return;
+        var nodes = root.querySelectorAll('[href]');
+        for (var i = 0; i < nodes.length; i++) {
+            if (!SAFE.test(nodes[i].getAttribute('href') || '')) nodes[i].removeAttribute('href');
+        }
+    }
+    window.MathJax = {
+        options: {
+            renderActions: {
+                lukaLinkGuard: [
+                    210,
+                    function () {
+                        var boxes = document.querySelectorAll('mjx-container');
+                        for (var i = 0; i < boxes.length; i++) clean(boxes[i]);
+                    },
+                    function (math) { clean(math.typesetRoot); }
+                ]
+            }
+        }
+    };
+})();
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..800;1,14..32,400..700&display=swap');
+
+    :root {
+        --font-sans: 'Inter', 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif;
+        --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+        --page-width: 780px;
+        --page-pad-x: 52px;
+        --page-min-height: 800px;
+        --doc-canvas: #eef2f6;
+        --doc-paper: #ffffff;
+        --doc-surface: #f8fafc;
+        --doc-ink: #1e293b;
+        --doc-heading: #0f172a;
+        --doc-muted: #64748b;
+        --doc-primary: #2c5f8a;
+        --doc-accent: #1d4ed8;
+        --doc-border: #cbd5e1;
+        --doc-diagram-fill: #dce8f5;
+        --doc-diagram-border: #2c5f8a;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { font-size: 18px; }
+
+    body {
+        margin: 0;
+        padding: 28px 16px;
+        background-color: var(--doc-canvas);
+        color: var(--doc-ink);
+        font-family: var(--font-sans);
+        font-size: 1rem;
+        line-height: 1.6;
+        overflow-wrap: break-word;
+    }
+
+    /* Khung trang (page container) — chiều cao linh hoạt */
+    .pdf-page {
+        width: 100%;
+        max-width: var(--page-width);
+        height: auto;
+        margin: 0 auto 28px;
+        padding: 36px var(--page-pad-x) 40px;
+        background-color: var(--doc-paper);
+        border: 1px solid #dbe2ea;
+        border-radius: 6px;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
+        display: flex;
+        flex-direction: column;
+    }
+    @media screen { .pdf-page { min-height: var(--page-min-height); } }
+
+    /* Nội dung chính của trang để đẩy footer xuống đáy khung */
+    .page-body { flex: 1 0 auto; }
+
+    /* Tiêu đề lặp & số trang ở đáy khung */
+    .running-header {
+        font-size: 0.78rem;
+        color: var(--doc-muted);
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 6px;
+        margin-bottom: 24px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-style: normal;
+    }
+    .running-header > :last-child, .page-footer > :last-child { flex-shrink: 0; white-space: nowrap; }
+
+    /* Chân trang căn giữa số trang như bản gốc */
+    .page-footer {
+        margin-top: auto;
+        padding-top: 24px;
+        text-align: center;
+        font-size: 0.8rem;
+        color: var(--doc-muted);
+    }
+
+    /* Tiêu đề trang bìa và các mục */
+    h1, h2, h3, h4, h5, h6 {
+        color: var(--doc-heading);
+        line-height: 1.28;
+        margin-top: 1.2em;
+        margin-bottom: 0.55em;
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+    h1.doc-title {
+        font-size: 2.05rem;
+        font-weight: 800;
+        margin-top: 1.6rem;
+        margin-bottom: 0.5rem;
+        letter-spacing: -0.02em;
+    }
+    h2.section-heading {
+        font-size: 1.15rem;
+        font-weight: 700;
+        margin-top: 0.4rem;
+        margin-bottom: 0.65rem;
+    }
+    .doc-subtitle {
+        font-size: 1.15rem;
+        color: var(--doc-ink);
+        margin-bottom: 1.5rem;
+        line-height: 1.45;
+    }
+    .doc-edition {
+        font-size: 0.92rem;
+        color: var(--doc-muted);
+    }
+
+    .pdf-page > :first-child { margin-top: 0; }
+    p { margin: 0 0 0.85em; }
+
+    /* Văn bản dàn nhiều cột liên tục */
+    .multi-column-flow { column-gap: 28px; column-fill: balance; orphans: 2; widows: 2; }
+    .cols-2 { columns: 2; }
+    .cols-3 { columns: 3; }
+    .col-rule { column-rule: 1px solid var(--doc-border); }
+    .span-all { column-span: all; }
+
+    /* Lưới 2 cột cố định cho dải có hình/bảng nằm gọn trong một cột */
+    .col-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: start; }
+    .col-grid > * { min-width: 0; }
+
+    /* Hình ảnh & Chú thích */
+    img, svg { max-width: 100%; height: auto; object-fit: contain; display: block; margin: 0 auto; border-radius: 4px; }
+    figure { margin: 1.25rem 0; break-inside: avoid; page-break-inside: avoid; }
+    figcaption { font-size: 0.86rem; color: var(--doc-muted); line-height: 1.45; margin-top: 0.5rem; }
+    .fig-labels { display: block; font-style: italic; margin-top: 0.25rem; }
+    td img, th img { margin: 0.2rem auto; }
+
+    /* Bảng biểu học thuật & bảng dữ liệu tối giản giống bản gốc */
+    .table-wrapper { width: 100%; overflow-x: auto; margin: 1.1rem 0; -webkit-overflow-scrolling: touch; }
+    .table-caption {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: var(--doc-heading);
+        margin-bottom: 0.45rem;
+        break-after: avoid;
+        page-break-after: avoid;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 0.9rem 0; font-variant-numeric: tabular-nums; }
+    .table-wrapper > table { margin: 0; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th, td { border: 1px solid var(--doc-border); padding: 7px 10px; text-align: left; vertical-align: top; }
+    th { background-color: #f1f5f9; font-weight: 600; color: var(--doc-heading); }
+    table.academic-table th, table.academic-table td { border-left: none; border-right: none; border-top: none; border-bottom: 1px solid var(--doc-border); padding: 8px 10px; }
+    table.academic-table thead th { background: transparent; border-top: none; border-bottom: 1.5px solid var(--doc-heading); }
+    table.academic-table tbody tr:last-child td { border-bottom: 1px solid var(--doc-border); }
+    tr.summary-row td { font-weight: 700; background-color: var(--doc-surface); border-top: 1.5px solid var(--doc-heading); }
+    .ws-nowrap { white-space: nowrap; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .table-note { font-size: 0.85rem; color: var(--doc-muted); margin-top: 0.35rem; break-before: avoid; page-break-before: avoid; }
+
+    /* Trang bảng khổ ngang */
+    .pdf-page.page-landscape { --page-width: 1300px; --page-pad-x: 40px; --page-min-height: 600px; }
+    @media screen { .pdf-page.page-landscape .table-wrapper > table { min-width: 1100px; } }
+
+    /* Lưu đồ ngang 4 bước Nhóm A (Hình 4 trang 12) */
+    .flow-diagram-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0;
+        margin: 1.25rem 0 0.65rem;
+        flex-wrap: nowrap;
+    }
+    .flow-node {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 14px 10px;
+        background-color: var(--doc-diagram-fill);
+        border: 2px solid var(--doc-diagram-border);
+        color: var(--doc-heading);
+        font-size: 0.86rem;
+        font-weight: 500;
+        text-align: center;
+        line-height: 1.3;
+    }
+    .flow-connector {
+        width: 24px;
+        height: 2px;
+        background-color: var(--doc-diagram-border);
+        flex-shrink: 0;
+    }
+
+    /* Hộp Callout / Ghi chú hiện trường */
+    .callout {
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid var(--doc-primary);
+        background-color: var(--doc-surface);
+        border-radius: 6px;
+        padding: 12px 16px;
+        margin: 1rem 0;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    /* Footnotes cuối trang & trang scan */
+    .footnotes {
+        margin-top: auto;
+        padding-top: 12px;
+        border-top: 1px solid #e2e8f0;
+        font-size: 0.82rem;
+        color: var(--doc-muted);
+        line-height: 1.45;
+    }
+    .footnotes p { margin: 3px 0; }
+    .scan-panel {
+        background-color: #f1f5f9;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 20px 24px;
+        margin: 0.5rem 0 1rem;
+    }
+
+    ul.ref-list { list-style: none; padding-left: 0; }
+    ul.ref-list li { padding-left: 2em; text-indent: -2em; margin-bottom: 0.55em; overflow-wrap: anywhere; }
+    .cjk { font-family: 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Noto Sans CJK SC', sans-serif; }
+    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 0.88rem; }
+    code { font-family: var(--font-mono); font-size: 0.88em; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
+    pre code { background: transparent; padding: 0; font-size: 1em; }
+
+    /* Công thức toán đánh số & chống thanh cuộn dọc thừa */
+    .eq-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; break-inside: avoid; page-break-inside: avoid; }
+    .eq-main { flex: 1; min-width: 0; text-align: center; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+    .eq-main mjx-container { margin: 0 !important; }
+    .eq-num { flex-shrink: 0; font-size: 0.9rem; color: var(--doc-muted); white-space: nowrap; }
+  </style>
+</head>
+<body>
+<section id="pdf-page-1" class="pdf-page" data-page="1">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <h1 class="doc-title">Sổ tay Thực địa Lọc nước</h1>
+    <p class="doc-subtitle">Cẩm nang thực hành dành cho người vận hành các hệ thống quy mô cộng đồng nhỏ</p>
+    <p class="doc-edition">Biên soạn phục vụ các khóa tập huấn. Tái bản lần thứ hai.</p>
+  </div>
+  <div class="page-footer">1</div>
+</section>
+
+<section id="pdf-page-2" class="pdf-page" data-page="2">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Chất lượng nước nguồn quyết định mức độ xử lý mà bộ lọc phải đáp ứng.</p>
+    <p>Phụ tùng thay thế nên được lưu trữ gần công trình, bởi chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động. Các buổi tập huấn mang lại hiệu quả tốt nhất khi người vận hành tự tay thao tác trên thiết bị thay vì chỉ đứng quan sát.</p>
+  </div>
+  <div class="page-footer">2</div>
+</section>
+
+<section id="pdf-page-3" class="pdf-page" data-page="3">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Bộ lọc cát chậm loại bỏ các hạt cặn khi nước chảy qua lớp cát mịn dày.</p>
+    <p>Các buổi tập huấn mang lại hiệu quả tốt nhất khi người vận hành tự tay thao tác trên thiết bị thay vì chỉ đứng quan sát. Vật liệu tại địa phương giúp tiết giảm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi đưa vào sử dụng.</p>
+  </div>
+  <div class="page-footer">3</div>
+</section>
+
+<section id="pdf-page-4" class="pdf-page" data-page="4">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <h2 class="section-heading">4. Lớp sinh học</h2>
+    <p>Sau vài tuần, một lớp sinh học mỏng hình thành trên bề mặt lớp cát và giữ lại các mầm bệnh.</p>
+    <p>Vật liệu tại địa phương giúp tiết giảm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi đưa vào sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+  </div>
+  <div class="page-footer">4</div>
+</section>
+
+<section id="pdf-page-5" class="pdf-page" data-page="5">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Lớp sỏi phân cấp nằm bên dưới lớp cát giúp ngăn các hạt cát mịn bị cuốn trôi vào ống thoát nước.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán.</p>
+    <figure>
+      <img src="data:image/png;base64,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" alt="Mặt cắt ngang của bộ lọc cát chậm thể hiện các lớp chính." style="width: 100%; max-width: 680px;">
+      <figcaption>Hình 1. Mặt cắt ngang của bộ lọc cát chậm thể hiện các lớp chính.</figcaption>
+    </figure>
+  </div>
+  <div class="page-footer">5</div>
+</section>
+
+<section id="pdf-page-6" class="pdf-page" data-page="6">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Người vận hành duy trì lưu lượng thấp, vì dòng chảy nhanh sẽ đẩy cặn bẩn thấm sâu hơn vào lớp lọc.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán. Hồ sơ ghi chép trong suốt cả năm sẽ cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ khó có thể phát hiện.</p>
+  </div>
+  <div class="page-footer">6</div>
+</section>
+
+<section id="pdf-page-7" class="pdf-page" data-page="7">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <h2 class="section-heading">7. Màng lọc</h2>
+    <p>Các thiết bị lọc màng có thể thay thế bộ lọc cát ở những nơi không gian hạn chế, nhưng đòi hỏi vệ sinh cẩn thận.</p>
+    <p>Hồ sơ ghi chép trong suốt cả năm sẽ cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ khó có thể phát hiện. Phụ tùng thay thế nên được lưu trữ gần công trình, bởi chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động.</p>
+  </div>
+  <div class="page-footer">7</div>
+</section>
+
+<section id="pdf-page-8" class="pdf-page" data-page="8">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Đồng hồ đo áp suất đặt ở mỗi phía của màng lọc cho người vận hành biết khi nào cần tiến hành vệ sinh.</p>
+    <p>Phụ tùng thay thế nên được lưu trữ gần công trình, bởi chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động. Các buổi tập huấn mang lại hiệu quả tốt nhất khi người vận hành tự tay thao tác trên thiết bị thay vì chỉ đứng quan sát.</p>
+    <p>Nước trong thường cho chỉ số dưới một NTU trên máy đo cầm tay.<sup>1</sup></p>
+  </div>
+  <div class="footnotes">
+    <p><sup>1</sup> Độ đục được đo bằng đơn vị độ đục nephelometric (NTU).</p>
+  </div>
+  <div class="page-footer" style="margin-top: 0; padding-top: 14px;">8</div>
+</section>
+
+<section id="pdf-page-9" class="pdf-page" data-page="9">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Phần lớn các sự cố bắt nguồn từ việc bỏ sót bảo trì hơn là do sai sót trong thiết kế.</p>
+    <p>Các buổi tập huấn mang lại hiệu quả tốt nhất khi người vận hành tự tay thao tác trên thiết bị thay vì chỉ đứng quan sát. Vật liệu tại địa phương giúp tiết giảm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi đưa vào sử dụng.</p>
+  </div>
+  <div class="page-footer">9</div>
+</section>
+
+<section id="pdf-page-10" class="pdf-page" data-page="10">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body" style="display: flex; flex-direction: column;">
+    <h2 class="section-heading">10. Kiểm nghiệm</h2>
+    <p>Các phép thử thực địa đơn giản về độ đục và clo giúp nhanh chóng đánh giá hiệu quả hoạt động của bộ lọc.</p>
+    <p>Vật liệu tại địa phương giúp tiết giảm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi đưa vào sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+    <p style="margin-top: auto; margin-bottom: 0;">Khi nạo lớp cát, người vận hành chỉ lấy đi hai centimet trên cùng, vì</p>
+  </div>
+  <div class="page-footer">10</div>
+</section>
+
+<section id="pdf-page-11" class="pdf-page" data-page="11">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p style="text-indent: 0;">việc nạo sâu hơn sẽ phá hủy lớp sinh học đảm nhận phần lớn quá trình làm sạch.</p>
+    <p>Các cộng đồng nhỏ thường dựa vào những bộ lọc đơn giản để xử lý nước sông thành nước uống an toàn.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán.</p>
+  </div>
+  <div class="page-footer">11</div>
+</section>
+
+<section id="pdf-page-12" class="pdf-page" data-page="12">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Chất lượng nước nguồn quyết định mức độ xử lý mà bộ lọc phải đáp ứng.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán. Hồ sơ ghi chép trong suốt cả năm sẽ cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ khó có thể phát hiện.</p>
+    <figure>
+      <div class="flow-diagram-row" role="img" aria-label="Sơ đồ 4 công đoạn của dây chuyền xử lý nước tự chảy: Cửa thu nước, Lưới chắn rác, Bộ lọc cát, Bể chứa">
+        <div class="flow-node">Cửa thu nước</div>
+        <div class="flow-connector"></div>
+        <div class="flow-node">Lưới chắn rác</div>
+        <div class="flow-connector"></div>
+        <div class="flow-node">Bộ lọc cát</div>
+        <div class="flow-connector"></div>
+        <div class="flow-node">Bể chứa</div>
+      </div>
+      <figcaption>Hình 4. Bốn công đoạn của dây chuyền xử lý nước tự chảy.</figcaption>
+    </figure>
+  </div>
+  <div class="page-footer">12</div>
+</section>
+
+<section id="pdf-page-13" class="pdf-page" data-page="13">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <h2 class="section-heading">13. Bộ lọc cát</h2>
+    <p>Bộ lọc cát chậm loại bỏ các hạt cặn khi nước chảy qua lớp cát mịn dày.</p>
+    <p>Hồ sơ ghi chép trong suốt cả năm sẽ cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ khó có thể phát hiện. Phụ tùng thay thế nên được lưu trữ gần công trình, bởi chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động.</p>
+  </div>
+  <div class="page-footer">13</div>
+</section>
+
+<section id="pdf-page-14" class="pdf-page" data-page="14">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Sau vài tuần, một lớp sinh học mỏng hình thành trên bề mặt lớp cát và giữ lại các mầm bệnh.</p>
+    <p>Phụ tùng thay thế nên được lưu trữ gần công trình, bởi chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động. Các buổi tập huấn mang lại hiệu quả tốt nhất khi người vận hành tự tay thao tác trên thiết bị thay vì chỉ đứng quan sát.</p>
+  </div>
+  <div class="page-footer">14</div>
+</section>
+
+<section id="pdf-page-15" class="pdf-page" data-page="15">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <p>Lớp sỏi phân cấp nằm bên dưới lớp cát giúp ngăn các hạt cát mịn bị cuốn trôi vào ống thoát nước.</p>
+    <p>Các buổi tập huấn mang lại hiệu quả tốt nhất khi người vận hành tự tay thao tác trên thiết bị thay vì chỉ đứng quan sát. Vật liệu tại địa phương giúp tiết giảm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi đưa vào sử dụng.</p>
+  </div>
+  <div class="page-footer">15</div>
+</section>
+
+<section id="pdf-page-16" class="pdf-page" data-page="16">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body">
+    <h2 class="section-heading">16. Lưu lượng</h2>
+    <p>Người vận hành duy trì lưu lượng thấp, vì dòng chảy nhanh sẽ đẩy cặn bẩn thấm sâu hơn vào lớp lọc.</p>
+    <p>Vật liệu tại địa phương giúp tiết giảm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi đưa vào sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+  </div>
+  <div class="page-footer">16</div>
+</section>
+
+<section id="pdf-page-17" class="pdf-page" data-page="17">
+  <div class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </div>
+  <div class="page-body" style="display: flex; flex-direction: column;">
+    <p>Các thiết bị lọc màng có thể thay thế bộ lọc cát ở những nơi không gian hạn chế, nhưng đòi hỏi vệ sinh cẩn thận.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán.</p>
+    <p style="margin-top: auto; margin-bottom: 0;">Nếu lịch vệ sinh bị chậm trễ, độ sụt áp qua màng lọc sẽ tăng</p>
+  </div>
+  <div class="page-footer">17</div>
+</section>
+
+<section id="pdf-page-18" class="pdf-page" data-page="18">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p style="text-indent: 0;">đều đặn khi các hạt tích tụ trên bề mặt màng, đó là lý do người vận hành lập kế hoạch rửa ngược từ trước.</p>
+    <p>Đồng hồ đo áp suất ở mỗi bên màng lọc cho người vận hành biết khi nào cần vệ sinh. Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán. Hồ sơ ghi chép trong suốt cả năm cho thấy các quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót.</p>
+  </div>
+  <footer class="page-footer">18</footer>
+</section>
+
+<section id="pdf-page-19" class="pdf-page" data-page="19">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <h2 class="section-heading">19. Bảo trì</h2>
+    <p>Phần lớn sự cố bắt nguồn từ việc bỏ sót bảo trì hơn là do lỗi thiết kế.</p>
+    <p>Hồ sơ ghi chép trong suốt cả năm cho thấy các quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót. Phụ tùng thay thế nên được bảo quản gần hiện trường, vì chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động.</p>
+  </div>
+  <footer class="page-footer">19</footer>
+</section>
+
+<section id="pdf-page-20" class="pdf-page" data-page="20">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Các phép thử nhanh ngoài hiện trường về độ đục và clo giúp đánh giá sơ bộ hiệu quả của bộ lọc.</p>
+    <p>Phụ tùng thay thế nên được bảo quản gần hiện trường, vì chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động. Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng quan sát.</p>
+  </div>
+  <footer class="page-footer">20</footer>
+</section>
+
+<section id="pdf-page-21" class="pdf-page" data-page="21">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Các cộng đồng nhỏ thường dựa vào những bộ lọc đơn giản để xử lý nước sông thành nước uống an toàn.</p>
+    <p>Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng quan sát. Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng.</p>
+  </div>
+  <footer class="page-footer">21</footer>
+</section>
+
+<section id="pdf-page-22" class="pdf-page" data-page="22">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <h2 class="section-heading">22. Nước nguồn</h2>
+    <p>Chất lượng nước nguồn quyết định mức độ xử lý mà bộ lọc cần đáp ứng.</p>
+    <p>Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+    <figure>
+      <img src="data:image/png;base64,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" alt="Sơ đồ bố trí một thiết bị lọc màng cỡ nhỏ cùng các đồng hồ đo áp suất" style="width: 100%; max-width: 100%;">
+      <figcaption>Hình 2. Sơ đồ bố trí một thiết bị lọc màng cỡ nhỏ cùng các đồng hồ đo áp suất.</figcaption>
+    </figure>
+  </div>
+  <footer class="page-footer">22</footer>
+</section>
+
+<section id="pdf-page-23" class="pdf-page" data-page="23">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Bộ lọc cát chậm loại bỏ các hạt cặn khi nước chảy qua lớp cát mịn dày.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán.</p>
+  </div>
+  <footer class="page-footer">23</footer>
+</section>
+
+<section id="pdf-page-24" class="pdf-page" data-page="24">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Sau vài tuần, một lớp sinh học mỏng hình thành trên bề mặt cát và giữ lại các mầm bệnh.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán. Hồ sơ ghi chép trong suốt cả năm cho thấy các quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót.</p>
+  </div>
+  <footer class="page-footer">24</footer>
+</section>
+
+<section id="pdf-page-25" class="pdf-page" data-page="25">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <h2 class="section-heading">25. Lớp sỏi đỡ</h2>
+    <p>Lớp sỏi phân cấp bên dưới cát giúp giữ các hạt cát mịn không bị cuốn trôi vào ống thoát nước.</p>
+    <p>Hồ sơ ghi chép trong suốt cả năm cho thấy các quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót. Phụ tùng thay thế nên được bảo quản gần hiện trường, vì chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động.</p>
+  </div>
+  <footer class="page-footer">25</footer>
+</section>
+
+<section id="pdf-page-26" class="pdf-page" data-page="26">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Người vận hành duy trì lưu lượng ở mức thấp, vì dòng chảy nhanh sẽ đẩy cặn bẩn thấm sâu hơn vào lớp lọc.</p>
+    <p>Phụ tùng thay thế nên được bảo quản gần hiện trường, vì chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động. Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng quan sát.</p>
+  </div>
+  <footer class="page-footer">26</footer>
+</section>
+
+<section id="pdf-page-27" class="pdf-page" data-page="27" style="background-color: #efefef;">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <div class="scan-panel" style="background: transparent; border: none; padding: 12px 4px;">
+      <h2 class="section-heading" style="font-weight: 500; font-size: 1.2rem; margin-bottom: 1.2rem;">27. Ghi chép thực địa từ các đợt kiểm tra</h2>
+      <p style="line-height: 1.7; margin-bottom: 1.2rem;">Người vận hành tại ba địa điểm báo cáo rằng van cửa ra bị để mở nửa chừng sau khi vệ sinh. Điều này làm hạ cột nước phía trên lớp cát và làm giảm thể tích nước đã xử lý.</p>
+      <p style="line-height: 1.7;">Khuyến nghị: đánh dấu vị trí van đúng bằng sơn và kiểm tra trong mọi đợt kiểm tra.</p>
+    </div>
+  </div>
+  <footer class="page-footer">27</footer>
+</section>
+
+<section id="pdf-page-28" class="pdf-page" data-page="28">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <h2 class="section-heading">28. Áp suất</h2>
+    <p>Đồng hồ đo áp suất ở mỗi bên màng lọc cho người vận hành biết khi nào cần vệ sinh.</p>
+    <p>Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+  </div>
+  <footer class="page-footer">28</footer>
+</section>
+
+<section id="pdf-page-29" class="pdf-page" data-page="29">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Phần lớn sự cố bắt nguồn từ việc bỏ sót bảo trì hơn là do lỗi thiết kế.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán.</p>
+  </div>
+  <footer class="page-footer">29</footer>
+</section>
+
+<section id="pdf-page-30" class="pdf-page" data-page="30">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Các phép thử nhanh ngoài hiện trường về độ đục và clo giúp đánh giá sơ bộ hiệu quả của bộ lọc.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân sự mới có thể thực hiện lại chính xác mà không phải phỏng đoán. Hồ sơ ghi chép trong suốt cả năm cho thấy các quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót.</p>
+    <p>Lưu lượng qua lớp lọc tuân theo công thức \( Q = A \times v \), trong đó \( A \) là diện tích lớp lọc và \( v \) là vận tốc lọc.</p>
+  </div>
+  <footer class="page-footer">30</footer>
+</section>
+
+<section id="pdf-page-31" class="pdf-page" data-page="31">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <h2 class="section-heading">31. Giới thiệu</h2>
+    <p>Các cộng đồng nhỏ thường dựa vào những bộ lọc đơn giản để xử lý nước sông thành nước uống an toàn.</p>
+    <p>Hồ sơ ghi chép trong suốt cả năm cho thấy các quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót. Phụ tùng thay thế nên được bảo quản gần hiện trường, vì chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động.</p>
+  </div>
+  <footer class="page-footer">31</footer>
+</section>
+
+<section id="pdf-page-32" class="pdf-page" data-page="32">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Chất lượng nước nguồn quyết định mức độ xử lý mà bộ lọc cần đáp ứng.</p>
+    <p>Phụ tùng thay thế nên được bảo quản gần hiện trường, vì chỉ cần thiếu một chiếc van cũng có thể khiến toàn bộ hệ thống ngừng hoạt động. Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng quan sát.</p>
+  </div>
+  <footer class="page-footer">32</footer>
+</section>
+
+<section id="pdf-page-33" class="pdf-page" data-page="33">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body">
+    <p>Bộ lọc cát chậm loại bỏ các hạt cặn khi nước chảy qua lớp cát mịn dày.</p>
+    <p>Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng quan sát. Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng.</p>
+  </div>
+  <footer class="page-footer">33</footer>
+</section>
+
+<section id="pdf-page-34" class="pdf-page" data-page="34">
+  <header class="running-header">
+    <span>Sổ tay Thực địa Lọc nước</span>
+  </header>
+  <div class="page-body" style="display: flex; flex-direction: column;">
+    <div>
+      <h2 class="section-heading">34. Lớp sinh học</h2>
+      <p>Sau vài tuần, một lớp sinh học mỏng hình thành trên bề mặt cát và giữ lại các mầm bệnh.</p>
+      <p>Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+    </div>
+    <div style="margin-top: auto; padding-top: 2rem;">
+      <div class="table-caption">Bảng 3. Kết quả thử nghiệm thực địa trước và sau khi lọc</div>
+      <div class="table-wrapper">
+        <table class="academic-table">
+          <thead>
+            <tr>
+              <th>Địa điểm</th>
+              <th class="num">Độ đục nước thô (NTU)</th>
+              <th class="num">Độ đục nước sau lọc (NTU)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Địa điểm A</td>
+              <td class="num">12,0</td>
+              <td class="num">0,8</td>
+            </tr>
+            <tr>
+              <td>Địa điểm B</td>
+              <td class="num">9,5</td>
+              <td class="num">0,6</td>
+            </tr>
+            <tr>
+              <td>Địa điểm C</td>
+              <td class="num">15,2</td>
+              <td class="num">1,1</td>
+            </tr>
+            <tr>
+              <td>Địa điểm D</td>
+              <td class="num">7,8</td>
+              <td class="num">0,4</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <footer class="page-footer">34</footer>
+</section>
+
+<section id="pdf-page-35" class="pdf-page" data-page="35">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Sỏi phân cấp bên dưới lớp cát giúp ngăn các hạt cát mịn bị cuốn trôi vào ống thoát nước.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân viên mới có thể lặp lại mà không cần phỏng đoán.</p>
+    <div class="table-wrapper">
+      <table class="academic-table">
+        <thead>
+          <tr>
+            <th>Địa điểm</th>
+            <th class="num">Độ đục nước thô (NTU)</th>
+            <th class="num">Độ đục nước sau lọc (NTU)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Địa điểm E</td>
+            <td class="num">11,1</td>
+            <td class="num">0,7</td>
+          </tr>
+          <tr>
+            <td>Địa điểm F</td>
+            <td class="num">13,4</td>
+            <td class="num">0,9</td>
+          </tr>
+          <tr>
+            <td>Địa điểm G</td>
+            <td class="num">8,2</td>
+            <td class="num">0,5</td>
+          </tr>
+          <tr>
+            <td>Địa điểm H</td>
+            <td class="num">10,6</td>
+            <td class="num">0,6</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note"><strong>Bảng 3 (tiếp theo).</strong> Tất cả các địa điểm đều đạt mục tiêu 1 NTU ngoại trừ Địa điểm C.</p>
+  </div>
+  <div class="page-footer">35</div>
+</section>
+
+<section id="pdf-page-36" class="pdf-page" data-page="36">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Người vận hành duy trì lưu lượng thấp vì dòng chảy nhanh sẽ đẩy cặn bẩn thấm sâu hơn vào lớp lọc.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân viên mới có thể lặp lại mà không cần phỏng đoán. Hồ sơ được lưu giữ trong trọn một năm cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót.</p>
+  </div>
+  <div class="page-footer">36</div>
+</section>
+
+<section id="pdf-page-37" class="pdf-page" data-page="37">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <h2 class="section-heading">37. Màng lọc</h2>
+    <p>Các thiết bị lọc màng có thể thay thế cát ở những nơi có diện tích hạn chế, nhưng cần được vệ sinh cẩn thận.</p>
+    <p>Hồ sơ được lưu giữ trong trọn một năm cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót. Phụ tùng thay thế nên được bảo quản gần địa điểm vận hành, vì chỉ cần thiếu một van cũng có thể làm ngừng toàn bộ hệ thống.</p>
+  </div>
+  <div class="page-footer">37</div>
+</section>
+
+<section id="pdf-page-38" class="pdf-page" data-page="38">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Một đồng hồ đo áp suất ở mỗi phía của màng lọc cho người vận hành biết khi nào cần vệ sinh.</p>
+    <p>Phụ tùng thay thế nên được bảo quản gần địa điểm vận hành, vì chỉ cần thiếu một van cũng có thể làm ngừng toàn bộ hệ thống. Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng xem.</p>
+  </div>
+  <div class="page-footer">38</div>
+</section>
+
+<section id="pdf-page-39" class="pdf-page" data-page="39">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Phần lớn sự cố bắt nguồn từ việc bỏ sót bảo trì hơn là do lỗi thiết kế.</p>
+    <p>Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng xem. Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng.</p>
+  </div>
+  <div class="page-footer">39</div>
+</section>
+
+<section id="pdf-page-40" class="pdf-page" data-page="40">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <h2 class="section-heading">40. Thử nghiệm</h2>
+    <p>Các phép thử thực địa đơn giản đối với độ đục và clo giúp nắm nhanh hiệu quả của bộ lọc.</p>
+    <p>Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+    <figure>
+      <img src="data:image/png;base64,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" alt="Thử nghiệm độ đục của nước thô và nước sau lọc tại một địa điểm">
+      <figcaption>Hình 3. Độ đục của nước thô và nước sau lọc tại một địa điểm.</figcaption>
+    </figure>
+  </div>
+  <div class="page-footer">40</div>
+</section>
+
+<section id="pdf-page-41" class="pdf-page" data-page="41">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Các cộng đồng nhỏ thường phụ thuộc vào những bộ lọc đơn giản để xử lý nước sông thành nước uống an toàn.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân viên mới có thể lặp lại mà không cần phỏng đoán.</p>
+  </div>
+  <div class="page-footer">41</div>
+</section>
+
+<section id="pdf-page-42" class="pdf-page" data-page="42">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Chất lượng nước nguồn quyết định mức độ xử lý mà bộ lọc cần đáp ứng.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân viên mới có thể lặp lại mà không cần phỏng đoán. Hồ sơ được lưu giữ trong trọn một năm cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót.</p>
+  </div>
+  <div class="page-footer">42</div>
+</section>
+
+<section id="pdf-page-43" class="pdf-page" data-page="43">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <h2 class="section-heading">43. Bộ lọc cát</h2>
+    <p>Một bộ lọc cát chậm loại bỏ các hạt cặn khi nước đi qua một lớp cát mịn dày.</p>
+    <p>Hồ sơ được lưu giữ trong trọn một năm cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót. Phụ tùng thay thế nên được bảo quản gần địa điểm vận hành, vì chỉ cần thiếu một van cũng có thể làm ngừng toàn bộ hệ thống.</p>
+  </div>
+  <div class="page-footer">43</div>
+</section>
+
+<section id="pdf-page-44" class="pdf-page" data-page="44">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Sau vài tuần, một lớp sinh học mỏng hình thành trên bề mặt cát và giữ lại các mầm bệnh.</p>
+    <p>Phụ tùng thay thế nên được bảo quản gần địa điểm vận hành, vì chỉ cần thiếu một van cũng có thể làm ngừng toàn bộ hệ thống. Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng xem.</p>
+  </div>
+  <div class="page-footer">44</div>
+</section>
+
+<section id="pdf-page-45" class="pdf-page" data-page="45">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Sỏi phân cấp bên dưới lớp cát giúp ngăn các hạt cát mịn bị cuốn trôi vào ống thoát nước.</p>
+    <p>Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng xem. Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng.</p>
+  </div>
+  <div class="page-footer">45</div>
+</section>
+
+<section id="pdf-page-46" class="pdf-page" data-page="46">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <h2 class="section-heading">46. Lưu lượng</h2>
+    <p>Người vận hành duy trì lưu lượng thấp vì dòng chảy nhanh sẽ đẩy cặn bẩn thấm sâu hơn vào lớp lọc.</p>
+    <p>Vật liệu địa phương giúp tiết kiệm chi phí, nhưng mọi mẻ cát đều phải được rửa sạch trước khi sử dụng. Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc.</p>
+  </div>
+  <div class="page-footer">46</div>
+</section>
+
+<section id="pdf-page-47" class="pdf-page" data-page="47">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Các thiết bị lọc màng có thể thay thế cát ở những nơi có diện tích hạn chế, nhưng cần được vệ sinh cẩn thận.</p>
+    <p>Các buổi họp cộng đồng giúp giải thích lý do vì sao đôi khi phải tạm ngừng vận hành bộ lọc. Mỗi bước trong quy trình cần được ghi chép lại để nhân viên mới có thể lặp lại mà không cần phỏng đoán.</p>
+  </div>
+  <div class="page-footer">47</div>
+</section>
+
+<section id="pdf-page-48" class="pdf-page" data-page="48">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Một đồng hồ đo áp suất ở mỗi phía của màng lọc cho người vận hành biết khi nào cần vệ sinh.</p>
+    <p>Mỗi bước trong quy trình cần được ghi chép lại để nhân viên mới có thể lặp lại mà không cần phỏng đoán. Hồ sơ được lưu giữ trong trọn một năm cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót.</p>
+  </div>
+  <div class="page-footer">48</div>
+</section>
+
+<section id="pdf-page-49" class="pdf-page" data-page="49">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <h2 class="section-heading">49. Bảo trì</h2>
+    <p>Phần lớn sự cố bắt nguồn từ việc bỏ sót bảo trì hơn là do lỗi thiết kế.</p>
+    <p>Hồ sơ được lưu giữ trong trọn một năm cho thấy những quy luật theo mùa mà một lần kiểm tra đơn lẻ sẽ bỏ sót. Phụ tùng thay thế nên được bảo quản gần địa điểm vận hành, vì chỉ cần thiếu một van cũng có thể làm ngừng toàn bộ hệ thống.</p>
+  </div>
+  <div class="page-footer">49</div>
+</section>
+
+<section id="pdf-page-50" class="pdf-page" data-page="50">
+  <div class="running-header"><span>Sổ tay Thực địa Lọc nước</span></div>
+  <div class="page-body">
+    <p>Các phép thử thực địa đơn giản đối với độ đục và clo giúp nắm nhanh hiệu quả của bộ lọc.</p>
+    <p>Phụ tùng thay thế nên được bảo quản gần địa điểm vận hành, vì chỉ cần thiếu một van cũng có thể làm ngừng toàn bộ hệ thống. Các buổi tập huấn đạt hiệu quả tốt nhất khi người vận hành tự tay thao tác thiết bị thay vì chỉ đứng xem.</p>
+  </div>
+  <div class="page-footer">50</div>
+</section>
+<script data-luka-print-fit="1">
+(function () {
+    var SLACK = 12;
+    var sizes = {};
+    function px(v) { var n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; }
+    function fit() {
+        if (window.matchMedia && window.matchMedia('print').matches) return;
+        var pages = document.querySelectorAll('section.pdf-page');
+        if (!pages.length) return;
+        var css = '@media print {\n' +
+            'html, body { margin: 0 !important; padding: 0 !important; background: none !important; }\n' +
+            '.pdf-page { margin: 0 !important; border: none !important; border-radius: 0 !important; ' +
+            'box-shadow: none !important; }\n' +
+            '* { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }\n';
+        var pageRules = '';
+        for (var i = 0; i < pages.length; i++) {
+            var s = pages[i], name = 'luka-fit-' + (i + 1), r = s.getBoundingClientRect();
+            var cs = getComputedStyle(s);
+            var full = px(cs.getPropertyValue('--page-width')) || px(cs.maxWidth);
+            if (!(full && r.width < full - 1) && r.width > 0) {
+                sizes[name] = [Math.ceil(r.width), Math.ceil(r.height)];
+            }
+            var size = sizes[name];
+            if (size) {
+                pageRules += '@page ' + name + ' { size: ' + size[0] + 'px ' + (size[1] + SLACK) +
+                    'px; margin: 0; }\n';
+                css += 'section.pdf-page[data-luka-page="' + name + '"] { min-height: ' + (size[1] + SLACK - 2) +
+                    'px !important; }\n';
+            } else {
+                var w = Math.ceil(full || r.width);
+                var ratio = w > 1100 ? 0.7071 : 1.4142;
+                pageRules += '@page ' + name + ' { size: ' + w + 'px ' + Math.round(w * ratio) +
+                    'px; margin: 0; }\n';
+            }
+            s.setAttribute('data-luka-page', name);
+            s.style.setProperty('page', name);
+            s.style.setProperty('break-after', 'page');
+        }
+        var st = document.getElementById('luka-print-fit-pages');
+        if (!st) {
+            st = document.createElement('style');
+            st.id = 'luka-print-fit-pages';
+            document.head.appendChild(st);
+        }
+        st.textContent = pageRules + css + '}\n';
+    }
+    function later(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
+    function settle() {
+        var mj = window.MathJax && window.MathJax.startup && window.MathJax.startup.promise;
+        var fonts = document.fonts ? document.fonts.ready : null;
+        return Promise.all([Promise.resolve(fonts), Promise.resolve(mj)]).then(fit, fit);
+    }
+    var timer = null;
+    window.addEventListener('resize', function () {
+        clearTimeout(timer);
+        timer = setTimeout(fit, 200);
+    });
+    window.addEventListener('beforeprint', fit);
+    window.addEventListener('load', function () {
+        settle().then(function () { return later(1000); }).then(fit)
+            .then(function () { return later(3000); }).then(fit);
+    });
+    fit();
+})();
+</script>
+</body>
+</html>

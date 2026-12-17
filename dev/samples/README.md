@@ -83,6 +83,8 @@ Cẩm nang tiếng Anh dài 50 trang về lọc nước, **hoàn toàn hư cấu
 
 Dựng lại tệp PDF bằng `python -B dev/make_long_doc_test_pdf.py` (chỉ cần PyMuPDF và Pillow).
 
+Bản dịch mẫu: `hydrogen_vi_long-doc-flow-test.html` là kết quả dịch tệp PDF này bằng skill trên Gemini Task, dùng mô hình **Gemini Hydrogen**, có bật dịch chữ trên ảnh (2026-12-18). Kết quả đối chiếu ở cuối mục này.
+
 | Trang | Nội dung | Kết quả mong đợi |
 |---|---|---|
 | — | 50 trang, mặc định tối đa 20 trang mỗi khúc | `plan-chunks` chia 3 khúc: 1–17, 18–34, 35–50; `chunk_01.pdf` kèm trang 18, `chunk_02.pdf` kèm trang 35 để nhìn tới |
@@ -99,9 +101,21 @@ Mọi trang (trừ trang 27) có tiêu đề chạy đầu trang và số trang 
 
 ### Kết quả chạy thử (2026-12-18)
 
-Chạy mô phỏng bằng Claude (Agent chính cùng 7 subagent: 3 Dịch, 1 Dịch ảnh, 3 Layout), dùng đúng 3 brief mẫu của `si_long_doc.md`, chỉ dịch câu đầu mỗi trang cùng các phần đặc biệt để tiết kiệm token:
+Chạy mô phỏng bằng Claude (Agent chính cùng 7 subagent: 3 Dịch, 1 Dịch ảnh, 3 Layout), dùng đúng 3 brief mẫu của `si_long_doc.md`, chỉ dịch câu đầu mỗi trang cùng các phần đặc biệt để tiết kiệm token. Lần này còn dùng cách nối khúc cũ (khúc trước ghi nửa sau câu vắt vào tệp `chunk_XX_carry.md`), đã bỏ sau đó:
 
 - Mọi tình huống trong bảng trên đều đúng. `check-chunks` và `pack_html.py --plan` đạt ngay lần đầu (50/50 trang, 9 mục Auto-QA). `glossary.md` tăng dần qua 3 khúc (6 → 8 → 11 mục).
 - Không subagent nào đọc `si_long_doc.md` hay mở PDF gốc; mọi đường dẫn đều lấy từ manifest khúc.
 - Dịch ảnh: cả 3 ảnh đạt, nhưng lần `apply` đầu (`erase_mode: auto`) còn bóng mờ của chữ gốc, vì màu nền OCR ước lượng tối hơn nền thật (223 so với 246); subagent phải dùng đủ 3 lần `apply`.
 - Mỗi subagent tốn khoảng 86–116 nghìn token, phần lớn để đọc `si_*.md` và PDF khúc.
+
+### Bản dịch Gemini Hydrogen (2026-12-18)
+
+- Đạt mọi tình huống trong bảng trên:
+  - đủ 50 trang, không sót `<!-- cont -->` hay thẻ trung gian;
+  - câu vắt 10→11 trong khúc 1 và **17→18 ở ranh giới khúc 1/2** đều liền mạch, không lặp, không mất chữ ("…sẽ tăng" / "đều đặn khi các hạt tích tụ…"); trang 18 mở bằng `<p style="text-indent: 0;">`;
+  - Bảng 3 ở trang 35 lặp lại đúng hàng tiêu đề đã dịch ở trang 34;
+  - 3 ảnh đều đã dịch nhãn, xóa sạch chữ gốc, không còn `fig-labels`;
+  - sơ đồ trang 12 dựng bằng HTML/CSS; trang scan 27 được dịch đủ; chú thích chân trang trang 8 và công thức trang 30 đúng.
+- Lỗi nhỏ:
+  - tiêu đề "Testing" dịch khác nhau giữa hai khúc: "10. Kiểm nghiệm" (khúc 1) và "40. Thử nghiệm" (khúc 3); 8 tiêu đề lặp lại còn lại thống nhất;
+  - trang scan 27 bị thêm tiêu đề chạy, trong khi trang gốc không có.
