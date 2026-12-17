@@ -1,5 +1,7 @@
 # skill-luka-loop
 
+Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML tiếng Việt, giữ nguyên bố cục, hình ảnh và công thức.
+
 <p align="center">
   <img src="demo/demo-2.png" alt="Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)">
    <br><em>Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ nguyên bố cục do skill-luka-loop tạo ra (phải).</em>
@@ -7,30 +9,48 @@
 
 > [!TIP]
 > ### ⬇️ Tải Skill Luka Loop: [skill-luka-loop.zip](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip)
-> Luôn là bản mới nhất. Tải tệp này về máy, **không cần giải nén**, rồi tải lên Gemini Task theo hướng dẫn bên dưới.
+> Luôn là bản mới nhất. Tải tệp này về máy, **không cần giải nén**, rồi tải lên Gemini Task theo [hướng dẫn cài đặt](#cài-đặt-skill) bên dưới.
 
-**Lưu ý quan trọng**: Người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google. Xem thêm chính sách của Google tại đây: [https://policies.google.com/terms/generative-ai/use-policy](https://policies.google.com/terms/generative-ai/use-policy)
+> [!IMPORTANT]
+> Người dùng không nên tải lên nội dung vi phạm bản quyền hoặc các chính sách khác của Google. Xem thêm chính sách của Google tại đây: [https://policies.google.com/terms/generative-ai/use-policy](https://policies.google.com/terms/generative-ai/use-policy)
 
-Ưu điểm chính:
+## Ưu điểm chính
 - Giúp **cải thiện chất lượng**, bao gồm cả bản dịch & cách trình bày;
 - Rất **nhỏ gọn**, chỉ khoảng 280 KB, dễ dùng với cả người không rành về công nghệ;
 - Tận dụng được **ngưỡng miễn phí cao** của Gemini, tài khoản trả phí hay miễn phí đều dùng được;
 - Bảo toàn **định dạng tốt**, bao gồm bố cục, hình ảnh & công thức toán học phức tạp;
 - Có thể **dịch liền mạch** nguyên một cuốn lên đến 500 trang(*), giữ thuật ngữ ngầm xuyên suốt trong quá trình dịch;
-- Có khả năng **dịch được chữ nằm trong ảnh** khi được yêu cầu (xem thêm `Câu lệnh cần biết` bên dưới);
-- Có thể **chia cuốn sách lớn thành các chương** nhỏ hơn khi được yêu cầu (xem thêm `Câu lệnh cần biết` bên dưới);
+- Có khả năng **dịch được chữ nằm trong ảnh** khi được yêu cầu (xem thêm [Câu lệnh cần biết](#câu-lệnh-cần-biết) bên dưới);
+- Có thể **chia cuốn sách lớn thành các chương** nhỏ hơn khi được yêu cầu (xem thêm [Câu lệnh cần biết](#câu-lệnh-cần-biết) bên dưới);
 
-Lưu ý (*): Việc dịch dài cả 500 trang không được khuyến nghị trên tài khoản miễn phí do giới hạn tài nguyên. Với kiểu tài khoản này bạn chỉ nên dịch dài liên tục tối đa **100 trang** (vì có thể hết hạn mức 5h giữa chừng). Ngoài ra nếu muốn sớm có tài liệu để đọc, bạn nên chia cuốn sách thành các chương để dịch dần.
+> [!NOTE]
+> (*) Việc dịch dài cả 500 trang không được khuyến nghị trên tài khoản miễn phí do giới hạn tài nguyên. Với kiểu tài khoản này bạn chỉ nên dịch dài liên tục tối đa **100 trang** (vì có thể hết hạn mức 5h giữa chừng). Ngoài ra nếu muốn sớm có tài liệu để đọc, bạn nên chia cuốn sách thành các chương để dịch dần.
 
-Thông tin thêm:
+## Thông tin thêm
 - Tốc độ dịch dao động trong khoảng 20 - 40s / trang, con số thực tế còn tùy thuộc mức độ phức tạp của nội dung, có dịch cả hình hay không;
 - Với cuốn sách dài, người dùng có thể giao nhiệm vụ cho Gemini Task sau đó tắt máy làm việc khác, vài tiếng sau vào lại nhận kết quả;
 - Ở thời điểm hiện tại, dịch 100 trang hết khoảng 5% ngưỡng tuần trên tài khoản miễn phí. Con số có thể thay đổi tùy theo chính sách của Gemini;
 
-Câu lệnh cần biết:
-- `Dịch sang tiếng Việt.`: mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví dụ hình đại diện ở trên là sử dụng câu lệnh này;
-- `Chia cuốn sách này thành các chương.`: để chia tài liệu lớn thành các phần nhỏ hơn, và dịch dần thay vì dịch luôn cả cuốn;
-- `Dịch sang tiếng Việt, dịch cả hình.`: một số tài liệu có nhiều nhãn (label) trên hình ảnh, nếu bạn muốn vừa giữ định dạng gốc vừa _dịch cả chữ nằm bên trong hình_ thì sử dụng câu lệnh này. Một lưu ý nhỏ là dịch cả hình sẽ tốn thời gian hơn (tùy thuộc vào mức độ phức tạp của hình & số lượng hình), ngoài ra nếu AI thấy hình đã dịch chưa được tốt thì nó sẽ quay về dùng hình gốc để đảm bảo chất lượng.
+## Câu lệnh cần biết
+Bấm nút sao chép ở góc mỗi khung rồi dán vào ô nhập của Gemini Task.
+
+### Dịch giữ nguyên định dạng
+```text
+Dịch sang tiếng Việt.
+```
+Mặc định công cụ sẽ dịch giữ định dạng như bản gốc cho bạn, ví dụ hình đại diện ở trên là sử dụng câu lệnh này.
+
+### Chia sách thành các chương
+```text
+Chia cuốn sách này thành các chương.
+```
+Để chia tài liệu lớn thành các phần nhỏ hơn, và dịch dần thay vì dịch luôn cả cuốn (xem thêm [Cách chia một cuốn sách lớn thành các chương](#cách-chia-một-cuốn-sách-lớn-thành-các-chương)).
+
+### Dịch cả chữ trong hình
+```text
+Dịch sang tiếng Việt, dịch cả hình.
+```
+Một số tài liệu có nhiều nhãn (label) trên hình ảnh, nếu bạn muốn vừa giữ định dạng gốc vừa _dịch cả chữ nằm bên trong hình_ thì sử dụng câu lệnh này. Một lưu ý nhỏ là dịch cả hình sẽ tốn thời gian hơn (tùy thuộc vào mức độ phức tạp của hình & số lượng hình), ngoài ra nếu AI thấy hình đã dịch chưa được tốt thì nó sẽ quay về dùng hình gốc để đảm bảo chất lượng.
 
 <p align="center">
   <img src="images/09.png" alt="Ví dụ về một hình được dịch">
@@ -48,7 +68,9 @@ Một khác biệt đáng kể nữa giữa Gemini Task và khung chat thông th
 
 Tiếp theo là các bước cần thao tác để nhập Skill cho Gemini, giúp bạn dịch các tài liệu khoa học từ Anh sang Việt dễ dàng hơn.
 
-## Video hướng dẫn
+## Cài đặt Skill
+
+### Video hướng dẫn
 Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn từng bước bên dưới.
 
 <p align="center">
@@ -58,52 +80,58 @@ Bạn có thể xem video ngắn dưới đây, hoặc đọc hướng dẫn t�
    <br><em>Bấm vào ảnh để xem video hướng dẫn trên YouTube.</em>
 </p>
 
-## Bước 1: Truy cập trang chính thức
+### Bước 1: Truy cập trang chính thức
 Địa chỉ: [https://gemini.google.com/](https://gemini.google.com/)
 
-Click chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**
+Bấm chọn **Tùy chỉnh** > **Kỹ năng** > **Tạo**.
+
 <p align="center">
-  <img src="images/01.png" alt="Bước 1">
-   <br><em>Bước 1.</em>
+  <img src="images/01.png" alt="Bước 1: Tùy chỉnh > Kỹ năng > Tạo">
 </p>
 
-## Bước 2: Click Tải lên > Chọn tệp
+### Bước 2: Bấm Tải lên > Chọn tệp
 Ở bước này bạn chọn tệp `skill-luka-loop.zip` vừa tải xuống khi nãy.
- 
+
 <p align="center">
-  <img src="images/02.png" alt="Bước 2">
-   <br><em>Bước 2.</em>
+  <img src="images/02.png" alt="Bước 2: Tải lên > Chọn tệp">
 </p>
 
-## Bước 3: Cuối cùng click `Tạo` để nhập Skill vào Gemini
+### Bước 3: Cuối cùng bấm `Tạo` để nhập Skill vào Gemini
+
 <p align="center">
-  <img src="images/03-01.png" alt="Bước 3">
-   <br><em>Bước 3.</em>
+  <img src="images/03-01.png" alt="Bước 3: bấm Tạo">
 </p>
 
-Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn sẽ thấy skill đã được cài đặt.
+Bạn thấy thông báo: `Đã tạo kỹ năng` là OK. F5 lại trang bạn sẽ thấy Skill đã được cài đặt.
 
-## Bước 4: Dịch với Skill đã nạp
+## Dịch tài liệu
+
 <p align="center">
-  <img src="images/04.png" alt="Bước 4">
-   <br><em>Bước 4.</em>
+  <img src="images/04.png" alt="Dịch với Skill đã nạp">
 </p>
 
-Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt.` là nó sẽ tạo trang HTML bản dịch cho bạn. PS: HTML là định dạng web, mở được bằng bất kỳ trình duyệt nào (Chrome, Safari, Cốc Cốc, Firefox, v.v..).
+Bây giờ bạn vào mục `Nhiệm vụ` (Task) trên Gemini tải lên một file PDF và gõ: `Dịch sang tiếng Việt.` là nó sẽ tạo trang HTML bản dịch cho bạn. HTML là định dạng web, mở được bằng bất kỳ trình duyệt nào (Chrome, Safari, Cốc Cốc, Firefox, v.v..).
 
 Khi xong, bạn có thể đọc bản dịch ngay trong luồng làm việc của Gemini Task, hoặc tải file `.html` về và mở bằng trình duyệt. Nếu cần bản PDF, dùng In (Ctrl+P) > Lưu thành PDF, tuy nhiên bản HTML vẫn thường có định dạng tốt hơn nhiều.
 
-Để Skill nạp nhanh hơn bạn có thể chỉ đích danh Skill cần dùng (vì một tài khoản có thể có nhiều Skill) bằng cách gõ `@` rồi chọn `skill-luka-loop`.
+> [!TIP]
+> Để Skill nạp nhanh hơn bạn có thể chỉ đích danh Skill cần dùng (vì một tài khoản có thể có nhiều Skill) bằng cách gõ `@` rồi chọn `skill-luka-loop`.
 
-Đối với tài khoản Gemini trả phí, cách gọi Skill lại hơi khác, bạn có khu vực Task (hoặc tên cũ là Spark) riêng, phải click vào đó mới vào được (tài khoản miễn phí thì button chat và Task (Nhiệm vụ) nằm ngay giao diện chính). Sau khi vào Task, Skill được gọi bằng dấu `/` chứ không phải `@` (PS: tôi không hiểu vì sao Gemini lại thiết kế như vậy, kể ra mà chung cách sử dụng thì tốt hơn, chính tài khoản trả phí đang cần nhiều thao tác hơn mới vào được phần Task).
+<details>
+<summary><b>Dùng tài khoản Gemini trả phí?</b></summary>
+<br>
+
+Đối với tài khoản Gemini trả phí, cách gọi Skill lại hơi khác, bạn có khu vực Task (hoặc tên cũ là Spark) riêng, phải bấm vào đó mới vào được (tài khoản miễn phí thì nút chat và Task (Nhiệm vụ) nằm ngay giao diện chính). Sau khi vào Task, Skill được gọi bằng dấu `/` chứ không phải `@`.
 
 <p align="center">
   <img src="images/08.png" alt="Cách vào Task ở Gemini trả phí">
    <br><em>Cách vào Task ở Gemini trả phí.</em>
 </p>
 
+</details>
+
 ## Cách chia một cuốn sách lớn thành các chương
-Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy gửi yêu cầu: `Chia cuốn sách này ra các chương`.
+Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn hãy gửi yêu cầu: `Chia cuốn sách này thành các chương.`
 
 <p align="center">
   <img src="images/05.png" alt="Cuốn Algorithms của Giáo sư Jeff Erickson">
@@ -114,7 +142,8 @@ Tính năng này đặc biệt hữu ích nếu bạn chỉ muốn dịch một 
 
 Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là **45MB**. Nếu sách của mọi người lớn hơn dung lượng này, cách tốt nhất là chia nó ra, cách chia đơn giản nhất là bật file PDF bằng trình duyệt, nhấn Ctrl + P, rồi chọn khoảng trang muốn lấy.
 
-**Lưu ý**: Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
+> [!NOTE]
+> Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
 
 ## Ngưỡng hay hạn mức sử dụng là gì?
 Mỗi tài khoản Gemini đều có ngưỡng sử dụng nhất định, bất kể là miễn phí hay trả phí. Mọi người có thể vào mục này để biết mình đã sử dụng bao nhiêu, và còn lại bao nhiêu:
@@ -125,25 +154,28 @@ Mỗi tài khoản Gemini đều có ngưỡng sử dụng nhất định, bất
 </p>
 
 Có 2 thông tin:
-- Hạn mức sử dụng hiện tại: mỗi 5h nó lại làm mới, con số % cho biết bạn đang dùng bao nhiêu, và thời điểm nào thì được cấp lại;
-- Hạn mức hàng tuần: cái này thì phải một tuần Gemini mới reset lại, con số cho biết bạn đã dùng bao nhiêu so với hạn mức tuần của bạn & có cả thông tin ngày cấp mới;
+- **Hạn mức sử dụng hiện tại**: mỗi 5h nó lại làm mới, con số % cho biết bạn đang dùng bao nhiêu, và thời điểm nào thì được cấp lại;
+- **Hạn mức hàng tuần**: cái này thì phải một tuần Gemini mới reset lại, con số cho biết bạn đã dùng bao nhiêu so với hạn mức tuần của bạn & có cả thông tin ngày cấp mới;
 
 Để dễ hiểu thì hạn mức sử dụng giống như kiểu hồi sinh viên mọi người được bố mẹ cho bao nhiêu tiền để dùng vậy, và trong khoảng thời gian nhất định chỉ được phép dùng ngần ấy thôi.
 
 Nhìn chung thì với tài khoản miễn phí cũng không quá ảnh hưởng, mọi người có thể đổi sang tài khoản gmail khác nếu lỡ hết ngưỡng của tài khoản đang dùng.
 
-## Xóa SKILL
-Nếu muốn xóa SKILL, bạn vào mục `Tùy chỉnh` > `Kỹ năng` và xóa nó đi. Khi xóa Skill các tính năng của skill-luka-loop sẽ không áp dụng cho tài khoản của bạn nữa. Nôm na thì nó giống như mình gỡ một phần mềm khỏi máy tính vậy.
+## Quản lý Skill
+
+### Xóa Skill
+Nếu muốn xóa Skill, bạn vào mục `Tùy chỉnh` > `Kỹ năng` và xóa nó đi. Khi xóa Skill các tính năng của skill-luka-loop sẽ không áp dụng cho tài khoản của bạn nữa. Nôm na thì nó giống như mình gỡ một phần mềm khỏi máy tính vậy.
 
 <p align="center">
-  <img src="images/06.png" alt="Xóa SKILL">
-   <br><em>Xóa SKILL.</em>
+  <img src="images/06.png" alt="Xóa Skill">
+   <br><em>Xóa Skill.</em>
 </p>
 
-## Cập nhật SKILL
-SKILL không tự động cập nhật, nếu bạn muốn cập nhật lên phiên bản mới nhất của `skill-luka-loop`, đầu tiên bạn hãy xóa phiên bản cũ trước, rồi tải lên phiên bản mới là được.
+### Cập nhật Skill
+> [!TIP]
+> Skill không tự động cập nhật, nếu bạn muốn cập nhật lên phiên bản mới nhất của `skill-luka-loop`, đầu tiên bạn hãy xóa phiên bản cũ trước, rồi [tải](https://github.com/kiencang/skill-luka-loop/releases/latest/download/skill-luka-loop.zip) và tải lên phiên bản mới là được.
 
-## Phiên bản
+### Phiên bản
 Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói tải về; các thay đổi của từng phiên bản xem ở [CHANGELOG.md trên GitHub](https://github.com/kiencang/skill-luka-loop/blob/main/CHANGELOG.md).
 
 ## Nguồn gốc
@@ -152,15 +184,19 @@ Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói t�
 ## Tuyên bố từ chối trách nhiệm
 Công cụ này có thể được sử dụng cho mục đích nghiên cứu và học tập cá nhân.
 
-Bản dịch do AI tạo nên có thể có sai sót; với tài liệu y khoa, pháp lý hoặc có số liệu quan trọng, hãy đối chiếu với bản gốc trước khi sử dụng.
+> [!CAUTION]
+> Bản dịch do AI tạo nên có thể có sai sót; với tài liệu y khoa, pháp lý hoặc có số liệu quan trọng, hãy đối chiếu với bản gốc trước khi sử dụng.
 
 `skill-luka-loop` cũng như người phát triển nó không đưa ra bất kỳ bảo đảm rõ ràng hay ngụ ý nào, cũng như không tuyên bố rằng công cụ sẽ vận hành hoàn hảo, chính xác hoặc cập nhật. Người phát triển sẽ không chịu trách nhiệm cho bất kỳ tổn thất hay thiệt hại nào phát sinh trực tiếp hoặc gián tiếp liên quan đến hoặc phát sinh từ việc sử dụng công cụ này.
 
 ---
 
-Phần thông tin kỹ thuật & giấy phép của bên thứ ba.
+## Thông tin kỹ thuật & giấy phép
 
-## Về bộ tách hình
+<details>
+<summary><b>Về bộ tách hình</b></summary>
+<br>
+
 Công cụ dùng PyMuPDF trước, vì đó là thư viện gốc bên Luka-Loop và đã được tối ưu để tách hình chính xác. Nếu máy ảo không cài được PyMuPDF, công cụ tự chuyển sang **bộ dự phòng** (pypdf + pdfplumber + Pillow + pdftoppm) mà bạn không phải làm gì thêm.
 
 Hai bộ dùng chung một mã tách hình. Đo trên 4.236 trang bài báo khoa học của bộ dữ liệu DocLayNet (1.702 hình có nhãn), bộ dự phòng **không kém** PyMuPDF, nhưng **chậm hơn khoảng 5 lần** (tuy nhiên việc chậm hơn này KHÔNG gây chờ đợi lâu thêm đáng kể về mặt giá trị tuyệt đối, với 30 hình trong tài liệu, bạn chỉ phải chờ thêm khoảng 15 giây):
@@ -177,7 +213,12 @@ Bảng trên đo riêng bước tách hình tự động. Trong quá trình dị
 
 Với những trang có biểu đồ cực dày nét vẽ, bộ dự phòng không tự tách mà để Agent chụp trang rồi tự cắt hình, nên không bị treo. Chi tiết theo từng tập dữ liệu xem ở [báo cáo chất lượng](https://github.com/kiencang/skill-luka-loop/blob/main/dev/quality.md).
 
-## Giấy phép & Thành phần bên thứ ba
+</details>
+
+<details>
+<summary><b>Giấy phép & Thành phần bên thứ ba</b></summary>
+<br>
+
 Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE). Kho này không chứa mã của thư viện bên thứ ba nào; các thư viện chỉ được cài hoặc gọi khi chạy và thuộc giấy phép riêng của chúng:
 
 - **PyMuPDF** (bộ xử lý PDF chính): **GNU AGPL-3.0** hoặc giấy phép thương mại của Artifex. Khi chạy cùng PyMuPDF, việc sử dụng tuân theo điều khoản AGPL-3.0.
@@ -186,3 +227,5 @@ Mã nguồn của `skill-luka-loop` phát hành theo [Giấy phép MIT](LICENSE)
 - Trang HTML bản dịch tải MathJax (Apache-2.0) từ jsDelivr và phông chữ từ Google Fonts.
 
 Chi tiết xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+</details>
