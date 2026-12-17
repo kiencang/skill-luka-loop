@@ -123,12 +123,17 @@ python3 -B scripts/extract_pdf_assets.py check-chunks --plan 'work/chunks/plan.j
    - thẻ trang mở mà không đóng, đóng lạc, đóng sai số, trang trùng;
    - trang ngoài khoảng của khúc (`unexpected page markers outside …`): bắt trường hợp lỡ dịch trang nhìn tới hoặc đánh số theo PDF khúc;
    - thiếu trang, sai thứ tự, trang rỗng.
-3. Đạt thì in:
+3. Mối nối câu vắt ở mỗi ranh giới khúc (`_check_chunk_seams`). Trang `end_page` của khúc trước "kết thúc bằng `<!-- cont -->`" nếu thẻ đứng cuối sau khi bỏ các khối `[FN]`/`[FOOTER]` ở đuôi; trang `start_page` của khúc sau "mở bằng `<!-- cont -->`" nếu thẻ đứng đầu sau khi bỏ `[HEADER]`. Thẻ `cont` giữa hai trang trong cùng một khúc không bị kiểm ở đây.
+   - Khúc trước có `cont`, khúc sau không → **lỗi**, giao lại khúc sau; nếu `chunk_XX_carry.md` thiếu hoặc rỗng thì thông báo bảo dịch lại khúc trước trước (để có tệp mảnh câu), rồi mới tới khúc sau.
+   - Khúc sau có `cont`, khúc trước không → **lỗi**, giao lại khúc sau (bỏ qua tệp mảnh câu cũ nếu còn).
+   - Cả hai có `cont` → mối nối đủ, kể cả khi không còn tệp mảnh câu. Nếu tệp còn mà chữ sau `cont` ở khúc sau không bắt đầu bằng đúng nội dung tệp (so sau khi gộp khoảng trắng) → chỉ **cảnh báo**, in `[CHUNKS MD WARN] …` ngay sau dòng PASS và trả về trong `seam_warnings`.
+   - Không bên nào có `cont` → bỏ qua, tệp mảnh câu còn sót cũng vô hại.
+4. Đạt thì in:
    - `[CHUNKS MD PASS] Chunks: K/K | Pages: N/N | Has LaTeX: yes|no | Fig-label blocks: M | Glossary entries: G`
    - `Sample pages for Global CSS (S pages): …`: ít nhất 10 trang (`_select_css_sample_pages`): trang đầu, trang thân bài đầu tiên có `>= 80` từ, trang đầu tiên có bảng / hình / callout / công thức khối / chú thích, trang cuối, rồi lấp các khoảng trống lớn nhất (ưu tiên trang `>= 50` từ gần giữa khoảng).
    - Nếu có `[FIG-LABELS]`: ghi `work/chunks/fig_labels.json` (`{count, figures: [{file, page, chunk_id, labels}]}`) và in `Figure labels index (F figures, optional Step 2.5): …`. Không có thì xóa tệp cũ nếu còn.
    - Chia các mục có tệp ảnh thật trong `<work_dir>/assets/` thành lô cân bằng `<= 8` (`_write_fig_batches`, cùng công thức với chia khúc; vd 18 ảnh → 6 + 6 + 6): ghi `work/chunks/fig_batch_XX.json` (`{batch, batch_count, figures: [...]}`), xóa tệp lô cũ trước, rồi in `Figure batches for Step 2.5 (B batches, <= 8 figures each[; n left out: no image file in assets/]): work/chunks/fig_batch_01.json .. fig_batch_B.json` hoặc `Figure batches for Step 2.5: none`. Mục bị để ngoài (`"file": null` hoặc không có tệp) giữ ảnh gốc kèm `fig-labels`.
-4. Lỗi thì Agent chính giao sửa đúng khúc bị nêu rồi chạy lại `check-chunks`.
+5. Lỗi thì Agent chính giao sửa đúng khúc bị nêu rồi chạy lại `check-chunks`.
 
 ### Mục 3 — Bước 2.5: dịch chữ trên ảnh (chỉ khi người dùng bật)
 

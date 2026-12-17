@@ -43,6 +43,13 @@ _PAGE_CLOSE_RX = re.compile(r"<!--\s*/p:\s*(\d+)\s*-->", re.IGNORECASE)
 _PAGE_TAG_RX = re.compile(r"<!--\s*(/?)p:\s*(\d+)\s*-->", re.IGNORECASE)
 _PAGE_ID_RX = re.compile(r"^pdf-page-(\d+)$")
 _FIG_BATCH_NAME_RX = re.compile(r"^fig_batch_\d+\.json$")
+_CONT_RX = re.compile(r"<!--\s*cont\s*-->", re.IGNORECASE)
+_TRAILING_CONT_RX = re.compile(r"<!--\s*cont\s*-->\s*$", re.IGNORECASE)
+_LEADING_HEADER_RX = re.compile(r"^\s*\[HEADER\].*?\[/HEADER\]", re.IGNORECASE | re.DOTALL)
+_TRAILING_FN_FOOTER_RX = re.compile(
+    r"(?:\[FN\](?:(?!\[FN\]).)*?\[/FN\]|\[FOOTER\](?:(?!\[FOOTER\]).)*?\[/FOOTER\])\s*$", re.IGNORECASE | re.DOTALL
+)
+_WS_RX = re.compile(r"\s+")
 
 _FENCED_CODE_RX = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
 _INLINE_CODE_RX = re.compile(r"`[^`\n]+`")
@@ -499,6 +506,91 @@ def _parse_md_pages(md_text: str, chunk_id: str, start_page: int, end_page: int)
     return pages, errors
 
 
+def _page_opens_with_cont(page_md: str) -> tuple[bool, str]:
+    """Whether a page block opens with `<!-- cont -->` (after any [HEADER]); also returns the text after it."""
+    body = page_md
+    while True:
+        m = _LEADING_HEADER_RX.match(body)
+        if not m:
+            break
+        body = body[m.end() :]
+    body = body.lstrip()
+    m = _CONT_RX.match(body)
+    return (True, body[m.end() :]) if m else (False, "")
+
+
+def _page_ends_with_cont(page_md: str) -> bool:
+    """Whether a page block ends with `<!-- cont -->`, ignoring trailing [FN]/[FOOTER] blocks (si_translation rule)."""
+    body = page_md.rstrip()
+    while True:
+        m = _TRAILING_FN_FOOTER_RX.search(body)
+        if not m:
+            break
+        body = body[: m.start()].rstrip()
+    return bool(_TRAILING_CONT_RX.search(body))
+
+
+def _check_chunk_seams(
+    chunks: list[dict[str, Any]], chunk_pages: dict[str, dict[int, str]], chunks_dir: Path, root: Path
+) -> tuple[list[str], list[str]]:
+    """Pair the `<!-- cont -->` at each chunk boundary with the carry file the next chunk must open with.
+
+    Returns (errors, warnings). A sentence split across chunks is translated whole by the earlier chunk, which ends its
+    last page with `<!-- cont -->` and writes the rest of the sentence to `<id>_carry.md`; the next chunk opens its
+    first page with `<!-- cont -->` plus that text verbatim. Only a broken seam is an error: once both sides carry the
+    marker the carry file is no longer needed, and wording that differs from it is only a warning.
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+    for prev, nxt in zip(chunks, chunks[1:]):
+        prev_pages, next_pages = chunk_pages.get(prev["id"]), chunk_pages.get(nxt["id"])
+        end_page, start_page = prev["end_page"], nxt["start_page"]
+        if not prev_pages or not next_pages or end_page not in prev_pages or start_page not in next_pages:
+            continue
+        carry_rel = _rel_posix(chunks_dir / f"{prev['id']}_carry.md", root)
+        prev_ends = _page_ends_with_cont(prev_pages[end_page])
+        next_opens, after_cont = _page_opens_with_cont(next_pages[start_page])
+        carry_text = ""
+        if prev_ends or next_opens:
+            try:
+                carry_path = _resolve_workspace_input_file(
+                    carry_rel, f"{prev['id']} carry file", max_bytes=MAX_CHUNK_TEXT_BYTES, repo_root=root
+                )
+                carry_text = carry_path.read_text(encoding="utf-8-sig").strip()
+            except FileNotFoundError:
+                carry_text = ""
+        if prev_ends and not next_opens:
+            if carry_text:
+                fix = (
+                    f"re-translate {nxt['id']} (open page {start_page} with <!-- cont --> and the text of "
+                    f"{carry_rel})"
+                )
+            else:
+                fix = (
+                    f"{carry_rel} is missing or empty, so re-translate {prev['id']} first (it writes the rest of "
+                    f"that sentence there), then {nxt['id']}"
+                )
+            errors.append(
+                f"{nxt['id']}: {prev['id']} ends page {end_page} with <!-- cont --> but page {start_page} does not "
+                f"open with it: {fix}"
+            )
+        elif next_opens and not prev_ends:
+            errors.append(
+                f"{nxt['id']}: page {start_page} opens with <!-- cont --> but {prev['id']} page {end_page} does not "
+                f"end with it: re-translate {nxt['id']} (page {start_page} starts a new sentence; ignore any old "
+                f"{carry_rel})"
+            )
+        elif prev_ends and next_opens and carry_text:
+            want = _WS_RX.sub(" ", carry_text)
+            got = _WS_RX.sub(" ", after_cont).strip()
+            if not got.startswith(want):
+                warnings.append(
+                    f"{nxt['id']}: page {start_page} does not open with the exact text of {carry_rel} "
+                    f"(the sentence may be repeated or cut); check the seam between pages {end_page} and {start_page}"
+                )
+    return errors, warnings
+
+
 def _has_latex_outside_code(md_text: str) -> bool:
     stripped = _FENCED_CODE_RX.sub("", md_text)
     stripped = _INLINE_CODE_RX.sub("", stripped)
@@ -717,6 +809,7 @@ def check_md_chunks(
     fig_label_entries: list[dict[str, Any]] = []
     total_checked_pages = 0
     all_pages_md: dict[int, str] = {}
+    chunk_pages: dict[str, dict[int, str]] = {}
 
     for ch in chunks:
         cid = ch["id"]
@@ -734,6 +827,7 @@ def check_md_chunks(
         errors.extend(page_errs)
         total_checked_pages += len(pages)
         all_pages_md.update(pages)
+        chunk_pages[cid] = pages
         for pno in sorted(pages):
             fig_label_entries.extend(_extract_page_fig_labels(pages[pno], pno, cid))
         if _has_latex_outside_code(md_text):
@@ -756,6 +850,9 @@ def check_md_chunks(
                     raise ValueError(f"Refusing oversized --glossary file: {g_raw}")
                 g_text = Path(g_abs).read_text(encoding="utf-8-sig")
                 glossary_entries = sum(1 for ln in g_text.splitlines() if _GLOSSARY_ITEM_RX.match(ln))
+
+    seam_errors, seam_warnings = _check_chunk_seams(chunks, chunk_pages, safe_plan.parent, root)
+    errors.extend(seam_errors)
 
     if errors:
         bullet_list = "\n".join(f"  - {e}" for e in errors)
@@ -788,6 +885,8 @@ def check_md_chunks(
         f"[CHUNKS MD PASS] Chunks: {len(chunks)}/{len(chunks)} | Pages: {total_checked_pages}/{total_pages} | "
         f"Has LaTeX: {latex_flag} | Fig-label blocks: {fig_label_blocks} | Glossary entries: {glossary_entries}"
     )
+    for warning in seam_warnings:
+        print(f"[CHUNKS MD WARN] {warning}")
     print(f"Sample pages for Global CSS ({len(sample_pages)} pages): {sample_str}")
     if fig_labels_rel is not None:
         print(f"Figure labels index ({len(fig_label_entries)} figures, optional Step 2.5): {fig_labels_rel}")
@@ -811,6 +910,7 @@ def check_md_chunks(
         "fig_batches": fig_batches,
         "fig_labels_left_out": fig_skipped,
         "glossary_entries": glossary_entries,
+        "seam_warnings": seam_warnings,
         "sample_pages": [{"page": p, "reason": reason} for p, reason in sample_pages],
     }
 

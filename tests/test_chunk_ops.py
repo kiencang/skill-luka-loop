@@ -562,6 +562,145 @@ class TestCheckMdChunks(unittest.TestCase):
             self.assertEqual(sorted(chunks_dir.glob("fig_batch_*.json")), [])
 
 
+class TestChunkSeams(unittest.TestCase):
+    """check-chunks pairs the <!-- cont --> at each chunk boundary with the carry file (30 pages: 1-10, 11-20, 21-30)."""
+
+    REST = "dần đều khi các hạt tích tụ trên bề mặt màng."
+
+    def _plan(self, root: Path) -> Path:
+        manifest = _write_manifest(root, total_pages=30)
+        with contextlib.redirect_stdout(io.StringIO()):
+            chunk_ops.plan_chunks(manifest, out_dir=root / "work" / "chunks", max_pages=10, repo_root=root)
+        return root / "work" / "chunks" / "plan.json"
+
+    def _write_chunks(self, root: Path, plan_path: Path, bodies: dict[int, str]) -> None:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        for ch in plan["chunks"]:
+            blocks = []
+            for p in range(ch["start_page"], ch["end_page"] + 1):
+                body = bodies.get(p, f"[HEADER] Cẩm nang [/HEADER]\nNội dung trang {p}.\n[FOOTER] {p} [/FOOTER]")
+                blocks.append(f"<!-- p:{p} -->\n{body}\n<!-- /p:{p} -->")
+            (root / ch["md_file"]).write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
+
+    def _carry(self, root: Path, chunk_id: str, text: str) -> None:
+        (root / "work" / "chunks" / f"{chunk_id}_carry.md").write_text(text + "\n", encoding="utf-8", newline="\n")
+
+    def _check(self, root: Path, plan_path: Path) -> tuple[dict, str]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            res = chunk_ops.check_md_chunks(plan_path, glossary_path="", repo_root=root)
+        return res, buf.getvalue()
+
+    def _fail(self, root: Path, plan_path: Path) -> str:
+        with self.assertRaises(ValueError) as cm, contextlib.redirect_stdout(io.StringIO()):
+            chunk_ops.check_md_chunks(plan_path, glossary_path="", repo_root=root)
+        return str(cm.exception)
+
+    def _split_bodies(self, opening: str | None = None) -> dict[int, str]:
+        """Page 10 ends mid-sentence (before footnote and footer); page 11 opens with the carried rest."""
+        return {
+            10: "[HEADER] Cẩm nang [/HEADER]\nNếu lịch vệ sinh bị chậm trễ, độ chênh áp sẽ tăng<!-- cont -->\n"
+                "[FN] 1 Ghi chú. [/FN]\n[FOOTER] 10 [/FOOTER]",
+            11: "[HEADER] Cẩm nang [/HEADER]\n"
+                + (opening if opening is not None else f"<!-- cont -->{self.REST}")
+                + "\nCâu kế tiếp của trang 11.\n[FOOTER] 11 [/FOOTER]",
+        }
+
+    def test_seam_with_carry_copied_verbatim_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            bodies = self._split_bodies(opening="<!-- cont -->dần  đều khi các hạt\ntích tụ trên bề mặt màng.")
+            self._write_chunks(root, plan_path, bodies)
+            self._carry(root, "chunk_01", self.REST)
+            res, out = self._check(root, plan_path)
+            self.assertEqual(res["seam_warnings"], [])
+            self.assertIn("[CHUNKS MD PASS]", out)
+            self.assertNotIn("[CHUNKS MD WARN]", out)
+
+    def test_cont_inside_a_chunk_and_stale_carry_are_left_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            bodies = {
+                4: "Câu vắt sang trang sau<!-- cont -->\n[FOOTER] 4 [/FOOTER]",
+                5: "[HEADER] Cẩm nang [/HEADER]\n<!-- cont -->phần còn lại.",
+            }
+            self._write_chunks(root, plan_path, bodies)
+            self._carry(root, "chunk_02", "mảnh cũ từ lần chạy trước.")
+            res, _ = self._check(root, plan_path)
+            self.assertEqual(res["seam_warnings"], [])
+
+    def test_seam_complete_without_carry_file_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            self._write_chunks(root, plan_path, self._split_bodies())
+            res, _ = self._check(root, plan_path)
+            self.assertEqual(res["seam_warnings"], [])
+
+    def test_next_chunk_ignoring_the_carry_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            self._write_chunks(root, plan_path, self._split_bodies(opening="Tự dịch lại nửa sau câu."))
+            self._carry(root, "chunk_01", self.REST)
+            msg = self._fail(root, plan_path)
+            self.assertIn("1 issue(s)", msg)
+            self.assertIn("chunk_02: chunk_01 ends page 10 with <!-- cont --> but page 11 does not open with it", msg)
+            self.assertIn("re-translate chunk_02 (open page 11 with <!-- cont --> and the text of "
+                          "work/chunks/chunk_01_carry.md)", msg)
+
+    def test_broken_seam_without_carry_asks_for_the_earlier_chunk_first(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            self._write_chunks(root, plan_path, self._split_bodies(opening="Tự dịch lại nửa sau câu."))
+            self._carry(root, "chunk_01", "   ")
+            msg = self._fail(root, plan_path)
+            self.assertIn("work/chunks/chunk_01_carry.md is missing or empty, so re-translate chunk_01 first", msg)
+            self.assertIn("then chunk_02", msg)
+
+    def test_next_chunk_opening_with_cont_after_a_full_sentence_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            bodies = self._split_bodies()
+            bodies[10] = "Câu đã trọn ý.\n[FOOTER] 10 [/FOOTER]"
+            self._write_chunks(root, plan_path, bodies)
+            self._carry(root, "chunk_01", self.REST)
+            msg = self._fail(root, plan_path)
+            self.assertIn("chunk_02: page 11 opens with <!-- cont --> but chunk_01 page 10 does not end with it", msg)
+            self.assertIn("ignore any old work/chunks/chunk_01_carry.md", msg)
+
+    def test_reworded_carry_is_a_warning_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            self._write_chunks(root, plan_path, self._split_bodies(opening="<!-- cont -->từ từ khi hạt bám lên màng."))
+            self._carry(root, "chunk_01", self.REST)
+            res, out = self._check(root, plan_path)
+            self.assertEqual(len(res["seam_warnings"]), 1)
+            self.assertIn("[CHUNKS MD PASS]", out)
+            self.assertIn(
+                "[CHUNKS MD WARN] chunk_02: page 11 does not open with the exact text of work/chunks/chunk_01_carry.md",
+                out,
+            )
+
+    def test_every_broken_seam_is_reported_at_once(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan_path = self._plan(root)
+            bodies = self._split_bodies(opening="Không nối.")
+            bodies[21] = "<!-- cont -->mảnh không có chủ."
+            self._write_chunks(root, plan_path, bodies)
+            self._carry(root, "chunk_01", self.REST)
+            msg = self._fail(root, plan_path)
+            self.assertIn("2 issue(s)", msg)
+            self.assertIn("chunk_02: chunk_01 ends page 10", msg)
+            self.assertIn("chunk_03: page 21 opens with <!-- cont --> but chunk_02 page 20 does not end with it", msg)
+
+
 class TestAssembleHtmlFromChunks(unittest.TestCase):
     def _build_fixture(self, root: Path, total_pages: int = 22) -> tuple[Path, Path, dict]:
         manifest = _write_manifest(root, total_pages=total_pages)
