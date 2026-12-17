@@ -8,7 +8,7 @@ description: Quy trình dịch tệp PDF sang HTML tiếng Việt giữ tối đ
 Phiên bản Luka-Loop cho máy chủ Linux: dùng chung bộ tách hình (figure extractor), chia sách, Auto-QA và đóng gói HTML (mã Python của Luka-Loop đóng gói trong `scripts/`, ưu tiên **PyMuPDF** và tự chuyển sang bộ dự phòng có sẵn nếu không cài được PyMuPDF). Skill có 2 luồng độc lập; người dùng **không cần gõ hay ghi nhớ bất kỳ lệnh dòng lệnh (CLI) nào** — chỉ cần nêu yêu cầu bằng ngôn ngữ tự nhiên, agent sẽ tự chạy mọi lệnh bên dưới.
 
 - **Luồng A — Chia sách theo chương:** khi người dùng yêu cầu chia sách/tách chương, hoặc khi PDF cần dịch vượt ngưỡng `500` trang / `1.000` hình.
-- **Luồng B — Dịch giữ bố cục sang HTML:** khi người dùng yêu cầu dịch PDF sang tiếng Việt. Skill có chế độ duy nhất là giữ thiết kế từng trang và chỉ xuất HTML (không xuất PDF). **Công tắc dịch ảnh (mặc định TẮT):** chỉ chạy Bước 2.5 Việt hóa chữ trực tiếp lên ảnh khi người dùng yêu cầu rõ (vd: *"dịch cả ảnh"*, *"bao gồm dịch ảnh"*, *"dịch luôn chữ trong hình"*, *"Việt hóa ảnh/hình"*…); nếu không nhắc đến dịch ảnh thì bỏ qua Bước 2.5 và chỉ dịch nhãn ảnh ở chú thích như chuẩn cũ.
+- **Luồng B — Dịch giữ bố cục sang HTML:** khi người dùng yêu cầu dịch PDF sang tiếng Việt. Skill có chế độ duy nhất là giữ thiết kế từng trang và chỉ xuất HTML (không xuất PDF). **Công tắc dịch ảnh (mặc định TẮT):** chỉ chạy Bước 2.5 Việt hóa chữ trực tiếp lên ảnh khi người dùng yêu cầu rõ (vd: *"dịch cả ảnh"*, *"dịch cả hình"*, *"bao gồm dịch ảnh"*, *"dịch luôn chữ trong hình"*, *"Việt hóa ảnh/hình"*…); nếu không nhắc đến dịch ảnh thì bỏ qua Bước 2.5 và chỉ dịch nhãn ảnh ở chú thích như chuẩn cũ.
 
 ## Quy tắc chung
 
@@ -83,7 +83,7 @@ python3 -B scripts/extract_pdf_assets.py extract --pdf '<input.pdf>' --out-dir '
 
 ### Bước 2.5: Việt hóa Nhãn chữ Trực tiếp trên Ảnh Nhóm B (`scripts/translate_figure.py`) — Tùy chọn (Mặc định TẮT)
 
-> **Công tắc bật/tắt (Mặc định TẮT):** **BỎ QUA toàn bộ Bước 2.5** (không nạp `si_figure.md`, không gọi `translate_figure.py check/ocr/apply`) nếu người dùng chỉ yêu cầu dịch PDF sang tiếng Việt thông thường — khi đó giữ ảnh gốc và đưa bản dịch nhãn `[FIG-LABELS]` vào `<span class="fig-labels">` cuối `<figcaption>` ở Bước 3 (hệt quy trình tiêu chuẩn trước khi có dịch ảnh). **CHỈ BẬT Bước 2.5** khi yêu cầu của người dùng có ý muốn dịch ảnh (vd: *"dịch cả ảnh"*, *"bao gồm dịch ảnh"*, *"dịch luôn chữ trong hình"*, *"Việt hóa ảnh/hình"*, *"translate images/figures"*…).
+> **Công tắc bật/tắt (Mặc định TẮT):** **BỎ QUA toàn bộ Bước 2.5** (không nạp `si_figure.md`, không gọi `translate_figure.py check/ocr/apply`) nếu người dùng chỉ yêu cầu dịch PDF sang tiếng Việt thông thường — khi đó giữ ảnh gốc và đưa bản dịch nhãn `[FIG-LABELS]` vào `<span class="fig-labels">` cuối `<figcaption>` ở Bước 3 (hệt quy trình tiêu chuẩn trước khi có dịch ảnh). **CHỈ BẬT Bước 2.5** khi yêu cầu của người dùng có ý muốn dịch ảnh (vd: *"dịch cả ảnh"*, *"dịch cả hình"*, *"bao gồm dịch ảnh"*, *"dịch luôn chữ trong hình"*, *"Việt hóa ảnh/hình"*, *"translate images/figures"*…).
 >
 > **Khi đã BẬT và bài có ảnh Nhóm B mang nhãn chữ cần Việt hóa (`[FIG-LABELS]`):** nạp bằng `get_skill_resources` và **đọc trọn 1 lần** [si_figure.md](./si_figure.md) rồi thực hiện theo đúng quy trình `check` → `ocr` → `spec.json` → `apply` → kiểm duyệt bằng mắt trong tệp đó. *(Không đọc `si_figure.md` khi Bước 2.5 tắt hoặc bài không có nhãn chữ cần Việt hóa trên ảnh Nhóm B.)*
 
