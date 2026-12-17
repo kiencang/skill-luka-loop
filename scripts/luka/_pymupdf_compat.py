@@ -2751,11 +2751,16 @@ class Document:
         total = len(src._reader.pages)
         end = total - 1 if to_page < 0 else min(total - 1, int(to_page))
         start = max(0, int(from_page))
-        # Annotations (and article beads) can point at other pages; pypdf copies everything they reach, so one page
-        # may drag in the images of the whole book. `annots=False` keeps only the page's own visible content.
-        excluded = () if annots else ("/Annots", "/B")
+        if end < start:
+            return
+        # Annotations (and article beads) can point at other pages, and a plain `add_page` copies everything they
+        # reach: one page may drag in the images of the whole book. `append` keeps only links whose target page is
+        # copied too (as PyMuPDF does); without links or annotations, keep only the page's own visible content.
+        if links or annots:
+            self._writer.append(src._reader, pages=(start, end + 1), import_outline=False)
+            return
         for idx in range(start, end + 1):
-            self._writer.add_page(src._reader.pages[idx], excluded_keys=excluded)
+            self._writer.add_page(src._reader.pages[idx], excluded_keys=("/Annots", "/B"))
 
     def set_toc(self, toc: list[list[Any]]) -> None:
         self._toc_to_write = list(toc or [])

@@ -283,3 +283,60 @@ class TestPages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(
+    HAS_COMPAT_LIBS and HAS_PYMUPDF,
+    "fallback libraries and PyMuPDF (to build the PDF) are needed",
+)
+class TestInsertPdfCopiesOnlyThePart(unittest.TestCase):
+    """Copying pages must not drag in pages that a link points to (a book split once grew 7x this way)."""
+
+    def _book(self, path: Path) -> None:
+        import pymupdf
+
+        doc = pymupdf.open()
+        for n in range(1, 11):
+            doc.new_page().insert_text((72, 72), f"Page {n}")
+        doc[9].insert_image(pymupdf.Rect(72, 100, 300, 328), pixmap=pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 64, 64), 0))
+        doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 60, 200, 80), "page": 9})
+        doc[1].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 60, 200, 80), "page": 2})
+        doc.save(str(path))
+        doc.close()
+
+    def _copy(self, src: Path, out: Path, *, links: bool) -> None:
+        import _pymupdf_compat as compat
+
+        with compat.open(src) as doc:
+            part = compat.open()
+            part.insert_pdf(doc, from_page=0, to_page=3, links=links, annots=links)
+            part.save(str(out))
+            part.close()
+
+    def _summary(self, path: Path) -> tuple[int, list[str], list[list[int]]]:
+        import pymupdf
+
+        with pymupdf.open(path) as doc:
+            subtypes = [doc.xref_get_key(x, "Subtype")[1] for x in range(1, doc.xref_length())]
+            links = [[link["page"] for link in page.get_links()] for page in doc]
+            return len(doc), subtypes, links
+
+    def test_links_inside_the_part_are_kept_and_the_rest_is_left_behind(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            src, out = Path(td) / "book.pdf", Path(td) / "part.pdf"
+            self._book(src)
+            self._copy(src, out, links=True)
+            pages, subtypes, links = self._summary(out)
+            self.assertEqual(pages, 4)
+            self.assertNotIn("/Image", subtypes)
+            self.assertEqual(links, [[], [2], [], []])
+
+    def test_without_links_only_the_page_content_is_copied(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            src, out = Path(td) / "book.pdf", Path(td) / "part.pdf"
+            self._book(src)
+            self._copy(src, out, links=False)
+            pages, subtypes, links = self._summary(out)
+            self.assertEqual(pages, 4)
+            self.assertNotIn("/Image", subtypes)
+            self.assertEqual(links, [[], [], [], []])
