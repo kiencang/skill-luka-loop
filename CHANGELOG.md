@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.43] - 2026-12-18
+- Dịch chữ trên ảnh (Bước 2.5) không còn có thể treo cả phiên vì một ảnh khó đọc: mỗi lần đọc nhãn bằng Tesseract dừng sau tối đa 60 giây. Lần đọc quá giờ được bỏ qua kèm cảnh báo để Agent kiểm tra lại ảnh; nếu cả ảnh không đọc được thì Agent giữ ảnh gốc và để nhãn trong chú thích, quy trình dịch vẫn tiếp tục. Với ảnh bình thường, kết quả đọc nhãn không đổi (đo trên 100 sơ đồ mẫu: giống hệt bản trước).
+- Siết kiểm tra đầu vào của công cụ dịch ảnh (tên ngôn ngữ OCR) và dọn một khai báo trùng trong phần kiểm định HTML; không ảnh hưởng tới bản dịch.
+
 ## [1.0.42] - 2026-12-18
 - Bản dịch in ra PDF đẹp như trên màn hình: mở tệp HTML bằng Chrome hoặc Edge, nhấn **Ctrl+P** rồi chọn **Lưu dưới dạng PDF**, mỗi trang của bản dịch thành đúng một trang PDF cùng kích thước, giữ nguyên bố cục, màu nền, bảng, sơ đồ và công thức (không còn bị ép về khổ A4 với chữ nhỏ và lề rộng). Không cần chỉnh khổ giấy hay lề trong hộp thoại in. Thông báo cuối của Agent hướng dẫn luôn cách làm này. Cách hiển thị trên màn hình không thay đổi. Nên in từ máy tính, cửa sổ trình duyệt mở rộng bình thường: nếu cửa sổ hẹp hơn trang (điện thoại, cửa sổ thu nhỏ), trang được in theo khổ tỷ lệ A4 dự phòng. Thử trên 3 bản dịch mẫu (35 trang, có công thức, trang rộng và trang khổ ngang): mỗi trang HTML ra đúng một trang PDF.
 
