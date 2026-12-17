@@ -17,7 +17,7 @@ Dựng lại bằng `python -B dev/make_layout_test_pdf.py` (cần Edge hoặc C
 | 6 | Bảng 2 in xoay 90° | `.page-landscape`, bảng dựng thẳng, không `transform: rotate` hay `writing-mode` |
 | 7 | Bảng 2 (continued), vẫn xoay 90° | `.page-landscape`, lặp lại `<thead>`, ghi "(tiếp theo)" |
 | 8 | Trang gốc khổ ngang, nội dung chính là Bảng 3 | `.page-landscape` |
-| 9 | Ba dải: (1) 2 cột có **Hình 4 nằm gọn trong cột trái**, đoạn văn vắt từ đáy cột trái ("…the concentration fell") sang đầu cột phải; (2) **Hình 5 vắt ngang** cả 2 cột; (3) 2 cột chỉ có chữ. Trang kết thúc giữa câu | Dải (1) dùng `.col-grid`, cắt đoạn văn **đúng** sau "fell", nửa sau là `<p>` không thụt đầu dòng ở đầu ô phải; Hình 5 nằm ngoài khối cột; thứ tự Hình 4 trên Hình 5 |
+| 9 | Ba dải: (1) 2 cột có **Hình 4 nằm gọn trong cột trái**, đoạn văn vắt từ đáy cột trái ("…the concentration fell") sang đầu cột phải; (2) **Hình 5 vắt ngang** cả 2 cột; (3) 2 cột chỉ có chữ. Trang kết thúc giữa câu | Dải (1) dùng `.col-grid`, cắt đoạn văn **đúng** sau "fell", nửa sau là `<p>` không thụt đầu dòng ở đầu ô phải; Hình 5 nằm ngoài khối cột, dựng lại thành **bảng HTML** có tô màu nền từng ô (và chú giải màu), không dùng ảnh; thứ tự Hình 4 trên Hình 5 |
 | 9→10 | Câu vắt trang, phần còn lại **ngắn** ("the front of the room.") | Kéo phần cuối câu về cuối trang 9 |
 | 10 | Bảng 4: tiêu đề 2 tầng (`colspan`), cột "Type" gộp ô (`rowspan`), 7 ảnh nhỏ trong ô, biểu tượng xanh/vàng | Gộp ô đúng; mỗi ảnh nằm đúng ô `<td>` của hàng mình (`placement: table_cell`); biểu tượng nhỏ không coi là hình |
 | 11 | Trang trắng hoàn toàn | Vẫn có `<section id="pdf-page-11">` với dòng chú thích mờ "(Trang này để trống trong bản gốc.)" |
@@ -33,8 +33,8 @@ Mọi trang (trừ trang 11 và 14) có tiêu đề chạy đầu trang và số
 - `extract_pdf_assets.py extract`: PyMuPDF và bộ dự phòng cho cùng một kết quả.
   - `scanned_pages: [14]`, không có trang cần cắt tay.
   - Trang 3: 1 hình `vector` (12 drawings). Trang 4: 2 hình `raster`. Trang 9: Hình 4 `vector`, nằm gọn cột trái (`x1 = 0.47`). Trang 10: 7 ảnh `table_cell`, mỗi ảnh kèm đúng chữ của hàng mình. Trang 13: Hình 7 `raster`.
+  - Hình 5 (bản đồ nhiệt vắt ngang trang 9) không được tách, và **đó là đúng**: lưới ô có số trong từng ô là một bảng, Agent dựng lại bằng `<table>` có tô màu ô từ ảnh trang.
   - Các trang bảng 5–8, trang trắng và trang cuối không ra hình nào.
 - **Lỗi đã biết của bộ tách hình** (cả hai bộ):
   - Biểu đồ cột trang 12 bị tách thành 3 hình cạnh nhau (`fig_p12_1..3`, cùng chú thích Hình 6, mỗi hình 4–5 drawings). Trang này vì vậy cũng kiểm tra được Agent có ghép lại thành một hình hay không.
-  - Hình 5 (bản đồ nhiệt vector vắt ngang trang 9) **không được tách**: Agent phải tự nhận ra hình này từ ảnh trang và dựng lại.
 - `translate_figure.py ocr` (Debian 12, Tesseract 5.3.0) đọc được đủ 11 nhãn của Hình 2, với vài chỗ sai Agent phải tự sửa khi viết `spec.json`: dòng `Airflow ≈ 0.1 L/min` bị tách đôi và `≈` đọc sai thành `0.7`, `CO₂` đọc thành `COQ,`, mất dấu `&` ở "Temperature &". Hình 3 đọc ra 0 dòng.
