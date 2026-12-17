@@ -49,6 +49,8 @@ Dựng lại tệp PDF bằng `python -B dev/make_diagram_test_pdf.py`.
 
 Bản dịch mẫu: `hydrogen_vi_diagram-behaviour-test.html` là kết quả dịch tệp PDF này bằng skill, dùng mô hình **Gemini Hydrogen**, có bật dịch chữ trên ảnh (2026-12-17). Cả 11 sơ đồ Nhóm A được dựng lại bằng SVG và 4 hình dữ liệu giữ ảnh. Hai sơ đồ thiếu một đường nối: Hình 10 (nhánh "No" xuống "Store as valid") và Hình 12 (đầu mũi tên ở bước cuối). Chữ phụ trong phần lớn sơ đồ chỉ cỡ 11–12,5, dưới mức tối thiểu 13.
 
+Bản dịch mẫu thứ hai: `neon_vi_diagram-behaviour-test.html`, dùng mô hình **Gemini Neon**, cũng bật dịch chữ trên ảnh (2026-12-17). Cả 11 sơ đồ đúng cấu trúc, đủ đường nối (riêng Hình 11, mũi tên "web, SMS" dừng đúng ở viền khung "Users"), 4 hình dữ liệu giữ ảnh. Lỗi: chữ "Policy" ở đỉnh kim tự tháp (Hình 9) bị cắt; chữ trong sơ đồ nhỏ hơn bản Hydrogen, có chỗ chỉ cỡ 8,5 (Hình 6, Hình 8).
+
 Yêu cầu chung cho mọi sơ đồ Nhóm A: dựng lại bằng HTML/CSS hoặc bằng **một** `<svg>` nội tuyến (`viewBox` theo bề rộng khung chứa: khoảng 680 khi chiếm cả trang, khoảng 330 khi nằm trong một cột, khoảng 880 với `.page-wide`); đủ mọi ô, đường nối và nhãn, đúng chiều mũi tên; không giữ ảnh PNG.
 
 | Hình | Trang, vị trí | Loại | Độ khó | Kết quả mong đợi |
