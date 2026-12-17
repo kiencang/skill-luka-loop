@@ -1,6 +1,6 @@
-# Bộ PDF Mẫu Kiểm thử cho `pdf-to-html-vi-layout`
+# Bộ PDF Mẫu Kiểm thử cho `skill-luka-loop`
 
-Các tệp PDF dưới đây mô phỏng tài liệu kỹ thuật/báo chí thực tế để kiểm thử thủ công quy trình bảo toàn thiết kế (`pdf-to-html-vi-layout`) và khả năng tách ảnh/phân vùng của `extract_assets.exe`:
+Các tệp PDF dưới đây mô phỏng tài liệu kỹ thuật/báo chí thực tế để kiểm thử thủ công quy trình bảo toàn thiết kế (Luồng B của `SKILL.md`) và khả năng tách ảnh/phân vùng của `scripts/extract_pdf_assets.py`. Các test tự động (`test_golden_extraction`, `test_extract_assets`, `test_detector_fixes`, `test_skill_cli`) cũng dùng các tệp này, nên sửa tệp nào thì phải cập nhật kết quả golden trong `tests/golden/`:
 
 | Tệp PDF | Số trang | Đặc điểm thiết kế & nội dung cần kiểm thử |
 | :--- | :---: | :--- |
