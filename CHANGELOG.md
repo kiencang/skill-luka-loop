@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.45] - 2026-12-18
+- README: hướng dẫn rõ hơn cho tài khoản Gemini miễn phí: mỗi lượt chỉ nên dịch liên tục tối đa khoảng **100 trang**, và tổng số trang dịch trong một ngày không nên quá khoảng **300 trang**, để tránh hết hạn mức giữa chừng. Bỏ lời khuyên đổi sang tài khoản Gmail khác khi hết hạn mức. Skill không thay đổi.
+
 ## [1.0.44] - 2026-12-18
 - Chế độ dịch tài liệu dài (trên 35 trang) nhẹ hơn: mỗi subagent dịch nhận một tệp PDF riêng chỉ gồm các trang của khúc mình cộng 1 trang kế tiếp để đọc, không còn phải nạp cả cuốn sách. Thử trên 3 sách thật (83–383 trang): các tệp khúc cộng lại xấp xỉ dung lượng tệp gốc, khúc lớn nhất 2–4 MB, chữ khớp đủ 100% số trang.
 - Câu văn vắt qua ranh giới hai khúc được nối như một người dịch viết tiếp bản dở của đồng nghiệp: khúc trước nhìn trang đầu của khúc sau để hiểu trọn câu rồi dịch phần đầu câu; khúc sau đọc trang cuối bản dịch của khúc trước rồi viết nốt câu cho liền mạch, không lặp và không mất chữ. Bảng hay mục đang dở ở ranh giới cũng được nối đúng (trang sau lặp lại hàng tiêu đề bảng đã dịch). Thử với Gemini Hydrogen trên một tài liệu mẫu 50 trang có câu và bảng vắt đúng ranh giới khúc: đạt cả hai.
