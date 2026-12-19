@@ -31,6 +31,7 @@ Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML ti
 - Tốc độ dịch dao động trong khoảng 20 - 40s / trang, con số thực tế còn tùy thuộc mức độ phức tạp của nội dung, có dịch cả hình hay không;
 - Với cuốn sách dài, người dùng có thể giao nhiệm vụ cho Gemini Task sau đó tắt máy làm việc khác, vài tiếng sau vào lại nhận kết quả;
 - Ở thời điểm hiện tại, dịch 100 trang hết khoảng 5% ngưỡng tuần trên tài khoản miễn phí. Con số có thể thay đổi tùy theo chính sách của Gemini;
+- Khi dịch các file ngắn, bản dịch thường xuất hiện ngay trong luồng làm việc để bạn đọc được ngay. Đối với các file dài, ví dụ trên 40 trang, Gemini có thể trả về luôn file tải về, khi click vào sẽ thấy mã HTML, mọi người cần tải file về ở góc bên phải & mở bằng bất kỳ trình duyệt nào (Chrome, FireFox, v.v..) đều được để đọc nó.
 
 ## Câu lệnh cần biết
 Bấm nút sao chép ở góc mỗi khung rồi dán vào ô nhập của Gemini Task.
