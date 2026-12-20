@@ -102,7 +102,7 @@ class TestVersionAndChangelog(unittest.TestCase):
 
     def test_only_version_txt_ships_in_the_skill_zip(self) -> None:
         proc = subprocess.run(
-            ["git", "check-attr", "export-ignore", "--", "version.txt", "CHANGELOG.md"],
+            ["git", "check-attr", "export-ignore", "--", "version.txt", "CHANGELOG.md", "README.md"],
             capture_output=True, text=True, cwd=REPO_ROOT,
         )
         if proc.returncode != 0:
@@ -110,10 +110,11 @@ class TestVersionAndChangelog(unittest.TestCase):
         attrs = dict(line.split(": export-ignore: ", 1) for line in proc.stdout.splitlines())
         self.assertNotEqual(attrs.get("version.txt"), "set", "version.txt must be in the zip users download")
         self.assertEqual(attrs.get("CHANGELOG.md"), "set", "CHANGELOG.md stays on GitHub, out of the skill zip")
+        self.assertEqual(attrs.get("README.md"), "set", "README.md stays on GitHub, out of the skill zip")
 
     def test_shipped_docs_do_not_link_to_the_changelog_locally(self) -> None:
-        # README.md is in the zip but CHANGELOG.md is not: a relative link would be dead there.
-        for doc in [REPO_ROOT / "README.md", *INSTRUCTION_DOCS]:
+        # Instruction docs ship in the zip while CHANGELOG.md does not: a relative link would be dead there.
+        for doc in INSTRUCTION_DOCS:
             with self.subTest(doc=doc.name):
                 self.assertNotRegex(_read(doc), r"\]\((?:\./)?CHANGELOG\.md")
 

@@ -44,5 +44,6 @@ dev export-ignore
 dev/** export-ignore
 AGENTS.md export-ignore
 CLAUDE.md export-ignore
-# The full changelog lives on GitHub; the skill zip carries only version.txt.
+# The README (whose images/demo are excluded) and full changelog live on GitHub; the skill zip carries only version.txt.
+README.md export-ignore
 CHANGELOG.md export-ignore
