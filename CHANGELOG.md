@@ -2,6 +2,11 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.47] - 2026-12-21
+- Siết chặt lớp bảo vệ của bản dịch HTML xuất ra: thẻ bảo mật CSP, lớp chắn liên kết MathJax và kịch bản in theo kích thước trang (`Ctrl+P`) vẫn được gắn đúng ngay cả khi thuộc tính của thẻ `<head>`, `<style>`, `<script>` hay `<section>` có chứa dấu `>` trong ngoặc kép/đơn; đồng thời Auto-QA chặn thêm các thuộc tính SVG (`fill`, `stroke`, `filter`, `clip-path`, `mask`, `marker*`, `cursor`) trỏ `url(...)` ra địa chỉ bên ngoài (vẫn cho phép tham chiếu nội bộ `#id` và ảnh nhúng `data:image/*`).
+- Chặn đọc nhầm lối tắt (symlink/junction) ở tệp PDF, tệp HTML bản nháp và tệp đặc tả cắt ảnh đầu vào, kèm giới hạn đuôi `.json`, dung lượng tối đa 10 MB và số mục cắt an toàn cho tệp đặc tả cắt ảnh.
+- Tránh nguy cơ treo CPU do biểu thức chính quy quay lui bậc hai khi kiểm định bảng Markdown hoặc quy tắc CSS bất thường, nhắc thoát dấu nháy đơn trong đường dẫn PDF khi điều phối subagent ở chế độ tài liệu dài, và kiểm tra định dạng số phiên bản khi chạy tay quy trình phát hành trên GitHub. Cách sử dụng và kết quả dịch bình thường không thay đổi.
+
 ## [1.0.46] - 2026-12-20
 - Tiêu đề lặp đầu trang và chân trang (`[HEADER]`/`[FOOTER]`) nay được giữ thống nhất xuyên suốt cả tài liệu dài: khi chia lô hoặc chia khúc bằng subagent, khúc đầu chốt mẫu tiêu đề lặp đầu trang (tên sách, tên tạp chí, tên chương) và mẫu chân trang (kiểu ghi `Trang N`) ngay trong bảng thuật ngữ dùng chung `work/glossary.md`, các khúc sau bám theo và chỉ ghi nối thêm dòng mới khi sang chương mới đổi header. Thử trên tài liệu mẫu 36 trang có header/footer dài và đổi chương vắt ranh giới khúc với Gemini Hydrogen Medium: khớp 100% từng chữ trên cả 36 trang.
 - Gói tải về `skill-luka-loop.zip` gọn hơn: loại `README.md` khỏi gói (tài liệu hướng dẫn cùng ảnh minh họa vẫn ở trang GitHub; giữ nguyên `version.txt`, `LICENSE`, `THIRD_PARTY_NOTICES.md` và toàn bộ chỉ dẫn/script của skill).
