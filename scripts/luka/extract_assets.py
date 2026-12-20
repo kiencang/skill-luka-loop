@@ -46,7 +46,7 @@ from chunk_ops import (  # noqa: E402
 from figure_detector import extract_images  # noqa: E402
 from image_ops import _optimize_image_bytes, crop_from_json, render_pages  # noqa: E402
 from packager import embed_images_and_package  # noqa: E402
-from path_guards import assert_local_no_unc_path  # noqa: E402
+from path_guards import assert_local_no_unc_path, is_reparse_point  # noqa: E402
 
 __all__ = ["main"]
 
@@ -116,6 +116,8 @@ def _add_extract_args(ap: argparse.ArgumentParser) -> None:
 def _run_extract(args: argparse.Namespace) -> None:
     if args.pdf is not None and str(args.pdf).strip():
         assert_local_no_unc_path(args.pdf, "--pdf")
+        if is_reparse_point(args.pdf):
+            raise ValueError(f"Refusing --pdf that is a symlink/junction (ReparsePoint): {args.pdf}")
         if not args.pdf.is_file():
             raise FileNotFoundError(f"Resolved PDF file does not exist: {args.pdf}")
         target_pdf = Path(os.path.abspath(str(args.pdf)))

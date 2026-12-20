@@ -55,7 +55,10 @@ _MD_MARKER_TAG_RX = re.compile(
 )
 _WORD_RX = re.compile(r"\w+", re.UNICODE)
 _GLOSSARY_ITEM_RX = re.compile(r"^\s*[-*]\s+\S")
-_MD_TABLE_SEP_RX = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$", re.MULTILINE)
+_MD_TABLE_SEP_RX = re.compile(
+    r"^[ \t]*+\|?(?:[ \t]*+:?-{3,}:?[ \t]*+\|)+[ \t]*+:?-{3,}:?[ \t]*+\|?[ \t]*+$",
+    re.MULTILINE,
+)
 _MD_CALLOUT_RX = re.compile(r"\[CALLOUT\]", re.IGNORECASE)
 _MD_FIGURE_RX = re.compile(r"\[(?:FIG:|DIAGRAM-A\]|TBL-IMG:)", re.IGNORECASE)
 _MD_BLOCK_MATH_RX = re.compile(r"\\\[")
@@ -63,9 +66,10 @@ _MD_FOOTNOTE_RX = re.compile(r"\[FN\]", re.IGNORECASE)
 
 _DOC_WRAPPER_TAGS = frozenset({"html", "head", "body"})
 _FOREIGN_ROOTS = frozenset({"svg", "math"})
+_TAG_ATTRS = r"""(?:[^>"']++|"[^"]*"|'[^']*')*+"""
 _HEAD_CLOSE_RX = re.compile(r"</head\s*>", re.IGNORECASE)
-_HEAD_OPEN_RX = re.compile(r"<head(?:\s[^>]*)?>", re.IGNORECASE)
-_BODY_OPEN_RX = re.compile(r"<body(?:\s[^>]*)?>", re.IGNORECASE)
+_HEAD_OPEN_RX = re.compile(rf"<head(?:\s{_TAG_ATTRS})?>", re.IGNORECASE)
+_BODY_OPEN_RX = re.compile(rf"<body(?:\s{_TAG_ATTRS})?>", re.IGNORECASE)
 _BODY_CLOSE_RX = re.compile(r"</body\s*>", re.IGNORECASE)
 _HTML_CLOSE_RX = re.compile(r"</html\s*>", re.IGNORECASE)
 _HTML_COMMENT_RX = re.compile(r"<!--.*?-->", re.DOTALL)

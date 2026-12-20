@@ -43,11 +43,13 @@ MATHJAX_LINK_GUARD_BODY = """
 MATHJAX_LINK_GUARD_TAG = f'<script data-luka-mathjax-guard="1">{MATHJAX_LINK_GUARD_BODY}</script>\n'
 
 # Comments, scripts, styles and textareas, as in reader_shell: a MathJax tag is only real outside comments/textareas.
+_TAG_ATTRS = r"""(?:[^>"']++|"[^"]*"|'[^']*')*+"""
+_TAG_ATTRS_LAZY = r"""(?:[^>"']|"[^"]*"|'[^']*')*?"""
 _HTML_SEGMENTS_RX = re.compile(
-    r"(?is)<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<textarea\b[^>]*>.*?</textarea>"
+    rf"(?is)<!--.*?-->|<script\b{_TAG_ATTRS}>.*?</script>|<style\b{_TAG_ATTRS}>.*?</style>|<textarea\b{_TAG_ATTRS}>.*?</textarea>"
 )
 _MATHJAX_SCRIPT_OPEN_RX = re.compile(
-    r"""(?is)^<script\b[^>]*?\bsrc\s*=\s*(?:"[^"]*mathjax[^"]*"|'[^']*mathjax[^']*'|[^\s>]*mathjax[^\s>]*)[^>]*>"""
+    rf"""(?is)^<script\b{_TAG_ATTRS_LAZY}\bsrc\s*=\s*(?:"[^"]*mathjax[^"]*"|'[^']*mathjax[^']*'|[^\s>"']*mathjax[^\s>"']*){_TAG_ATTRS}>"""
 )
 
 

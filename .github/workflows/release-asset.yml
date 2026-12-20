@@ -53,6 +53,10 @@ jobs:
           if [ -z "$tag" ]; then
             tag=$(gh release view --json tagName -q .tagName)
           fi
+          if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid release tag '$tag' (expected x.y.z)"
+            exit 1
+          fi
           echo "Release tag: $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 

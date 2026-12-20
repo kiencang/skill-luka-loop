@@ -78,6 +78,20 @@ _FOREIGN_RAW_TEXT_TAGS = frozenset(
 )
 _EVENT_HANDLER_ATTR_RX = re.compile(r"^on[a-z]+$", re.IGNORECASE)
 _URI_ATTRS = frozenset({"href", "src", "xlink:href", "action", "formaction", "poster", "data", "background"})
+_SVG_URL_ATTRS = frozenset(
+    {
+        "fill",
+        "stroke",
+        "filter",
+        "clip-path",
+        "mask",
+        "marker",
+        "marker-start",
+        "marker-mid",
+        "marker-end",
+        "cursor",
+    }
+)
 _SVG_EXTERNAL_HREF_TAGS = frozenset({"image", "use", "feimage"})
 _MEDIA_SRC_TAGS = frozenset({"audio", "video", "source", "track"})
 _ALLOWED_LINK_RELS = frozenset({"stylesheet", "preconnect", "font"})
@@ -221,12 +235,14 @@ def _normalize_uri(raw_uri: str) -> str:
     return _STRIP_CTRL_WS_RX.sub("", raw_uri).replace("\\", "/")
 
 
-def _is_allowed_css_url(raw_url: str) -> bool:
-    """Allowlist-only CSS URL filter: permits empty, #fragment, Base64 raster images, and Google Fonts."""
+def _is_allowed_css_url(raw_url: str, *, allow_remote_fonts: bool = True) -> bool:
+    """Allowlist-only CSS URL filter: permits empty, #fragment, Base64 raster images, and (when enabled) Google Fonts."""
     cleaned = _STRIP_CTRL_WS_RX.sub("", raw_url)
     if not cleaned or cleaned.startswith("#"):
         return True
-    if _DATA_IMG_RX.match(cleaned) or _ALLOWED_CSS_REMOTE_RX.match(cleaned):
+    if _DATA_IMG_RX.match(cleaned):
+        return True
+    if allow_remote_fonts and _ALLOWED_CSS_REMOTE_RX.match(cleaned):
         return True
     return False
 
@@ -458,11 +474,11 @@ class _QADOMScanner(HTMLParser):
                 del self._open_stack[idx:]
                 return
 
-    def _scan_css_text(self, css_text: str, source: str) -> None:
+    def _scan_css_text(self, css_text: str, source: str, *, allow_remote_fonts: bool = True) -> None:
         stripped = _decode_css_escapes(_CSS_COMMENT_RX.sub("", css_text))
         for m in _CSS_URL_RX.finditer(stripped):
             raw_url = next((g for g in m.groups() if g is not None), "")
-            if raw_url and not _is_allowed_css_url(raw_url):
+            if raw_url and not _is_allowed_css_url(raw_url, allow_remote_fonts=allow_remote_fonts):
                 self._add_issue(
                     self.disallowed_external_resources,
                     self._seen_ext_res,
@@ -472,7 +488,7 @@ class _QADOMScanner(HTMLParser):
             body = im.group(1) or ""
             for qm in _CSS_QUOTED_STR_RX.finditer(body):
                 cand_url = qm.group(1) if qm.group(1) is not None else (qm.group(2) or "")
-                if cand_url and not _is_allowed_css_url(cand_url):
+                if cand_url and not _is_allowed_css_url(cand_url, allow_remote_fonts=allow_remote_fonts):
                     self._add_issue(
                         self.disallowed_external_resources,
                         self._seen_ext_res,
@@ -652,6 +668,8 @@ class _QADOMScanner(HTMLParser):
                 meta_http_equiv = val_str.strip().lower()
             elif kl == "style" and val_str:
                 self._scan_css_text(val_str, source=f"<{t} style>")
+            elif kl in _SVG_URL_ATTRS and val_str:
+                self._scan_css_text(val_str, source=f"<{t} {kl}>", allow_remote_fonts=False)
 
             if kl in _URI_ATTRS and val_str:
                 self._check_uri_attr(t, kl, val_str, link_rels)

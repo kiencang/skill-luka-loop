@@ -15,7 +15,7 @@ import re
 from html.parser import HTMLParser
 
 _CSS_COMMENT_RX = re.compile(r"/\*.*?\*/", re.DOTALL)
-_DECL_RX = re.compile(r"(--[\w-]+|[a-zA-Z-]+)\s*:\s*([^;]*)")
+_DECL_RX = re.compile(r"(?<![\w-])(--[\w-]++|[a-zA-Z-]++)\s*+:\s*+([^;]*)")
 _VAR_RX = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)")
 _IMPORTANT_RX = re.compile(r"\s*!\s*important\s*$", re.I)
 _PAGE_ID_RX = re.compile(r"^pdf-page-\d+$")

@@ -87,12 +87,16 @@ PRINT_FIT_BODY = """
 
 PRINT_FIT_TAG = f'<script data-luka-print-fit="1">{PRINT_FIT_BODY}</script>\n'
 
+_TAG_ATTRS = r"""(?:[^>"']++|"[^"]*"|'[^']*')*+"""
+_TAG_ATTRS_LAZY = r"""(?:[^>"']|"[^"]*"|'[^']*')*?"""
 _IGNORED_SEGMENTS_RX = re.compile(
-    r"(?is)<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<textarea\b[^>]*>.*?</textarea>"
+    rf"(?is)<!--.*?-->|<script\b{_TAG_ATTRS}>.*?</script>|<style\b{_TAG_ATTRS}>.*?</style>|<textarea\b{_TAG_ATTRS}>.*?</textarea>"
 )
-_STYLE_BLOCK_RX = re.compile(r"(?is)(<style\b[^>]*>)(.*?)(</style\s*>)")
+_STYLE_BLOCK_RX = re.compile(rf"(?is)(<style\b{_TAG_ATTRS}>)(.*?)(</style\s*>)")
 _MEDIA_PRELUDE_RX = re.compile(r"(?i)@media\b([^{;]*)\{")
-_LAYOUT_PAGE_RX = re.compile(r"""(?is)<section\b[^>]*\bclass\s*=\s*["'][^"']*\bpdf-page\b""")
+_LAYOUT_PAGE_RX = re.compile(
+    rf"""(?is)<section\b{_TAG_ATTRS_LAZY}\bclass\s*=\s*["'][^"']*\bpdf-page\b"""
+)
 _BODY_CLOSE_RX = re.compile(r"(?i)</body\s*>")
 
 

@@ -19,6 +19,9 @@ _LUKA_DIR = _REPO_ROOT / "scripts" / "luka"
 if str(_LUKA_DIR) not in sys.path:
     sys.path.insert(0, str(_LUKA_DIR))
 
+import figure_detector as fd  # noqa: E402
+import image_ops as iops  # noqa: E402
+import packager as pkg  # noqa: E402
 import path_guards as pg  # noqa: E402
 from book_splitter import confinement as bsc  # noqa: E402
 
@@ -281,6 +284,34 @@ class TestSymlinkGuards(unittest.TestCase):
             bsc.resolve_confined_work_plan_out(work_dir / "dangling_plan.json", repo_root=self.ws)
         with self.assertRaisesRegex(ValueError, "symlink/junction"):
             bsc.resolve_confined_work_plan_out(work_dir / "linked_sub" / "plan.json", repo_root=self.ws)
+
+    def test_input_pdf_html_and_crop_spec_block_symlinks(self) -> None:
+        secret_pdf = self.outside / "secret.pdf"
+        secret_pdf.write_bytes(b"%PDF-1.4\n")
+        secret_html = self.outside / "secret.html"
+        secret_html.write_text("<html><head></head><body></body></html>", encoding="utf-8")
+        secret_spec = self.outside / "secret_spec.json"
+        secret_spec.write_text("[]", encoding="utf-8")
+
+        sym_pdf = self.ws / "link.pdf"
+        sym_html = self.ws / "link.html"
+        sym_spec = self.ws / "link_spec.json"
+        self._symlink(secret_pdf, sym_pdf, is_dir=False)
+        self._symlink(secret_html, sym_html, is_dir=False)
+        self._symlink(secret_spec, sym_spec, is_dir=False)
+
+        with self.assertRaisesRegex(ValueError, "symlink/junction"):
+            fd.extract_images(sym_pdf, self.ws / "assets")
+        with self.assertRaisesRegex(ValueError, "symlink/junction"):
+            iops.render_pages(sym_pdf, self.ws / "pages")
+        with self.assertRaisesRegex(ValueError, "symlink/junction"):
+            iops.crop_from_json(sym_spec, self.ws / "crops")
+        with self.assertRaisesRegex(ValueError, "symlink/junction"):
+            pkg.embed_images_and_package(
+                html_path=sym_html,
+                optimize_image_bytes_fn=iops._optimize_image_bytes,
+                out_html_path=str(self.ws / "out.html"),
+            )
 
 
 if __name__ == "__main__":

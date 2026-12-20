@@ -142,6 +142,20 @@ class TestPackagerAddsPrintFit(unittest.TestCase):
         self.assertEqual(repacked.count('data-luka-print-fit="1"'), 1)
         self.assertEqual(repacked.count('data-luka-csp="1"'), 1)
 
+    def test_quoted_gt_in_style_and_section_attributes_still_injects_and_disables_print(self) -> None:
+        html = (
+            "<!DOCTYPE html><html><head><title>T</title>"
+            '<style data-note="a>b">'
+            ":root { --font-sans: 'Inter', sans-serif; } html { font-size: 18px; } "
+            "body { font-family: var(--font-sans); font-size: 1rem; } "
+            "@media print { .pdf-page { width: 100%; } }</style>"
+            '</head><body><section data-note="x>y" id="pdf-page-1" class="pdf-page"><p>ok</p></section></body></html>'
+        )
+        out, added = pf.inject_print_fit(html)
+        self.assertTrue(added)
+        self.assertNotIn("@media print", _styles(out))
+        self.assertIn('<style data-note="a>b">', out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,10 +11,15 @@ import hashlib
 import re
 from typing import Callable
 
+_TAG_ATTRS = r"""(?:[^>"']++|"[^"]*"|'[^']*')*+"""
+_TAG_ATTRS_LAZY = r"""(?:[^>"']|"[^"]*"|'[^']*')*?"""
 _HTML_IGNORED_SEGMENTS_RX = re.compile(
-    r"(?is)<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<textarea\b[^>]*>.*?</textarea>"
+    rf"(?is)<!--.*?-->|<script\b{_TAG_ATTRS}>.*?</script>|<style\b{_TAG_ATTRS}>.*?</style>|<textarea\b{_TAG_ATTRS}>.*?</textarea>"
 )
-_CSP_META_TAG_RX = re.compile(r"""(?is)<meta\b[^>]*\bdata-luka-csp\s*=\s*["']1["'][^>]*>\s*""")
+_CSP_META_TAG_RX = re.compile(
+    rf"""(?is)<meta\b{_TAG_ATTRS_LAZY}\bdata-luka-csp\s*=\s*["']1["']{_TAG_ATTRS}>\s*"""
+)
+_HEAD_OPEN_TAG_RX = re.compile(rf"(?i)<head\b{_TAG_ATTRS}>")
 _CSP_SAFE_SOURCE_RX = re.compile(r"^https://[A-Za-z0-9.-]+/[A-Za-z0-9_.@/-]+$")
 
 
@@ -110,7 +115,7 @@ def inject_csp_meta(
     meta_tag = f'<meta http-equiv="Content-Security-Policy" data-luka-csp="1" content="{policy}">'
     updated, count = sub_outside_ignored(
         cleaned,
-        re.compile(r"(?i)<head\b[^>]*>"),
+        _HEAD_OPEN_TAG_RX,
         lambda m: f"{m.group(0)}\n{meta_tag}",
         count=1,
     )

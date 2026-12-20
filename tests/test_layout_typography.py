@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "luka"))
 
 import html_qa as qa  # noqa: E402
+import layout_typography as lt  # noqa: E402
 from layout_typography import find_typography_issues  # noqa: E402
 
 
@@ -117,6 +119,22 @@ class AutoQaGateTests(unittest.TestCase):
             qa.run_html_qa_check(bad, skip_table_wrapper_check=True)
         with self.assertRaisesRegex(ValueError, r"(?s)HTML Auto-QA FAILED.*No page frame.*Font family other than Inter"):
             qa.run_html_qa_check(bad, skip_table_wrapper_check=True, check_typography=True)
+
+    def test_decl_regex_parses_valid_css_and_stays_linear(self) -> None:
+        decls = lt._parse_decls("color:red;font-size:18px;--font-sans:'Inter', sans-serif;-webkit-font-smoothing:antialiased")
+        self.assertEqual(
+            decls,
+            [
+                ("color", "red"),
+                ("font-size", "18px"),
+                ("--font-sans", "'Inter', sans-serif"),
+                ("-webkit-font-smoothing", "antialiased"),
+            ],
+        )
+        t0 = time.perf_counter()
+        self.assertEqual(lt._parse_decls("a" * 20_000 + "!"), [])
+        self.assertEqual(lt._parse_decls("--" + "a" * 20_000 + "!"), [])
+        self.assertLess(time.perf_counter() - t0, 0.5)
 
 
 if __name__ == "__main__":
