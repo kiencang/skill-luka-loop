@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.46] - 2026-12-20
+- Tiêu đề lặp đầu trang và chân trang (`[HEADER]`/`[FOOTER]`) nay được giữ thống nhất xuyên suốt cả tài liệu dài: khi chia lô hoặc chia khúc bằng subagent, khúc đầu chốt mẫu tiêu đề lặp đầu trang (tên sách, tên tạp chí, tên chương) và mẫu chân trang (kiểu ghi `Trang N`) ngay trong bảng thuật ngữ dùng chung `work/glossary.md`, các khúc sau bám theo và chỉ ghi nối thêm dòng mới khi sang chương mới đổi header. Thử trên tài liệu mẫu 36 trang có header/footer dài và đổi chương vắt ranh giới khúc với Gemini Hydrogen Medium: khớp 100% từng chữ trên cả 36 trang.
+- Gói tải về `skill-luka-loop.zip` gọn hơn: loại `README.md` khỏi gói (tài liệu hướng dẫn cùng ảnh minh họa vẫn ở trang GitHub; giữ nguyên `version.txt`, `LICENSE`, `THIRD_PARTY_NOTICES.md` và toàn bộ chỉ dẫn/script của skill).
+
 ## [1.0.45] - 2026-12-18
 - README: hướng dẫn rõ hơn cho tài khoản Gemini miễn phí: mỗi lượt chỉ nên dịch liên tục tối đa khoảng **100 trang**, và tổng số trang dịch trong một ngày không nên quá khoảng **300 trang**, để tránh hết hạn mức giữa chừng. Bỏ lời khuyên đổi sang tài khoản Gmail khác khi hết hạn mức. Skill không thay đổi.
 
