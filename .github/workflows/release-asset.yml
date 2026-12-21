@@ -73,8 +73,8 @@ jobs:
             tests/requirements-fallback.txt
             tests/requirements-figure.txt
 
-      - name: Install poppler-utils (pdftoppm for the fallback engine) and Tesseract (figure translation)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr fonts-dejavu-core
+      - name: Install poppler-utils (pdftoppm), Tesseract and fonts (Inter + DejaVu)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr fonts-dejavu-core fonts-inter
 
       - name: Install PyMuPDF, the fallback and figure-translation stacks, and ruff
         run: |
@@ -83,6 +83,21 @@ jobs:
           extra=""
           if [ -f tests/requirements-figure.txt ]; then extra="-r tests/requirements-figure.txt"; fi
           python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt $extra ruff==0.15.7
+
+      - name: Verify resolved figure-translation font (Inter)
+        run: |
+          if [ ! -f scripts/translate_figure.py ]; then exit 0; fi
+          python -B - <<'PY'
+          import json, subprocess, sys
+          out = subprocess.check_output([sys.executable, "-B", "scripts/translate_figure.py", "check"], text=True)
+          print(out.strip())
+          data = json.loads(out)
+          assert data["ok"], f"translate_figure check failed: {data}"
+          for key in ("font_regular", "font_bold", "font_italic", "font_bold_italic"):
+              if key in data:
+                  val = data.get(key) or ""
+                  assert "/inter/Inter-" in val, f"{key}={val!r} did not resolve to Inter"
+          PY
 
       - name: Ruff (scripts and tests)
         run: |

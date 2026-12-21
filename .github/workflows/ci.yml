@@ -36,7 +36,8 @@ jobs:
 
   test:
     # Gemini Task runs the skill on a Linux VM, so the suite runs on Ubuntu.
-    name: test (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    # Python 3.11.2 and 3.13 install fonts-inter (matching Gemini Task); Python 3.12 keeps DejaVu only to test fallback.
+    name: test (Python ${{ matrix.python-version }}, ${{ matrix.os }}, ${{ matrix.fonts }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -45,10 +46,13 @@ jobs:
           # 3.11.2 = the Gemini Task server; GitHub only builds it up to Ubuntu 24.04.
           - python-version: '3.11.2'
             os: ubuntu-24.04
+            fonts: Inter
           - python-version: '3.12'
             os: ubuntu-latest
+            fonts: DejaVu
           - python-version: '3.13'
             os: ubuntu-latest
+            fonts: Inter
     steps:
       - uses: actions/checkout@v4
 
@@ -61,13 +65,36 @@ jobs:
             tests/requirements-fallback.txt
             tests/requirements-figure.txt
 
-      - name: Install poppler-utils (pdftoppm for the fallback engine) and Tesseract (figure translation)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr fonts-dejavu-core
+      - name: Install poppler-utils (pdftoppm), Tesseract and fonts (${{ matrix.fonts }})
+        env:
+          FONTS: ${{ matrix.fonts }}
+        run: |
+          pkgs="poppler-utils tesseract-ocr fonts-dejavu-core"
+          if [ "$FONTS" = "Inter" ]; then
+            pkgs="$pkgs fonts-inter"
+          fi
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends $pkgs
 
       - name: Install PyMuPDF, the fallback stack and the figure-translation stack
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r scripts/requirements.txt -r tests/requirements-fallback.txt -r tests/requirements-figure.txt
+
+      - name: Verify resolved figure-translation font (${{ matrix.fonts }})
+        env:
+          FONTS: ${{ matrix.fonts }}
+        run: |
+          python -B - <<'PY'
+          import json, os, subprocess, sys
+          expected = "/inter/Inter-" if os.environ["FONTS"] == "Inter" else "/dejavu/DejaVuSans"
+          out = subprocess.check_output([sys.executable, "-B", "scripts/translate_figure.py", "check"], text=True)
+          print(out.strip())
+          data = json.loads(out)
+          assert data["ok"], f"translate_figure check failed: {data}"
+          for key in ("font_regular", "font_bold", "font_italic", "font_bold_italic"):
+              val = data.get(key) or ""
+              assert expected in val, f"{key}={val!r} did not resolve to {expected!r}"
+          PY
 
       - name: Run unit and end-to-end tests (PyMuPDF + forced fallback)
         env:

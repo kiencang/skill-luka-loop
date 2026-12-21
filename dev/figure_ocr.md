@@ -34,7 +34,7 @@ python3 -m venv /opt/ocr
 
 Gỡ bản WSL này bằng `wsl --unregister debian12-ocr`.
 
-CI trên GitHub chỉ cài font DejaVu, không có Inter. Một thay đổi qua được trong `debian12-ocr` vẫn có thể hỏng trên CI: chạy lại `tests.test_figure_translator` sau khi tạm ẩn `/usr/share/fonts/opentype/inter` và `/usr/share/fonts/truetype/noto` (rồi `fc-cache -f`) để thử trường hợp đó. Nhớ trả font về chỗ cũ sau khi thử.
+CI trên GitHub cài font Inter (giống Gemini Task) trên nhánh Python 3.11.2, 3.13 và workflow phát hành, còn nhánh Python 3.12 giữ nguyên chỉ có DejaVu để kiểm tra nhánh dự phòng. Một thay đổi qua được với Inter trong `debian12-ocr` vẫn có thể hỏng trên nhánh DejaVu của CI: chạy lại `tests.test_figure_translator` sau khi tạm ẩn `/usr/share/fonts/opentype/inter` và `/usr/share/fonts/truetype/noto` (rồi `fc-cache -f`) để thử trường hợp đó. Nhớ trả font về chỗ cũ sau khi thử.
 
 ## Cách đo
 
