@@ -64,13 +64,13 @@ python3 -B scripts/extract_pdf_assets.py check-chunks --plan 'work/chunks/plan.j
 **Nếu người dùng KHÔNG yêu cầu dịch ảnh → bỏ qua hoàn toàn Mục 3** (không nạp `si_figure.md`, không đọc các tệp lô ảnh) và đi thẳng sang Mục 4. Chỉ khi người dùng bật công tắc dịch ảnh và `check-chunks` in dòng `Figure batches for Step 2.5 (<B> batches, ...)`:
 1. **Chuẩn bị (Agent chính chạy 1 lần):** Nạp [si_figure.md](./si_figure.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_figure.md`) và chạy `python3 -B scripts/translate_figure.py check` 1 lần (nếu thiếu thư viện thì bỏ qua Bước 2.5 như chuẩn cũ). Mỗi tệp `work/chunks/fig_batch_XX.json` là 1 lô cho 1 subagent — **không** mở đọc các tệp này ở Agent chính.
 2. **Chạy song song cuốn chiếu (rolling concurrency pool, max 3–4 active subagents):** Khởi chạy tối đa **3–4 subagent mới** cùng lúc, mỗi subagent 1 lô; subagent nào xong trước thì mở ngay lô kế tiếp (an toàn song song vì mỗi ảnh ghi ra `_ocr.json`/`_spec.json`/`_vi.png` riêng).
-   - **Brief mẫu — Subagent Dịch ảnh** (gửi nguyên văn, thay `<WORKDIR>`, `<BATCH_FILE>`):
+   - **Brief mẫu — Subagent Dịch ảnh** (gửi nguyên văn, thay `<WORKDIR>`, `<PDF_PATH>`, `<BATCH_FILE>`):
 
 ```text
 Bạn là Subagent Dịch ảnh cho lô <BATCH_FILE>, làm việc trong ngữ cảnh sạch.
-Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/ghi nằm dưới <WORKDIR>/.
+Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render khi một hình chữ nhỏ/mờ cần dựng lại ở độ phân giải cao theo Mục 2 của si_figure.md).
 
-1. Đọc trọn `skills/user/skill-luka-loop/si_figure.md`, `<BATCH_FILE>` (các ảnh của lô: mỗi mục có `file`, `page`, `labels` là bản dịch nhãn từ [FIG-LABELS]) và `work/glossary.md` nếu có.
+1. Đọc trọn `skills/user/skill-luka-loop/si_figure.md`, `<BATCH_FILE>` (các ảnh của lô: mỗi mục có `file`, `page`, `chunk_id`, `labels` là bản dịch nhãn từ [FIG-LABELS]) và `work/glossary.md` nếu có.
 2. Với từng ảnh của lô, làm đúng quy trình trong si_figure.md: chạy `ocr` → lập `work/<fig>_spec.json` bám sát `labels` và `work/glossary.md` → chạy `apply` → mở xem ảnh `<fig>_vi.png` kết hợp đọc `WARN item #...`, tối đa 3 lần `apply` mỗi ảnh.
 3. Không ghi `work/translated_figs.json`. Chỉ báo về 2–3 dòng: các ảnh đạt (`<fig>.png -> <fig>_vi.png`) và các ảnh giữ gốc (`<fig>.png`) kèm lý do ngắn.
 ```

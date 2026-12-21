@@ -133,7 +133,7 @@ python3 -B scripts/extract_pdf_assets.py check-chunks --plan 'work/chunks/plan.j
 Tắt (mặc định) thì bỏ hẳn. Bật và `check-chunks` in dòng `Figure batches for Step 2.5 (B batches, ...)`:
 
 1. Agent chính nạp `si_figure.md`, chạy `translate_figure.py check` một lần. Mỗi `fig_batch_XX.json` là một lô; Agent chính **không** mở các tệp lô.
-2. Tối đa 3–4 subagent song song cuốn chiếu, mỗi subagent một lô (brief mẫu của Mục 3, thay `<BATCH_FILE>`): đọc `si_figure.md`, tệp lô của mình và `glossary.md`; mỗi ảnh chạy `ocr` → viết spec → `apply`, tối đa 3 lần `apply`; báo ảnh đạt / giữ gốc. Không ghi `translated_figs.json`.
+2. Tối đa 3–4 subagent song song cuốn chiếu, mỗi subagent một lô (brief mẫu của Mục 3, thay `<WORKDIR>`, `<PDF_PATH>`, `<BATCH_FILE>`): đọc `si_figure.md`, tệp lô của mình và `glossary.md`; mỗi ảnh chạy `ocr` → viết spec → `apply`, tối đa 3 lần `apply`; báo ảnh đạt / giữ gốc. Không ghi `translated_figs.json`.
 3. Agent chính gộp báo cáo, ghi **một lần** `work/translated_figs.json` (`{"translated": {...}, "kept_original": [...]}`).
 
 ### Mục 4a — Chốt Global CSS (`work/theme_head.html`)
