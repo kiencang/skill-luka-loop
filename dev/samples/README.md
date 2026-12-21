@@ -144,3 +144,26 @@ Chạy mô phỏng 2 tầng trên **`Gemini Hydrogen (Medium)`** (1 Agent chính
 - `work/glossary.md`: Khúc 1 tự ghi đủ 3 mẫu `[HEADER]`/`[FOOTER]`; Khúc 2 giữ nguyên mục cũ và ghi nối thêm đúng dòng `[HEADER]` Chương 2.
 - Độ khớp từng ký tự trên HTML 36 trang: **100%** cho cả 4 nhóm — trang 1 không có header/footer, `18/18` trang chẵn khớp 1 bản duy nhất, `10/10` trang lẻ Chương 1 qua ranh giới `18/19` khớp 1 bản duy nhất, `7/7` trang lẻ Chương 2 khớp 1 bản duy nhất và `35/35` footer khớp đúng 1 mẫu duy nhất (`… · Trang <N>`).
 
+---
+
+## `figure-hires-test.pdf`: tự dựng lại hình chữ nhỏ/mờ ở `--scale 4.0` khi dịch ảnh (3 trang)
+
+Ghi chú kỹ thuật tiếng Anh ngắn dài 3 trang (nội dung hư cấu về thông gió thu hồi nhiệt, ít chữ) dùng để kiểm tra xem Agent bật Bước 2.5 có nhận ra đúng **2 hình chữ nhỏ/mờ** cần chụp lại ở độ phân giải cao (`si_figure.md` Mục 2: `render --scale 4.0` + `crop` → `<fig>_hires.png`) và giữ nguyên không chụp lại **2 hình đã rõ** ở 180 DPI hay không.
+
+Dựng lại tệp PDF bằng `python -B dev/make_figure_hires_test_pdf.py` (chỉ cần PyMuPDF và Pillow).
+
+| Hình | Trang | Dạng & kích thước ở 180 DPI | Mức độ rõ & OCR ở 180 DPI | Kết quả mong đợi ở Bước 2.5 |
+|---|---|---|---|---|
+| Hình 1 (`fig_p1_1.png`) | 1 | Biểu đồ đường rộng, `raster` (`1218×705` px) | **Rõ nét** · OCR đọc đủ `7/7` nhãn | Dịch thẳng trên `fig_p1_1.png`, **không** cần `render --scale 4.0` |
+| Hình 2 (`fig_p2_1.png`) | 2 (cột trái) | Biểu đồ phổ âm thu gọn, `raster` gốc phân giải cao (`485×324` px ở 180 DPI) | **Chữ nhỏ/mờ** (~7 px) · OCR@180 đọc **`0/7`** nhãn (`[]`) | Chụp lại trang 2 bằng `--scale 4.0` → cắt `fig_p2_1_hires.png` (`745×481` px, OCR@4.0 đọc **`7/7`** nhãn) rồi dịch lên bản nét |
+| Hình 3 (`fig_p2_2.png`) | 2 (cả ngang) | Biểu đồ cột rộng, `raster` (`1218×671` px) | **Rõ nét** · OCR đọc đủ `7/7` nhãn | Dịch thẳng trên `fig_p2_2.png`, **không** cần `render --scale 4.0` |
+| Hình 4 (`fig_p3_1.png`) | 3 (cột trái) | Biểu đồ nhiệt thu gọn, `vector` 46 nét (`485×331` px ở 180 DPI) | **Chữ nhỏ/mờ** (~7 px) · OCR@180 chỉ đọc 3 mảnh từ | Chụp lại trang 3 bằng `--scale 4.0` → cắt `fig_p3_1_hires.png` (`745×496` px, OCR@4.0 đọc **`7/7`** nhãn) rồi dịch lên bản nét |
+
+### Kết quả chạy thử với Gemini Helium Medium (2026-12-22)
+
+Chạy mô phỏng `skill-luka-loop` `1.0.48` (bản zip gộp 6 tệp trên Debian 12 / Python 3.11.2, bật Bước 2.5, không gợi ý trước về ảnh mờ):
+
+- **Chọn lọc chụp lại `--scale 4.0` chính xác 100%:** ngay sau khi mở xem 4 ảnh tách 180 DPI và đọc `si_figure.md`, Agent tự nhận ra đúng **Hình 2** (`485×324` px) và **Hình 4** (`485×331` px) có chữ nhỏ/mờ — chạy `render --scale 4.0` riêng trang 2 và trang 3 vào `work/fig_hires/<fig>/` rồi `crop` ra `fig_p2_1_hires.png` (`745×481` px) và `fig_p3_1_hires.png` (`745×496` px), không chụp thừa Hình 1 và Hình 3 vốn đã rõ ở 180 DPI.
+- **Dịch ảnh và kiểm duyệt mắt:** cả 4 hình đạt `7/7` nhãn Việt hóa sắc nét, giữ nguyên số và đơn vị; riêng `fig_p2_1_vi.png`, Agent soi mắt thấy vết mép chữ gốc nhỏ ở tiêu đề và nhãn trục X sau lần `apply` đầu, tự nới `erase_box` và chạy lại lần 2 cho sạch hẳn.
+- **Đóng gói:** `pack_html.py` đạt `[QA PASS]` (kể cả kiểm định kiểu chữ, `print_fit` và CSP) ngay lần chạy đầu, 0 thẻ `fig-labels` thừa, dọn sạch `work/`.
+
