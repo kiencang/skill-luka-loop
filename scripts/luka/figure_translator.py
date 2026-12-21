@@ -475,22 +475,33 @@ def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -
     gray = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY).reshape(-1).astype(np.float32)
     bg_lum = float(0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2])
     delta = gray - bg_lum
-    text = np.abs(delta) > 40
+    # RMS per-channel colour distance equals |delta| on grayscale and also detects equal-luminance coloured text.
+    cdist_rms = np.linalg.norm(core_px - bg, axis=1) / 1.7320508
+    contrast = np.maximum(np.abs(delta), cdist_rms)
+    text = contrast > 40.0
+    chromatic = False
     if np.any(text):
         fg_mode = "light_on_dark" if float(np.mean(delta[text])) > 0 else "dark_on_light"
-        strong = np.abs(delta) >= 0.6 * float(np.max(np.abs(delta)))
+        strong = contrast >= 0.6 * float(np.max(contrast))
         fg_bgr = [int(round(v)) for v in np.median(core_px[strong], axis=0)]
+        fg_lum = 0.114 * fg_bgr[0] + 0.587 * fg_bgr[1] + 0.299 * fg_bgr[2]
+        fg_crms = float(np.linalg.norm(np.array(fg_bgr, dtype=np.float32) - bg)) / 1.7320508
+        chromatic = fg_crms > 40.0 and abs(fg_lum - bg_lum) < 40.0
     else:
         fg_mode = "light_on_dark" if bg_lum < 128 else "dark_on_light"
         fg_bgr = [255, 255, 255] if fg_mode == "light_on_dark" else [39, 24, 17]
-    plain = np.abs(delta) <= 25
-    bg_std = float(np.max(np.std(core_px[plain], axis=0))) if np.count_nonzero(plain) > 4 else 0.0
+    plain = contrast <= 25.0
+    plain_count = int(np.count_nonzero(plain))
+    bg_std = float(np.max(np.std(core_px[plain], axis=0))) if plain_count > 4 else 0.0
+    plain_ratio = plain_count / max(1, len(core_px))
 
     return {
-        "bg_uniform": bg_std < 10.0,
+        "bg_uniform": bg_std < 10.0 and plain_ratio >= 0.55,
+        "bg_std": bg_std,
         "bg_bgr": bg_bgr,
         "fg_bgr": fg_bgr,
         "fg_mode": fg_mode,
+        "chromatic": chromatic,
     }
 
 
@@ -1126,34 +1137,77 @@ def _erase_rect_region(
     if roi.size == 0:
         return fg_mode, appear["fg_bgr"], 0
     bg = appear["bg_bgr"]
+    bg_vec = np.array(bg, dtype=np.float32)
     bg_lum = 0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2]
-    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    fg_bgr_for_struct = appear["fg_bgr"]
 
     effective_mode = mode
-    if mode in ("auto", "solid"):
-        effective_mode = "inpaint_light" if fg_mode == "light_on_dark" else "inpaint_dark"
+    if mode == "solid":
+        # Uniform-fill mode erases both dark/light strokes and soft glow/outline halos while still protecting borders.
+        effective_mode = "both_solid"
+    elif mode == "auto":
+        if appear.get("chromatic"):
+            effective_mode = "inpaint_both"
+        else:
+            effective_mode = "inpaint_light" if fg_mode == "light_on_dark" else "inpaint_dark"
 
-    def _contrast_mask(g: Any) -> Any:
-        if effective_mode == "inpaint_dark":
-            return (g < bg_lum - 22).astype(np.uint8) * 255
-        if effective_mode == "inpaint_light":
-            return (g > bg_lum + 22).astype(np.uint8) * 255
-        return (np.abs(g - bg_lum) > 22).astype(np.uint8) * 255
-
-    mask = _contrast_mask(gray)
-
-    # 2-px exterior halo around ROI (canvas boundaries stay 255 = conservative).
-    rh, rw = mask.shape
-    ext_mask = np.full((rh + 4, rw + 4), 255, dtype=np.uint8)
+    rh, rw = roi.shape[:2]
     ex0, ey0 = max(0, x0 - 2), max(0, y0 - 2)
     ex1, ey1 = min(w, x1 + 2), min(h, y1 + 2)
-    ext_gray = cv2.cvtColor(img_bgr[ey0:ey1, ex0:ex1], cv2.COLOR_BGR2GRAY).astype(np.float32)
-    ext_mask[ey0 - (y0 - 2) : ey1 - (y0 - 2), ex0 - (x0 - 2) : ex1 - (x0 - 2)] = _contrast_mask(ext_gray)
+    ext_mask = np.full((rh + 4, rw + 4), 255, dtype=np.uint8)
+
+    if effective_mode == "inpaint_both":
+        # Compare against a local median background computed on a padded context patch so multi-surface
+        # backgrounds (e.g., ocean + continent, gradients) never get masked while chromatic/outlined text does.
+        k_med = 29 if min(rh, rw) >= 24 else 21
+        ctx_med = k_med // 2 + 4
+        mx0, my0 = max(0, x0 - ctx_med), max(0, y0 - ctx_med)
+        mx1, my1 = min(w, x1 + ctx_med), min(h, y1 + ctx_med)
+        med_patch = img_bgr[my0:my1, mx0:mx1]
+        loc_bg = cv2.medianBlur(med_patch, k_med)
+
+        def _local_contrast(sub_bgr: Any, sub_bg: Any) -> tuple[Any, Any]:
+            g_diff = np.abs(
+                cv2.cvtColor(sub_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                - cv2.cvtColor(sub_bg, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            )
+            c_diff = np.linalg.norm(sub_bgr.astype(np.float32) - sub_bg.astype(np.float32), axis=2) / 1.7320508
+            return g_diff, c_diff
+
+        roi_bg = loc_bg[y0 - my0 : y1 - my0, x0 - mx0 : x1 - mx0]
+        g_loc, c_loc = _local_contrast(roi, roi_bg)
+        mask = ((g_loc > 22.0) | (c_loc > 36.0)).astype(np.uint8) * 255
+        # Refine fg_bgr from locally contrasting pixels so _structural_edge_mask distinguishes text from colored lines.
+        loc_score = np.maximum(g_loc, c_loc)
+        loc_max = float(np.max(loc_score)) if loc_score.size else 0.0
+        if loc_max > 40.0:
+            loc_strong = loc_score >= 0.6 * loc_max
+            fg_bgr_for_struct = [int(round(v)) for v in np.median(roi[loc_strong].reshape(-1, 3), axis=0)]
+
+        ext_sub = med_patch[ey0 - my0 : ey1 - my0, ex0 - mx0 : ex1 - mx0]
+        ext_bg = loc_bg[ey0 - my0 : ey1 - my0, ex0 - mx0 : ex1 - mx0]
+        eg_loc, ec_loc = _local_contrast(ext_sub, ext_bg)
+        ext_mask[ey0 - (y0 - 2) : ey1 - (y0 - 2), ex0 - (x0 - 2) : ex1 - (x0 - 2)] = (
+            ((eg_loc > 22.0) | (ec_loc > 36.0)).astype(np.uint8) * 255
+        )
+    else:
+        def _contrast_mask(patch_bgr: Any) -> Any:
+            g = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            if effective_mode == "inpaint_dark":
+                return (g < bg_lum - 22).astype(np.uint8) * 255
+            if effective_mode == "inpaint_light":
+                return (g > bg_lum + 22).astype(np.uint8) * 255
+            c_rms = np.linalg.norm(patch_bgr.astype(np.float32) - bg_vec, axis=2) / 1.7320508
+            return ((np.abs(g - bg_lum) > 20) | (c_rms > 22)).astype(np.uint8) * 255
+
+        mask = _contrast_mask(roi)
+        ext_bgr = img_bgr[ey0:ey1, ex0:ex1]
+        ext_mask[ey0 - (y0 - 2) : ey1 - (y0 - 2), ex0 - (x0 - 2) : ex1 - (x0 - 2)] = _contrast_mask(ext_bgr)
 
     # Preserve structural edge-touching regions (page background around pills, box borders, chart axes,
     # distinct-color shapes/gridlines) while keeping attached, crossing, or overlapping text in the erase mask.
     protected, has_distinct_surface = _structural_edge_mask(
-        mask, roi_bgr=roi, fg_bgr=appear["fg_bgr"], pad=pad, ext_mask=ext_mask
+        mask, roi_bgr=roi, fg_bgr=fg_bgr_for_struct, pad=pad, ext_mask=ext_mask
     )
     mask[protected > 0] = 0
 
@@ -1166,10 +1220,11 @@ def _erase_rect_region(
     if bg_rgb is not None:
         fill = [int(bg_rgb[2]), int(bg_rgb[1]), int(bg_rgb[0])]
         roi[mask > 0] = fill
-        return fg_mode, appear["fg_bgr"], erased_px
-    if mode == "solid" or (mode == "auto" and appear["bg_uniform"] and not has_distinct_surface):
+        return fg_mode, fg_bgr_for_struct, erased_px
+    is_truly_flat = appear["bg_uniform"] and (not appear.get("chromatic") or appear.get("bg_std", 0.0) < 3.0)
+    if mode == "solid" or (mode == "auto" and is_truly_flat and not has_distinct_surface):
         roi[mask > 0] = bg
-        return fg_mode, appear["fg_bgr"], erased_px
+        return fg_mode, fg_bgr_for_struct, erased_px
 
     ctx = 6
     cx0, cy0 = max(0, x0 - ctx), max(0, y0 - ctx)
@@ -1178,7 +1233,7 @@ def _erase_rect_region(
     full_mask[y0 - cy0 : y1 - cy0, x0 - cx0 : x1 - cx0] = mask
     patch = img_bgr[cy0:cy1, cx0:cx1]
     img_bgr[cy0:cy1, cx0:cx1] = cv2.inpaint(patch, full_mask, inpaintRadius=4, flags=cv2.INPAINT_TELEA)
-    return fg_mode, appear["fg_bgr"], erased_px
+    return fg_mode, fg_bgr_for_struct, erased_px
 
 
 def _erase_curved_arc(img_bgr: Any, arc_cfg: dict[str, Any], cx: float, cy: float) -> None:
@@ -1472,6 +1527,93 @@ def _rotated_text_box_size(bw: int, bh: int, angle_deg: float, max_dim: int) -> 
     return text_w, text_h
 
 
+def _fit_rotated_text_layout(
+    draw: Any,
+    bw: int,
+    bh: int,
+    text: str,
+    font_path: str,
+    *,
+    angle_deg: float,
+    max_size: int,
+    min_size: int = 11,
+    line_spacing: float = 1.18,
+) -> tuple[Any, list[str], list[tuple[int, int, int, int]], float, float, float, float, bool]:
+    """Find the largest font size in `[min_size, max_size]` whose rotated AABB fits `(bw, bh)`.
+
+    Unlike solving a single fixed `(est_w, est_h)` rectangle before measuring the text (which artificially crushes
+    height whenever the text is shorter than the full diagonal of a slanted box), this evaluates the exact
+    rotated bounding-box inequalities `W*cos + H*sin <= bw + 2` and `W*sin + H*cos <= bh + 2` per candidate size.
+    """
+    from PIL import ImageFont
+
+    rad = math.radians(angle_deg)
+    c = abs(math.cos(rad))
+    s = abs(math.sin(rad))
+    if s >= 0.999:
+        return _fit_text_layout(
+            draw, bh, bw, text, font_path, max_size=max_size, min_size=min_size, line_spacing=line_spacing
+        )
+    if c >= 0.999:
+        return _fit_text_layout(
+            draw, bw, bh, text, font_path, max_size=max_size, min_size=min_size, line_spacing=line_spacing
+        )
+
+    def _avail_w_for_h(h_val: float) -> float:
+        return min((bw + 2.0 - h_val * s) / c, (bh + 2.0 - h_val * c) / s)
+
+    def _measure_single_line(size: int) -> tuple[Any, list[str], list[tuple[int, int, int, int]], float, float, float, float, bool]:
+        font = ImageFont.truetype(font_path, size)
+        lines = [text]
+        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
+        fits = (max_lw * c + ink_h * s <= bw + 2.0) and (max_lw * s + ink_h * c <= bh + 2.0)
+        return font, lines, bbs, top_ink, max_lw, ink_h, lh, not fits
+
+    def _measure_wrapped(size: int) -> tuple[Any, list[str], list[tuple[int, int, int, int]], float, float, float, float, bool]:
+        font = ImageFont.truetype(font_path, size)
+        bb_ref = draw.textbbox((0, 0), "Ág", font=font)
+        h_single = max(1.0, float(bb_ref[3] - bb_ref[1]))
+        w_cap = _avail_w_for_h(h_single)
+        wrap_w = max(1, int(math.floor(w_cap))) if w_cap >= 8.0 else max(1, int(round(max(bw, bh))))
+        lines = _wrap_text(draw, text, font, wrap_w)
+        max_lw, ink_h, bbs, top_ink, lh = _measure_text_block(draw, lines, font, line_spacing)
+        fits = (max_lw * c + ink_h * s <= bw + 2.0) and (max_lw * s + ink_h * c <= bh + 2.0)
+        if not fits and len(lines) > 1:
+            w_cap2 = _avail_w_for_h(ink_h)
+            if w_cap2 >= 8.0 and int(math.floor(w_cap2)) < wrap_w:
+                lines2 = _wrap_text(draw, text, font, max(1, int(math.floor(w_cap2))))
+                lw2, ih2, bbs2, top2, lh2 = _measure_text_block(draw, lines2, font, line_spacing)
+                if (lw2 * c + ih2 * s <= bw + 2.0) and (lw2 * s + ih2 * c <= bh + 2.0):
+                    return font, lines2, bbs2, top2, lw2, ih2, lh2, False
+        return font, lines, bbs, top_ink, max_lw, ink_h, lh, not fits
+
+    eff_min = min(min_size, max_size)
+    # Single-line slanted labels (e.g. along tilted arrows/lines) should stay on one line when they fit near target
+    # size, rather than unexpectedly stacking into 2 lines inside the tall vertical projection of a slanted box.
+    if "\n" not in text:
+        single_res = None
+        for size in range(max_size, eff_min - 1, -1):
+            cand = _measure_single_line(size)
+            if not cand[7]:
+                single_res = cand
+                break
+        if single_res is not None and int(single_res[0].size) >= max(eff_min, int(round(max_size * 0.75))):
+            return single_res
+        for size in range(max_size, eff_min - 1, -1):
+            cand = _measure_wrapped(size)
+            if not cand[7]:
+                if single_res is not None and int(single_res[0].size) >= int(cand[0].size):
+                    return single_res
+                return cand
+        return single_res if single_res is not None else _measure_wrapped(eff_min)
+
+    for size in range(max_size, eff_min - 1, -1):
+        res = _measure_wrapped(size)
+        if not res[7]:
+            return res
+    return _measure_wrapped(eff_min)
+
+
 def _draw_rotated_fitted_text(
     pil_img: Any,
     box_px: tuple[int, int, int, int],
@@ -1493,23 +1635,69 @@ def _draw_rotated_fitted_text(
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
     max_dim = max(pil_img.width, pil_img.height, 1)
-    text_w, text_h = _rotated_text_box_size(bw, bh, angle_deg, max_dim)
+    rad = math.radians(angle_deg)
+    c = abs(math.cos(rad))
+    s = abs(math.sin(rad))
 
-    pad = 6
-    canvas = Image.new("RGBA", (text_w + 2 * pad, text_h + 2 * pad), (0, 0, 0, 0))
-    cdraw = ImageDraw.Draw(canvas)
-    fit_info = _draw_fitted_text(
-        cdraw,
-        (pad, pad, pad + text_w, pad + text_h),
-        text,
-        font_path,
-        max_size=max_size,
-        min_size=min_size,
-        color_rgb=(color_rgb[0], color_rgb[1], color_rgb[2], 255),
-        align=align,
-        valign=valign,
-        line_spacing=line_spacing,
-    )
+    if s >= 0.999 or c >= 0.999:
+        text_w, text_h = _rotated_text_box_size(bw, bh, angle_deg, max_dim)
+        pad = 6
+        canvas = Image.new("RGBA", (text_w + 2 * pad, text_h + 2 * pad), (0, 0, 0, 0))
+        cdraw = ImageDraw.Draw(canvas)
+        fit_info = _draw_fitted_text(
+            cdraw,
+            (pad, pad, pad + text_w, pad + text_h),
+            text,
+            font_path,
+            max_size=max_size,
+            min_size=min_size,
+            color_rgb=(color_rgb[0], color_rgb[1], color_rgb[2], 255),
+            align=align,
+            valign=valign,
+            line_spacing=line_spacing,
+        )
+    else:
+        probe = ImageDraw.Draw(pil_img)
+        chosen_font, chosen_lines, chosen_bbs, top_ink, max_lw, ink_h, chosen_lh, overflow = _fit_rotated_text_layout(
+            probe,
+            bw,
+            bh,
+            text,
+            font_path,
+            angle_deg=angle_deg,
+            max_size=max_size,
+            min_size=min_size,
+            line_spacing=line_spacing,
+        )
+        text_w = max(1, min(max_dim, int(math.ceil(max_lw))))
+        text_h = max(1, min(max_dim, int(math.ceil(ink_h))))
+        pad = 6
+        canvas = Image.new("RGBA", (text_w + 2 * pad, text_h + 2 * pad), (0, 0, 0, 0))
+        cdraw = ImageDraw.Draw(canvas)
+        base_y = float(pad) + (text_h - ink_h) / 2.0 - top_ink
+        for idx_ln, (ln, bb) in enumerate(zip(chosen_lines, chosen_bbs)):
+            lw = bb[2] - bb[0]
+            if align == "center":
+                lx = pad + (text_w - lw) / 2.0 - bb[0]
+            elif align == "right":
+                lx = pad + text_w - lw - bb[0]
+            else:
+                lx = float(pad) - bb[0]
+            cdraw.text(
+                (lx, base_y + idx_ln * chosen_lh),
+                ln,
+                font=chosen_font,
+                fill=(color_rgb[0], color_rgb[1], color_rgb[2], 255),
+            )
+        fit_info = {
+            "font_size": int(chosen_font.size),
+            "lines": len(chosen_lines),
+            "text_w": int(round(max_lw * c + ink_h * s)),
+            "text_h": int(round(max_lw * s + ink_h * c)),
+            "box_w": bw,
+            "box_h": bh,
+            "overflow": overflow,
+        }
 
     norm_ang = angle_deg % 360.0
     if abs(norm_ang - 90.0) < 1e-6:
@@ -1636,9 +1824,12 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
         bw = max(1, draw_px[2] - draw_px[0])
         bh = max(1, draw_px[3] - draw_px[1])
         layout_w, layout_h = _rotated_text_box_size(bw, bh, angle_deg, max_dim) if has_rotation else (bw, bh)
+        rad_item = math.radians(angle_deg)
+        is_slanted = has_rotation and abs(math.cos(rad_item)) < 0.999 and abs(math.sin(rad_item)) < 0.999
+        eff_default_h = max(layout_h, min(bw, bh) // 2) if is_slanted else layout_h
 
         min_size = int(item["min_size"]) if item.get("min_size") is not None else 11
-        default_max = max(min_size, min(42, max(14, int(layout_h * 0.72))))
+        default_max = max(min_size, min(42, max(14, int(eff_default_h * 0.72))))
         explicit_max = int(item["max_size"]) if item.get("max_size") is not None else None
         group_name = str(item["group"]).strip() if item.get("group") is not None else ""
         group_key = group_name or None
@@ -1687,16 +1878,29 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
         else:
             target_max = plan["explicit_max"] if plan["explicit_max"] is not None else plan["default_max"]
         plan["target_max"] = target_max
-        fit_font, _, _, _, _, _, _, fit_overflow = _fit_text_layout(
-            draw,
-            plan["layout_w"],
-            plan["layout_h"],
-            plan["text"],
-            plan["font_path"],
-            max_size=target_max,
-            min_size=plan["min_size"],
-            line_spacing=plan["line_spacing"],
-        )
+        if plan["has_rotation"]:
+            fit_font, _, _, _, _, _, _, fit_overflow = _fit_rotated_text_layout(
+                draw,
+                plan["bw"],
+                plan["bh"],
+                plan["text"],
+                plan["font_path"],
+                angle_deg=plan["angle_deg"],
+                max_size=target_max,
+                min_size=plan["min_size"],
+                line_spacing=plan["line_spacing"],
+            )
+        else:
+            fit_font, _, _, _, _, _, _, fit_overflow = _fit_text_layout(
+                draw,
+                plan["layout_w"],
+                plan["layout_h"],
+                plan["text"],
+                plan["font_path"],
+                max_size=target_max,
+                min_size=plan["min_size"],
+                line_spacing=plan["line_spacing"],
+            )
         plan["fit_size"] = int(fit_font.size)
         plan["fit_overflow"] = fit_overflow
         plan["final_max"] = target_max
@@ -1714,11 +1918,14 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
         if not plan["has_rotation"]:
             return f"needs {need_w}x{need_h}px at {target_sz}px"
         rad = math.radians(plan["angle_deg"])
-        if abs(math.sin(rad)) >= 0.999:
+        c_ang, s_ang = abs(math.cos(rad)), abs(math.sin(rad))
+        if s_ang >= 0.999:
             return f"needs {need_h}x{need_w}px at {target_sz}px"
-        if abs(math.cos(rad)) >= 0.999:
+        if c_ang >= 0.999:
             return f"needs {need_w}x{need_h}px at {target_sz}px"
-        return f"rotated layout needs {need_w}x{need_h}px at {target_sz}px"
+        rot_w = int(math.ceil(need_w * c_ang + need_h * s_ang))
+        rot_h = int(math.ceil(need_w * s_ang + need_h * c_ang))
+        return f"rotated draw_box needs {rot_w}x{rot_h}px at {target_sz}px"
 
     # Pass 1c: Lock uniform size within each multi-item group & emit shrinkage diagnostics.
     group_finals: dict[str, int] = {}

@@ -1383,6 +1383,142 @@ class EndToEndTests(_Workspace):
             self.assertLess(abs(upright_slant), 1.0, f"upright 'III' unexpectedly slanted: {upright_slant:.2f}")
             self.assertGreater(italic_slant, 2.0, f"italic 'III' did not lean right as expected: {italic_slant:.2f}")
 
+    def test_equal_luminance_chromatic_text_on_colored_bg_and_crossing_line_is_erased(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (460, 220), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 30)
+
+        # Top panel: ocean-blue left half + land-green right half, horizontal yellow line, magenta "HIGH" crossing both.
+        draw.rectangle([10, 10, 230, 105], fill=(60, 115, 190))
+        draw.rectangle([230, 10, 450, 105], fill=(140, 195, 130))
+        draw.line([(10, 58), (450, 58)], fill=(235, 235, 45), width=4)
+        draw.text((168, 40), "HIGH", font=font_bold, fill=(235, 0, 235))
+
+        # Bottom panel: uniform blue ocean (lum ~105) with equal-luminance magenta "HIGH" (lum ~105) crossing yellow line.
+        draw.rectangle([10, 118, 450, 210], fill=(45, 108, 185))
+        draw.line([(10, 165), (450, 165)], fill=(235, 235, 45), width=4)
+        draw.text((168, 147), "HIGH", font=font_bold, fill=(235, 0, 235))
+        img.save(self.ws / "work" / "assets" / "chroma.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [155, 36, 285, 82], "erase_mode": "inpaint_both", "pad": 2, "text": ""},
+                {"erase_box": [155, 143, 285, 189], "erase_mode": "auto", "pad": 2, "text": ""},
+            ]
+        }
+        (self.ws / "work" / "chroma_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/chroma.png",
+            "--spec",
+            "work/chroma_spec.json",
+            "--out",
+            "work/assets/chroma_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("erased 0 pixels", proc.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "chroma_out.png") as out:
+            px = out.convert("RGB")
+            for label, y0, y1, line_y in (("inpaint_both two-surface", 36, 82, 58), ("auto equal-lum", 143, 189, 165)):
+                magenta_left = [
+                    (x, y)
+                    for x in range(155, 285)
+                    for y in range(y0, y1)
+                    if px.getpixel((x, y))[0] > 180 and px.getpixel((x, y))[2] > 180 and px.getpixel((x, y))[1] < 90
+                ]
+                self.assertEqual(magenta_left, [], f"{label} left magenta strokes behind: {len(magenta_left)} px")
+                # Yellow horizontal line flanking the text stays yellow and intact.
+                for lx in (160, 275):
+                    r, g, b = px.getpixel((lx, line_y))
+                    self.assertGreater(r, 180, f"{label} damaged yellow line at x={lx}")
+                    self.assertGreater(g, 180, f"{label} damaged yellow line at x={lx}")
+                    self.assertLess(b, 120, f"{label} damaged yellow line at x={lx}")
+            # Two-surface top panel keeps blue on the left and green on the right (no flat single-color smear).
+            bl_r, bl_g, bl_b = px.getpixel((175, 44))
+            gr_r, gr_g, gr_b = px.getpixel((265, 44))
+            self.assertGreater(bl_b, bl_g, f"top-left ocean turned non-blue: {(bl_r, bl_g, bl_b)}")
+            self.assertGreater(gr_g, gr_b, f"top-right land turned non-green: {(gr_r, gr_g, gr_b)}")
+
+    def test_solid_mode_erases_dark_text_with_bright_glow_halo_on_colored_fill(self) -> None:
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+        bg = (26, 194, 26)
+        img = Image.new("RGB", (420, 140), bg)
+        font_bold = ImageFont.truetype(ft._resolve_font_path("bold"), 42)
+        glow_layer = Image.new("RGBA", (420, 140), (0, 0, 0, 0))
+        ImageDraw.Draw(glow_layer).text((68, 42), "Electrolysis", font=font_bold, fill=(255, 255, 255, 255))
+        glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=6))
+        base = img.convert("RGBA")
+        base.alpha_composite(glow_layer)
+        img = base.convert("RGB")
+        ImageDraw.Draw(img).text((68, 42), "Electrolysis", font=font_bold, fill=(0, 0, 0))
+        img.save(self.ws / "work" / "assets" / "glow.png")
+
+        spec = {"items": [{"erase_box": [48, 28, 372, 108], "erase_mode": "solid", "pad": 2, "text": ""}]}
+        (self.ws / "work" / "glow_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/glow.png", "--spec", "work/glow_spec.json", "--out", "work/assets/glow_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "glow_out.png") as out:
+            px = out.convert("RGB")
+            dark_left = [(x, y) for x in range(48, 372) for y in range(28, 108) if px.getpixel((x, y))[1] < 120]
+            bright_glow_left = [
+                (x, y)
+                for x in range(48, 372)
+                for y in range(28, 108)
+                if px.getpixel((x, y))[0] > 90 or px.getpixel((x, y))[2] > 90
+            ]
+            self.assertEqual(dark_left, [], f"solid mode left dark text behind: {len(dark_left)} px")
+            self.assertEqual(bright_glow_left, [], f"solid mode left bright white glow halo behind: {len(bright_glow_left)} px")
+
+    def test_slanted_rotated_label_uses_exact_aabb_without_crushing_font_size(self) -> None:
+        from PIL import Image, ImageDraw
+
+        img = Image.new("RGB", (360, 200), (255, 255, 255))
+        img.save(self.ws / "work" / "assets" / "slant.png")
+
+        # Previously _rotated_text_box_size(256, 115, 22) solved est_h=15px and crushed max_size=36 down to 16px!
+        draw = ImageDraw.Draw(img)
+        font_path = ft._resolve_font_path("bold")
+        fit_font, fit_lines, _, _, _, _, _, overflow = ft._fit_rotated_text_layout(
+            draw, 256, 115, "Nước: 9,1 tấn", font_path, angle_deg=22, max_size=36, min_size=11
+        )
+        self.assertFalse(overflow)
+        self.assertEqual(len(fit_lines), 1, f"single-line slanted label unexpectedly wrapped: {fit_lines}")
+        self.assertGreaterEqual(int(fit_font.size), 30, f"slanted font size was crushed to {fit_font.size}px")
+
+        spec = {
+            "items": [
+                {
+                    "erase_box": [50, 40, 306, 155],
+                    "draw_box": [50, 40, 306, 155],
+                    "erase_mode": "none",
+                    "text": "Nước: 9,1 tấn",
+                    "angle": 22,
+                    "weight": "bold",
+                    "max_size": 36,
+                    "color": [0, 0, 0],
+                }
+            ]
+        }
+        (self.ws / "work" / "slant_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/slant.png", "--spec", "work/slant_spec.json", "--out", "work/assets/slant_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("WARN", proc.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "slant_out.png") as out:
+            px = out.convert("RGB")
+            ink = [(x, y) for x in range(40, 316) for y in range(30, 165) if sum(px.getpixel((x, y))) < 500]
+            self.assertGreater(len(ink), 600, "slanted label ink too sparse / font shrunk unexpectedly")
+
 
 if __name__ == "__main__":
     unittest.main()
