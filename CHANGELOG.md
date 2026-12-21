@@ -2,6 +2,9 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.48] - 2026-12-22
+- Dịch chữ trên ảnh ở chế độ tài liệu dài (trên 35 trang, khi người dùng bật dịch ảnh) nay xử lý được cả hình có chữ nhỏ hoặc mờ: mỗi subagent dịch ảnh được cung cấp kèm đường dẫn PDF gốc (chỉ dùng cho lệnh chụp lại trang, không mở trực tiếp cả cuốn) và mã khúc tương ứng, nên khi gặp ảnh mờ có thể tự chụp lại riêng đúng trang đó ở độ phân giải cao và cắt lại cho rõ nét trước khi đọc chữ và ghi đè tiếng Việt.
+
 ## [1.0.47] - 2026-12-21
 - Siết chặt lớp bảo vệ của bản dịch HTML xuất ra: thẻ bảo mật CSP, lớp chắn liên kết MathJax và kịch bản in theo kích thước trang (`Ctrl+P`) vẫn được gắn đúng ngay cả khi thuộc tính của thẻ `<head>`, `<style>`, `<script>` hay `<section>` có chứa dấu `>` trong ngoặc kép/đơn; đồng thời Auto-QA chặn thêm các thuộc tính SVG (`fill`, `stroke`, `filter`, `clip-path`, `mask`, `marker*`, `cursor`) trỏ `url(...)` ra địa chỉ bên ngoài (vẫn cho phép tham chiếu nội bộ `#id` và ảnh nhúng `data:image/*`).
 - Chặn đọc nhầm lối tắt (symlink/junction) ở tệp PDF, tệp HTML bản nháp và tệp đặc tả cắt ảnh đầu vào, kèm giới hạn đuôi `.json`, dung lượng tối đa 10 MB và số mục cắt an toàn cho tệp đặc tả cắt ảnh.
