@@ -167,3 +167,36 @@ Chạy mô phỏng `skill-luka-loop` `1.0.48` (bản zip gộp 6 tệp trên Deb
 - **Dịch ảnh và kiểm duyệt mắt:** cả 4 hình đạt `7/7` nhãn Việt hóa sắc nét, giữ nguyên số và đơn vị; riêng `fig_p2_1_vi.png`, Agent soi mắt thấy vết mép chữ gốc nhỏ ở tiêu đề và nhãn trục X sau lần `apply` đầu, tự nới `erase_box` và chạy lại lần 2 cho sạch hẳn.
 - **Đóng gói:** `pack_html.py` đạt `[QA PASS]` (kể cả kiểm định kiểu chữ, `print_fit` và CSP) ngay lần chạy đầu, 0 thẻ `fig-labels` thừa, dọn sạch `work/`.
 
+---
+
+## `long-doc-figure-hires-test.pdf`: dịch ảnh mờ ở luồng tài liệu dài (36 trang, 9 hình)
+
+Tài liệu kỹ thuật tiếng Anh tối giản dài 36 trang (mỗi trang chỉ 1–2 câu văn ngắn, nội dung hư cấu về thiết bị nhiệt và thông gió dân dụng) dùng để kiểm tra **Bước 2.5 trong luồng tài liệu dài** (`si_long_doc.md` Mục 3 + `si_figure.md` Mục 2): các `Subagent Dịch ảnh` nhận `<PDF_PATH>` trong brief có tự nhận diện đúng **5 hình chữ nhỏ/mờ** (gồm **1 trang có 2 hình mờ**) để gọi `render --pdf '<PDF_PATH>' --scale 4.0` + `crop` → `<fig>_hires.png`, đồng thời giữ nguyên không chụp lại **4 hình đã rõ** ở 180 DPI hay không.
+
+Dựng lại tệp PDF bằng `python -B dev/make_long_doc_figure_hires_test_pdf.py` (chỉ cần PyMuPDF và Pillow).
+
+- **Chia khúc (`plan-chunks --max-pages 20`):** 2 khúc cân đối — `chunk_01` (trang `1–18`, 5 hình: 2 rõ + 3 mờ) và `chunk_02` (trang `19–36`, 4 hình: 2 rõ + 2 mờ); `scanned_pages: []`, không có trang cần cắt tay.
+- **Chia lô Bước 2.5 (`check-chunks`, tối đa 8 hình/lô):** 9 hình tự chia thành 2 lô song song (`fig_batch_01.json` 5 hình và `fig_batch_02.json` 4 hình) để kiểm tra nhiều `Subagent Dịch ảnh` cùng chạy.
+
+| Hình | Trang (khúc) | Dạng & kích thước ở 180 DPI | Mức độ rõ & OCR@180 vs OCR@4.0 (Debian 12) | Kết quả mong đợi ở Bước 2.5 |
+|---|---|---|---|---|
+| Hình 1 (`fig_p4_1.png`) | 4 (`chunk_01`) | Biểu đồ đường rộng, `raster` (`1218×689` px) | **Rõ nét** · OCR@180 đọc đủ `6/6` nhãn | Dịch thẳng trên `fig_p4_1.png`, **không** chụp lại |
+| Hình 2 (`fig_p12_1.png`) | 12 (`chunk_01`, cột trái) | Phổ suy giảm tiêu âm thu gọn, `raster` gốc nét (`485×324` px) | **Mờ/chữ nhỏ** · OCR@180: **`0`** dòng (`[]`) → OCR@4.0 (`745×485` px): **`7/7`** nhãn | `render --scale 4.0` trang 12 → `fig_p12_1_hires.png` rồi dịch |
+| Hình 3 (`fig_p15_1.png`) | 15 (`chunk_01`) | Biểu đồ cột rộng, `raster` (`1218×671` px) | **Rõ nét** · OCR@180 đọc đủ `7/7` nhãn | Dịch thẳng trên `fig_p15_1.png`, **không** chụp lại |
+| Hình 4 (`fig_p17_1.png`) | **17 trên** (`chunk_01`, cột trái) | Công suất bơm thu gọn, `raster` gốc nét (`485×324` px) | **Mờ/chữ nhỏ** · OCR@180: **`1`** từ → OCR@4.0 (`745×482` px): **`7/7`** nhãn | Cùng trang 17 với Hình 5: `render --scale 4.0` trang 17 → cắt riêng `fig_p17_1_hires.png` rồi dịch |
+| Hình 5 (`fig_p17_2.png`) | **17 dưới** (`chunk_01`, cột trái) | Hồ sơ nhiệt ống góp thu gọn, `vector` 46 nét (`485×331` px) | **Mờ/chữ nhỏ** · OCR@180: **`2`** mảnh từ → OCR@4.0 (`745×495` px): **`7/7`** nhãn | Cùng trang 17 với Hình 4: cắt riêng `fig_p17_2_hires.png` (không chụp lặp/đè lên Hình 4) rồi dịch |
+| Hình 6 (`fig_p21_1.png`) | 21 (`chunk_02`) | Biểu đồ cột rộng, `raster` (`1218×671` px) | **Rõ nét** · OCR@180 đọc đủ `10/10` nhãn | Dịch thẳng trên `fig_p21_1.png`, **không** chụp lại |
+| Hình 7 (`fig_p25_1.png`) | 25 (`chunk_02`, cột trái) | Đáp ứng quá nhiệt thu gọn, `raster` gốc nét (`485×324` px) | **Mờ/chữ nhỏ** · OCR@180: **`4`** mảnh lỗi → OCR@4.0 (`745×485` px): **`7/7`** nhãn | `render --scale 4.0` trang 25 → `fig_p25_1_hires.png` rồi dịch |
+| Hình 8 (`fig_p30_1.png`) | 30 (`chunk_02`, cột trái) | Biên điểm sương dàn lạnh thu gọn, `vector` 46 nét (`485×331` px) | **Mờ/chữ nhỏ** · OCR@180: **`3`** mảnh lỗi → OCR@4.0 (`745×495` px): **`7/7`** nhãn | `render --scale 4.0` trang 30 → `fig_p30_1_hires.png` rồi dịch |
+| Hình 9 (`fig_p34_1.png`) | 34 (`chunk_02`) | Biểu đồ cột rộng, `raster` (`1218×671` px) | **Rõ nét** · OCR@180 đọc đủ `11/11` nhãn | Dịch thẳng trên `fig_p34_1.png`, **không** chụp lại |
+
+### Kết quả chạy thử với Gemini Helium Medium (2026-12-22)
+
+Chạy mô phỏng 2 tầng trên **`Gemini Helium (Medium)`** với `skill-luka-loop` `1.0.48` (1 Agent chính + 6 subagent con: 2 Dịch tuần tự, 2 Dịch ảnh song song, 2 Layout song song; bản zip gộp 6 tệp trên Debian 12 / Python 3.11.2, bật Bước 2.5, không gợi ý trước về ảnh mờ; tổng thời gian ~10 phút):
+
+- **Tuân thủ cách ly & cơ chế `1.0.48`:** Agent chính truyền nguyên văn *Brief mẫu* Mục 3 kèm `<PDF_PATH>` cho cả 2 lô ảnh (`fig_batch_01.json` 5 hình, `fig_batch_02.json` 4 hình) và là bên duy nhất ghi `work/translated_figs.json`. Không subagent nào đọc `si_long_doc.md` hay mở PDF gốc; cả 2 `Subagent Dịch ảnh` đều tra đúng `chunk_id` để đọc `box` từ `chunk_01_manifest.json` / `chunk_02_manifest.json`.
+- **Chọn lọc `--scale 4.0` chính xác 100% (`9/9` hình):** 4 hình rõ giữ nguyên `1218×689` / `1218×671` px; cả 5 hình mờ được dựng lại ở `--scale 4.0` (`745×482`–`745×495` px). Riêng trang 17 có 2 hình mờ (`fig_p17_1`, `fig_p17_2`), Subagent Lô 1 chỉ chạy `render --scale 4.0` trang 17 **1 lần duy nhất** rồi viết chung 1 `fig_p17_crop_spec.json` cắt tách riêng cả hai ảnh, không chụp lặp hay đè tệp.
+- **Chất lượng ảnh & đóng gói:** cả `9/9` hình đạt ngay lần `apply` đầu, chữ Việt sắc nét, sạch chữ gốc, giữ nguyên số và đơn vị; `35/35` trang thống nhất 100% tiêu đề chạy và chân trang qua ranh giới khúc; `pack_html.py --plan` đạt `[QA PASS]` ngay lần chạy đầu (`36/36` trang, `0` liên kết gãy, `0` thẻ `fig-labels` thừa), dọn sạch `work/`.
+
+
+
