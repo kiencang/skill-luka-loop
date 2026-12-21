@@ -1,6 +1,6 @@
 # skill-luka-loop
 
-Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML tiếng Việt, giữ nguyên bố cục, hình ảnh và công thức.
+Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML tiếng Việt, giữ nguyên bố cục, hình ảnh và công thức toán học. Lưu ý: sử dụng skill không phải là điều bắt buộc khi làm việc với Gemini Task, nhưng có nó thường cho chất lượng cao & ổn định hơn.
 
 <p align="center">
   <img src="demo/demo-2.png" alt="Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)">
@@ -34,7 +34,7 @@ Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML ti
 - Khi dịch các file ngắn, bản dịch thường xuất hiện ngay trong luồng làm việc để bạn đọc được ngay. Đối với các file dài, ví dụ trên 40 trang, Gemini có thể trả về luôn file tải về, khi click vào sẽ thấy mã HTML, mọi người cần tải file về ở góc bên phải & mở bằng bất kỳ trình duyệt nào (Chrome, FireFox, v.v..) đều được để đọc nó.
 
 ## Câu lệnh cần biết
-Bấm nút sao chép ở góc mỗi khung rồi dán vào ô nhập của Gemini Task.
+Bấm nút sao chép ở góc mỗi khung rồi dán vào ô nhập của Gemini Task (hoặc bạn tự gõ vào khung làm việc theo nội dung bên dưới).
 
 ### Dịch giữ nguyên định dạng
 ```text
