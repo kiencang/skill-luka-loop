@@ -1483,7 +1483,7 @@ class EndToEndTests(_Workspace):
         img = Image.new("RGB", (360, 200), (255, 255, 255))
         img.save(self.ws / "work" / "assets" / "slant.png")
 
-        # Previously _rotated_text_box_size(256, 115, 22) solved est_h=15px and crushed max_size=36 down to 16px!
+        # Previously _rotated_text_box_size(256, 115, 22) solved est_h=15px and crushed max_size down to 15-16px!
         draw = ImageDraw.Draw(img)
         font_path = ft._resolve_font_path("bold")
         fit_font, fit_lines, _, _, _, _, _, overflow = ft._fit_rotated_text_layout(
@@ -1493,6 +1493,7 @@ class EndToEndTests(_Workspace):
         self.assertEqual(len(fit_lines), 1, f"single-line slanted label unexpectedly wrapped: {fit_lines}")
         self.assertGreaterEqual(int(fit_font.size), 30, f"slanted font size was crushed to {fit_font.size}px")
 
+        # max_size=28 fits at full size on both Inter and wider DejaVu Sans Bold (old est_h=15px crushed it to 15px).
         spec = {
             "items": [
                 {
@@ -1502,7 +1503,7 @@ class EndToEndTests(_Workspace):
                     "text": "Nước: 9,1 tấn",
                     "angle": 22,
                     "weight": "bold",
-                    "max_size": 36,
+                    "max_size": 28,
                     "color": [0, 0, 0],
                 }
             ]
