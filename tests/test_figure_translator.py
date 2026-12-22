@@ -181,6 +181,63 @@ class ReadingRuleTests(unittest.TestCase):
         self.assertFalse(ft._same_place([118, 442, 259, 474], [73, 461, 259, 530]), "lines touching at the edge")
         self.assertFalse(ft._same_place([0, 0, 50, 20], [60, 0, 90, 20]))
 
+    def test_inflated_outlier_word_does_not_bloat_line_y_bounds_or_swallow_next_line(self) -> None:
+        # Mirrors a real failure where 1 inflated word ('Binary', h=72) and 1 detached weak noise token ('f', y=94)
+        # dragged line 1's y1 from 64 down to 100, swallowing '1998 WW31' (y=65..93) via _same_place.
+        seg = [
+            ((569, 28, 657, 57), "Orbit", 95.0),
+            ((671, 28, 705, 57), "of", 96.0),
+            ((680, 94, 693, 96), "f", 32.0),
+            ((722, 28, 829, 100), "Binary", 78.0),
+            ((845, 28, 957, 64), "Kuiper", 96.0),
+            ((972, 28, 1038, 57), "belt", 95.0),
+            ((1052, 28, 1161, 64), "object", 96.0),
+        ]
+        rec = ft._reading(seg, "normal/psm3")
+        self.assertEqual(rec["text"], "Orbit of Binary Kuiper belt object")
+        self.assertEqual(rec["box"], [569, 28, 1161, 64])
+        self.assertFalse(ft._same_place(rec["box"], [955, 65, 1170, 93]))
+
+        # Multi-word 90-degree vertical labels must preserve their full vertical span.
+        vert = [
+            ((1042, 779, 1078, 975), "BOSONS", 96.0),
+            ((1042, 990, 1078, 1166), "GAUGE", 96.0),
+            ((1042, 1175, 1078, 1260), "TEST", 95.0),
+        ]
+        self.assertTrue(ft._is_vertical_segment(vert))
+        vrec = ft._reading(vert, "normal/psm3")
+        self.assertEqual(vrec["box"], [1042, 779, 1078, 1260])
+
+    @unittest.skipUnless(importlib.util.find_spec("cv2") is not None and importlib.util.find_spec("numpy") is not None, "needs cv2+numpy")
+    def test_reread_clamps_bloated_word_boxes_to_candidate_y_span(self) -> None:
+        import numpy as np
+
+        gray = np.full((960, 440), 20, dtype=np.uint8)
+        gray[808:844, 72:370] = 240
+        cand = (72, 808, 370, 844)  # height = 36, pad = 12 -> crop cy0=796, crop_h=60, scale=1.0
+
+        # Simulate Tesseract --psm 6 bloating words to h=68 (even extending 4px outside the crop into mosaic margin).
+        def fake_image_to_data(*_a: object, **_k: object) -> dict[str, list[object]]:
+            return {
+                "text": ["(comprising", "up", "to"],
+                "conf": ["96", "96", "96"],
+                "left": [42, 253, 304],
+                "top": [30, 26, 26],
+                "width": [298, 35, 40],
+                "height": [60, 68, 68],
+                "block_num": [1, 1, 1],
+                "par_num": [1, 1, 1],
+                "line_num": [1, 1, 1],
+            }
+
+        with _fake_pytesseract(fake_image_to_data):
+            recs = ft._reread_lines(gray, [cand], "eng", [])
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]["text"], "(comprising up to")
+        self.assertGreaterEqual(recs[0]["box"][1], cand[1])
+        self.assertLessEqual(recs[0]["box"][3], cand[3])
+        self.assertFalse(ft._same_place(recs[0]["box"], [136, 843, 303, 871]))
+
 
 class CliGuardTests(_Workspace):
     def test_check_reports_json_and_exit_code_matches_ok(self) -> None:
@@ -1561,6 +1618,138 @@ class EndToEndTests(_Workspace):
             px = out.convert("RGB")
             ink = [(x, y) for x in range(40, 316) for y in range(30, 165) if sum(px.getpixel((x, y))) < 500]
             self.assertGreater(len(ink), 600, "slanted label ink too sparse / font shrunk unexpectedly")
+
+    def test_distinct_color_diagonal_curve_and_arrow_survive_single_box_erase(self) -> None:
+        import math
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (480, 300), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_md = ImageFont.truetype(ft._resolve_font_path("regular"), 22)
+
+        # Panel 1 (top-left): thin 5px diagonal yellow curve + slanted black text right next to it (single erase_box).
+        yellow = (240, 200, 0)
+        pts_y = [(30 + i * 3, int(30 + 0.55 * i * 3 + 0.0012 * (i * 3) ** 2)) for i in range(75)]
+        draw.line(pts_y, fill=yellow, width=5)
+        txt_layer = Image.new("RGBA", (200, 50), (0, 0, 0, 0))
+        ImageDraw.Draw(txt_layer).text((10, 8), "isentropic", font=font_md, fill=(0, 0, 0, 255))
+        rot_txt = txt_layer.rotate(-30, expand=True, resample=Image.Resampling.BICUBIC)
+        img.paste(rot_txt, (92, 22), rot_txt)
+
+        # Panel 2 (top-right): thin 5px diagonal blue curve crossed directly by horizontal black text.
+        blue = (120, 130, 255)
+        draw.line([(255, 25), (455, 145)], fill=blue, width=5)
+        draw.text((280, 68), "Process", font=ImageFont.truetype(ft._resolve_font_path("bold"), 24), fill=(0, 0, 0))
+
+        # Panel 3 (bottom): gray text right beside a yellow-filled, orange-outlined arrow poking into box corner.
+        draw.text((60, 200), "Flow field", font=ImageFont.truetype(ft._resolve_font_path("regular"), 24), fill=(102, 102, 102))
+        arrow_poly = [(184, 172), (196, 172), (196, 232), (206, 232), (190, 260), (174, 232), (184, 232)]
+        draw.polygon(arrow_poly, fill=(255, 240, 0), outline=(255, 102, 0), width=3)
+        img.save(self.ws / "work" / "assets" / "diag_curve.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [86, 24, 235, 140], "erase_mode": "auto", "pad": 2, "text": ""},
+                {"erase_box": [274, 62, 395, 102], "erase_mode": "auto", "pad": 2, "text": ""},
+                {"erase_box": [55, 194, 196, 234], "erase_mode": "auto", "pad": 2, "text": ""},
+            ]
+        }
+        (self.ws / "work" / "diag_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply", "--img", "work/assets/diag_curve.png", "--spec", "work/diag_spec.json", "--out", "work/assets/diag_out.png"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("erased 0 pixels", proc.stdout)
+
+        with Image.open(self.ws / "work" / "assets" / "diag_curve.png") as orig_im, Image.open(
+            self.ws / "work" / "assets" / "diag_out.png"
+        ) as out_im:
+            orig = orig_im.convert("RGB")
+            px = out_im.convert("RGB")
+
+            # 1) Slanted black text erased completely, while yellow diagonal curve stays >=95% intact.
+            black1 = [(x, y) for x in range(86, 235) for y in range(24, 140) if max(px.getpixel((x, y))) < 80]
+            self.assertEqual(black1, [], f"slanted black text left behind: {len(black1)} px")
+            y_orig = [(x, y) for x in range(86, 235) for y in range(24, 140) if orig.getpixel((x, y))[0] > 200 and orig.getpixel((x, y))[1] > 160 and orig.getpixel((x, y))[2] < 80]
+            y_kept = [p for p in y_orig if math.dist(orig.getpixel(p), px.getpixel(p)) < 30]
+            self.assertGreater(len(y_orig), 100)
+            self.assertGreaterEqual(len(y_kept) / len(y_orig), 0.95, f"yellow diagonal curve damaged: {len(y_kept)}/{len(y_orig)}")
+
+            # 2) Crossing black text erased with zero dark remnants, while flanking blue curve stays blue.
+            black2 = [(x, y) for x in range(274, 395) for y in range(62, 102) if max(px.getpixel((x, y))) < 90]
+            self.assertEqual(black2, [], f"black text crossing blue curve left behind: {len(black2)} px")
+            b_orig = [(x, y) for x in range(274, 395) for y in range(62, 102) if orig.getpixel((x, y))[2] > 220 and orig.getpixel((x, y))[0] < 160]
+            b_kept = [p for p in b_orig if px.getpixel(p)[2] > 190 and px.getpixel(p)[0] < 180]
+            self.assertGreaterEqual(len(b_kept) / max(1, len(b_orig)), 0.90, f"blue curve damaged: {len(b_kept)}/{len(b_orig)}")
+
+            # 3) Gray text erased while yellow/orange arrow poking into box right edge stays intact.
+            gray3 = [
+                (x, y)
+                for x in range(55, 178)
+                for y in range(194, 234)
+                if max(px.getpixel((x, y))) < 180 and (max(px.getpixel((x, y))) - min(px.getpixel((x, y)))) < 30
+            ]
+            self.assertEqual(gray3, [], f"gray text left behind: {len(gray3)} px")
+            arr_orig = [(x, y) for x in range(175, 196) for y in range(194, 234) if orig.getpixel((x, y))[0] > 210 and orig.getpixel((x, y))[2] < 60]
+            arr_kept = [p for p in arr_orig if math.dist(orig.getpixel(p), px.getpixel(p)) < 35]
+            self.assertGreater(len(arr_orig), 100)
+            self.assertGreaterEqual(len(arr_kept) / len(arr_orig), 0.90, f"corner arrow damaged: {len(arr_kept)}/{len(arr_orig)}")
+
+    def test_inpaint_dark_on_yellow_shape_with_white_margin_and_inpaint_both_outlined_text_on_coastline(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (440, 260), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_md = ImageFont.truetype(ft._resolve_font_path("regular"), 24)
+        font_bd = ImageFont.truetype(ft._resolve_font_path("bold"), 30)
+
+        # Top panel (mirrors img_14): yellow shape (>60% of box) with black outline next to white margin;
+        # black text straddles the black outline under inpaint_dark (white margin must not fool fg_bgr!).
+        draw.polygon([(115, 24), (410, 24), (410, 120), (50, 120)], fill=(242, 202, 32), outline=(0, 0, 0), width=2)
+        draw.text((40, 52), "pollen tube", font=font_md, fill=(0, 0, 0))
+
+        # Bottom panel (mirrors img_37): ocean-blue + land-green divided by a dark-gray diagonal coastline,
+        # horizontal yellow line, and magenta "HIGH" with 1px black outline under inpaint_both.
+        draw.rectangle([10, 145, 430, 248], fill=(60, 115, 190))
+        draw.polygon([(205, 145), (430, 145), (430, 248), (155, 248)], fill=(140, 195, 130))
+        draw.line([(205, 145), (155, 248)], fill=(95, 95, 95), width=2)
+        draw.line([(10, 196), (430, 196)], fill=(235, 235, 45), width=4)
+        draw.text((150, 178), "HIGH", font=font_bd, fill=(235, 0, 235), stroke_width=1, stroke_fill=(0, 0, 0))
+        img.save(self.ws / "work" / "assets" / "reg60_guards.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [34, 42, 230, 92], "erase_mode": "inpaint_dark", "pad": 1, "text": ""},
+                {"erase_box": [140, 172, 275, 218], "erase_mode": "inpaint_both", "pad": 1, "text": ""},
+            ]
+        }
+        (self.ws / "work" / "reg60_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/reg60_guards.png",
+            "--spec",
+            "work/reg60_spec.json",
+            "--out",
+            "work/assets/reg60_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "reg60_out.png") as out:
+            px = out.convert("RGB")
+            # Top panel: zero black text remnants left behind on the yellow polygon / outline.
+            dark_top = [(x, y) for x in range(36, 228) for y in range(44, 90) if max(px.getpixel((x, y))) < 60]
+            self.assertEqual(dark_top, [], f"black text left behind under inpaint_dark: {len(dark_top)} px")
+            # Bottom panel: zero black-outline or magenta remnants left behind from outlined "HIGH".
+            dark_bot = [(x, y) for x in range(145, 270) for y in range(175, 215) if max(px.getpixel((x, y))) < 65]
+            self.assertEqual(dark_bot, [], f"outlined text left dark ghost under inpaint_both: {len(dark_bot)} px")
+            magenta_bot = [
+                (x, y)
+                for x in range(145, 270)
+                for y in range(175, 215)
+                if px.getpixel((x, y))[0] > 180 and px.getpixel((x, y))[2] > 180 and px.getpixel((x, y))[1] < 90
+            ]
+            self.assertEqual(magenta_bot, [], f"magenta remnants left behind: {len(magenta_bot)} px")
 
 
 if __name__ == "__main__":

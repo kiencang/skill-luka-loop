@@ -583,12 +583,46 @@ def _split_at_gaps(words: list[tuple[Box, str, float]]) -> list[list[tuple[Box, 
     return out
 
 
+def _is_vertical_segment(segment: list[tuple[Box, str, float]]) -> bool:
+    """True when multi-word tokens from Tesseract are stacked vertically along y (e.g., 90-deg vertical labels)."""
+    if len(segment) < 2:
+        return False
+    x0 = min(wd[0][0] for wd in segment)
+    y0 = min(wd[0][1] for wd in segment)
+    x1 = max(wd[0][2] for wd in segment)
+    y1 = max(wd[0][3] for wd in segment)
+    if (y1 - y0) <= (x1 - x0):
+        return False
+    tall_words = sum(1 for wd in segment if (wd[0][3] - wd[0][1]) > (wd[0][2] - wd[0][0]))
+    return tall_words >= (len(segment) + 1) // 2
+
+
 def _reading(segment: list[tuple[Box, str, float]], pass_tag: str) -> dict[str, Any]:
+    """Build a line reading from word tokens without letting a single bloated word inflate the line's y-span."""
+    seg = segment
+    vertical = _is_vertical_segment(seg)
+    if not vertical and len(seg) >= 3:
+        heights = sorted(wd[0][3] - wd[0][1] for wd in seg)
+        med_h = heights[len(heights) // 2]
+        normal = [wd for wd in seg if (wd[0][3] - wd[0][1]) <= 1.6 * med_h and not _weak(wd)]
+        if len(normal) >= 2:
+            ny0 = min(wd[0][1] for wd in normal)
+            ny1 = max(wd[0][3] for wd in normal)
+            # Drop detached weak/stray noise tokens sitting completely outside the line's vertical band.
+            cleaned = [wd for wd in seg if not (_weak(wd) and (wd[0][3] < ny0 or wd[0][1] > ny1))]
+            if cleaned:
+                seg = cleaned
+            return {
+                "text": " ".join(wd[1] for wd in seg),
+                "box": [min(wd[0][0] for wd in seg), ny0, max(wd[0][2] for wd in seg), ny1],
+                "conf": round(sum(wd[2] for wd in seg) / len(seg), 1),
+                "pass": pass_tag,
+            }
     return {
-        "text": " ".join(wd[1] for wd in segment),
-        "box": [min(wd[0][0] for wd in segment), min(wd[0][1] for wd in segment),
-                max(wd[0][2] for wd in segment), max(wd[0][3] for wd in segment)],
-        "conf": round(sum(wd[2] for wd in segment) / len(segment), 1),
+        "text": " ".join(wd[1] for wd in seg),
+        "box": [min(wd[0][0] for wd in seg), min(wd[0][1] for wd in seg),
+                max(wd[0][2] for wd in seg), max(wd[0][3] for wd in seg)],
+        "conf": round(sum(wd[2] for wd in seg) / len(seg), 1),
         "pass": pass_tag,
     }
 
@@ -736,25 +770,40 @@ def _reread_lines(gray: Any, cands: list[Box], lang: str, timeouts: list[str]) -
                 continue
             cy = data["top"][k] + data["height"][k] / 2
             for top, idx in placed:
-                if top <= cy < top + crops[idx][0].shape[0]:
+                crop_h, crop_w = crops[idx][0].shape[:2]
+                if top <= cy < top + crop_h:
                     cx0, cy0, sc = crops[idx][1]
-                    x0 = cx0 + (data["left"][k] - margin) / sc
-                    y0 = cy0 + (data["top"][k] - top) / sc
-                    box = (int(x0), int(y0), int(x0 + data["width"][k] / sc), int(y0 + data["height"][k] / sc))
-                    key = (data["block_num"][k], data["par_num"][k], data["line_num"][k])
-                    words[idx].append((box, txt, float(data["conf"][k]), key))
+                    cx1 = cx0 + crop_w / sc
+                    cy1 = cy0 + crop_h / sc
+                    rx0 = max(cx0, cx0 + (data["left"][k] - margin) / sc)
+                    ry0 = max(cy0, cy0 + (data["top"][k] - top) / sc)
+                    rx1 = min(cx1, cx0 + (data["left"][k] + data["width"][k] - margin) / sc)
+                    ry1 = min(cy1, cy0 + (data["top"][k] + data["height"][k] - top) / sc)
+                    if rx1 > rx0 and ry1 > ry0:
+                        box = (int(rx0), int(ry0), int(rx1), int(ry1))
+                        key = (data["block_num"][k], data["par_num"][k], data["line_num"][k])
+                        words[idx].append((box, txt, float(data["conf"][k]), key))
                     break
 
     out: list[dict[str, Any]] = []
     for cand, found in zip(cands, words):
-        slack = 0.3 * (cand[3] - cand[1])
+        cand_h = max(1, cand[3] - cand[1])
+        slack = 0.3 * cand_h
 
         def inside(b: Box, c: Box = cand, m: float = slack) -> bool:
             return c[0] - m <= (b[0] + b[2]) / 2 <= c[2] + m and c[1] - m <= (b[1] + b[3]) / 2 <= c[3] + m
 
+        # Tightly stacked paragraphs bleed neighboring lines into the 0.35*h crop pad; when --psm 6 bloats
+        # a word's vertical span far beyond the candidate height, clamp it back to the candidate's y-span
+        # so the re-read cannot swallow the neighboring line during merge.
+        max_word_h = max(cand_h + 6, 1.45 * cand_h)
         lines: dict[tuple[int, int, int], list[tuple[Box, str, float]]] = {}
         for box, txt, conf, key in found:
             if conf >= 40 and any(ch.isalnum() for ch in txt) and inside(box):
+                if (box[3] - box[1]) > max_word_h:
+                    box = (box[0], max(box[1], cand[1]), box[2], min(box[3], cand[3]))
+                    if box[3] <= box[1]:
+                        continue
                 lines.setdefault(key, []).append((box, txt, conf))
         for line in lines.values():
             heights = sorted(wd[0][3] - wd[0][1] for wd in line)
@@ -953,18 +1002,21 @@ def _structural_edge_mask(
     *,
     roi_bgr: Any = None,
     fg_bgr: list[int] | None = None,
+    bg_bgr: Any = None,
     pad: int = 3,
     ext_mask: Any = None,
+    ext_bgr: Any = None,
 ) -> tuple[Any, bool]:
     """Return `(protected_mask, has_distinct_surface)` for structural regions touching the ROI edge.
 
     Used by `_erase_rect_region` so page background around a pill/badge, straight box borders or chart axes
-    touching the erase box, distinct-color graphic shapes, and gridlines/contours stay intact while text
-    strokes attached to, crossing, or sitting on top of them are erased cleanly.
+    touching the erase box, distinct-color graphic shapes, gridlines/contours, and thin diagonal or curved
+    distinct-color lines/arrows stay intact while text strokes attached to, crossing, or sitting on top of
+    them are erased cleanly.
 
     `ext_mask`, when provided with shape `(rh + 4, rw + 4)`, is the 2-px exterior halo around the ROI under
-    the same contrast threshold: a true external border, axis, page margin, or shape continues at least 2 px
-    outside the erase box, whereas a bold letter stem at `pad=0/1` stops at the box edge.
+    the same contrast threshold: a true external border, axis, page margin, curve, or shape continues at
+    least 2 px outside the erase box, whereas a bold letter stem at `pad=0/1` stops at the box edge.
     """
     import cv2
     import numpy as np
@@ -975,14 +1027,14 @@ def _structural_edge_mask(
     if rh < 4 or rw < 4:
         return protected, has_distinct_surface
 
-    if ext_mask is not None and ext_mask.shape == (rh + 4, rw + 4):
-        def _dil1d(v: Any) -> Any:
-            out = v.copy()
-            if len(v) > 1:
-                out[:-1] |= v[1:]
-                out[1:] |= v[:-1]
-            return out
+    def _dil1d(v: Any) -> Any:
+        out = v.copy()
+        if len(v) > 1:
+            out[:-1] |= v[1:]
+            out[1:] |= v[:-1]
+        return out
 
+    if ext_mask is not None and ext_mask.shape == (rh + 4, rw + 4):
         cont_top = _dil1d((ext_mask[1, 2:-2] > 0) & (ext_mask[0, 2:-2] > 0))
         cont_bot = _dil1d((ext_mask[-2, 2:-2] > 0) & (ext_mask[-1, 2:-2] > 0))
         cont_left = _dil1d((ext_mask[2:-2, 1] > 0) & (ext_mask[2:-2, 0] > 0))
@@ -993,12 +1045,12 @@ def _structural_edge_mask(
         cont_left = np.ones(rh, dtype=bool)
         cont_right = np.ones(rh, dtype=bool)
 
-    def _continues_outside(comp_bool: Any) -> bool:
+    def _continues_outside(comp_bool: Any, c_top: Any = cont_top, c_bot: Any = cont_bot, c_left: Any = cont_left, c_right: Any = cont_right) -> bool:
         return bool(
-            np.any(comp_bool[0, :] & cont_top)
-            or np.any(comp_bool[-1, :] & cont_bot)
-            or np.any(comp_bool[:, 0] & cont_left)
-            or np.any(comp_bool[:, -1] & cont_right)
+            np.any(comp_bool[0, :] & c_top)
+            or np.any(comp_bool[-1, :] & c_bot)
+            or np.any(comp_bool[:, 0] & c_left)
+            or np.any(comp_bool[:, -1] & c_right)
         )
 
     blob_k = max(9, min(15, int(round(min(rh, rw) * 0.30)) | 1))
@@ -1014,6 +1066,46 @@ def _structural_edge_mask(
     roi_f = roi_bgr.astype(np.float32) if roi_bgr is not None else None
     edge_y = max(6, pad + 4)
     edge_x = max(6, pad + 4)
+
+    # Precompute per-pixel perpendicular distance to the [bg, fg] colour segment in BGR space.
+    # Anti-aliased text strokes lie along [bg, fg] (d_perp ~ 0), whereas distinct-color curves, arrows,
+    # and leader lines (e.g., yellow/blue plot curves or orange arrows beside black/grey text) sit far
+    # off the segment and continue outside the ROI with their true colour(s) visible on the exterior halo.
+    d_perp_map: Any = None
+    d_fg_map: Any = None
+    ext_distinct_map: Any = None
+    ext_bgr_f: Any = None
+    cc_top, cc_bot, cc_left, cc_right = cont_top, cont_bot, cont_left, cont_right
+    if fg_vec is not None and roi_f is not None and bg_bgr is not None:
+        bg_raw = np.asarray(bg_bgr, dtype=np.float32)
+        bg_arr = bg_raw if bg_raw.shape == roi_f.shape else bg_raw.reshape(1, 1, 3)
+
+        def _segment_perp_dist(pts_bgr: Any, bg_ref: Any) -> tuple[Any, Any]:
+            seg = fg_vec.reshape(1, 1, 3) - bg_ref
+            seg_len2 = np.sum(seg * seg, axis=2, keepdims=True)
+            diff_bg = pts_bgr - bg_ref
+            t = np.where(
+                seg_len2 > 1e-3,
+                np.sum(diff_bg * seg, axis=2, keepdims=True) / np.maximum(seg_len2, 1e-3),
+                0.0,
+            )
+            t = np.clip(t, 0.0, 1.0)
+            proj = bg_ref + t * seg
+            return np.linalg.norm(pts_bgr - proj, axis=2), np.linalg.norm(pts_bgr - fg_vec, axis=2)
+
+        d_perp_map, d_fg_map = _segment_perp_dist(roi_f, bg_arr)
+        if ext_bgr is not None and ext_bgr.shape == (rh + 4, rw + 4, 3) and ext_mask is not None and ext_mask.shape == (rh + 4, rw + 4):
+            if bg_arr.shape == roi_f.shape:
+                ext_bg_ref = np.pad(bg_arr, ((2, 2), (2, 2), (0, 0)), mode="edge")
+            else:
+                ext_bg_ref = bg_arr
+            ext_bgr_f = ext_bgr.astype(np.float32)
+            ext_d_perp, ext_d_fg = _segment_perp_dist(ext_bgr_f, ext_bg_ref)
+            ext_distinct_map = (ext_mask > 0) & (ext_d_perp >= 35.0) & (ext_d_fg >= 50.0)
+            cc_top = _dil1d(ext_distinct_map[1, 2:-2] & ext_distinct_map[0, 2:-2])
+            cc_bot = _dil1d(ext_distinct_map[-2, 2:-2] & ext_distinct_map[-1, 2:-2])
+            cc_left = _dil1d(ext_distinct_map[2:-2, 1] & ext_distinct_map[2:-2, 0])
+            cc_right = _dil1d(ext_distinct_map[2:-2, -2] & ext_distinct_map[2:-2, -1])
 
     def _filter_line_pixels(line_mask: Any, *, horizontal: bool) -> Any:
         if fg_vec is None or roi_f is None or not np.any(line_mask):
@@ -1057,57 +1149,125 @@ def _structural_edge_mask(
     for k in range(1, n):
         cx, cy, cw, ch = stats[k, :4]
         touches = cx == 0 or cy == 0 or cx + cw >= rw or cy + ch >= rh
-        if not (touches and (ch >= 0.8 * rh or cw >= 0.5 * rw)):
+        if not touches:
             continue
         comp_bool = labels == k
         if not _continues_outside(comp_bool):
             continue
         comp = comp_bool.astype(np.uint8) * 255
+        is_large_span = ch >= 0.8 * rh or cw >= 0.5 * rw
+        keep_struct = np.zeros_like(comp)
+        blob_covered = np.zeros_like(comp_bool)
 
-        # 1) Thick solid regions touching the ROI border (e.g., white page around a rounded pill/badge,
-        # or a colored graphic shape). Require at least one true interior seed (BORDER_CONSTANT=0) plus
-        # exterior continuation so thin edge-touching letter stems are never falsely inflated by
-        # BORDER_REPLICATE, while genuine margins/shapes keep their outer strip intact.
-        raw_zero = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_blob, borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        keep_blob = np.zeros_like(comp)
-        if np.any(raw_zero):
-            raw_rep = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_blob, borderType=cv2.BORDER_REPLICATE)
-            bn, blabels, bstats, _ = cv2.connectedComponentsWithStats(raw_rep, connectivity=8)
-            for bk in range(1, bn):
-                bx, by, bcw, bch = bstats[bk, :4]
-                if not (bx == 0 or by == 0 or bx + bcw >= rw or by + bch >= rh):
-                    continue
-                bk_mask = blabels == bk
-                if not np.any(raw_zero[bk_mask]) or not _continues_outside(bk_mask):
-                    continue
-                if fg_vec is not None and roi_f is not None:
-                    pts = roi_f[bk_mask]
-                    d_fg = np.linalg.norm(pts - fg_vec, axis=1)
-                    k_top = max(1, int(len(d_fg) * 0.35))
-                    blob_col = np.median(pts[np.argsort(d_fg)[-k_top:]], axis=0)
-                    if float(np.linalg.norm(blob_col - fg_vec)) >= 50.0:
-                        # Colored shape distinct from text ink (e.g., yellow petal / pink organ under dark text):
-                        # protect only shape pixels so text ink sitting on top is erased and inpainted seamlessly.
-                        d_blob = np.linalg.norm(pts - blob_col, axis=1)
-                        keep = (d_blob <= 55.0) & (d_blob < 0.85 * d_fg)
-                        ys_b, xs_b = np.where(bk_mask)
-                        keep_blob[ys_b[keep], xs_b[keep]] = 255
-                        has_distinct_surface = True
+        if is_large_span:
+            # 1) Thick solid regions touching the ROI border (e.g., white page around a rounded pill/badge,
+            # or a colored graphic shape). Require at least one true interior seed (BORDER_CONSTANT=0) plus
+            # exterior continuation so thin edge-touching letter stems are never falsely inflated by
+            # BORDER_REPLICATE, while genuine margins/shapes keep their outer strip intact.
+            raw_zero = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_blob, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+            keep_blob = np.zeros_like(comp)
+            if np.any(raw_zero):
+                raw_rep = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_blob, borderType=cv2.BORDER_REPLICATE)
+                bn, blabels, bstats, _ = cv2.connectedComponentsWithStats(raw_rep, connectivity=8)
+                for bk in range(1, bn):
+                    bx, by, bcw, bch = bstats[bk, :4]
+                    if not (bx == 0 or by == 0 or bx + bcw >= rw or by + bch >= rh):
                         continue
-                same_part = np.zeros_like(comp)
-                same_part[bk_mask] = 255
-                same_part = cv2.dilate(same_part, k_blob_guard, iterations=1)
-                keep_blob = cv2.bitwise_or(keep_blob, same_part)
+                    bk_mask = blabels == bk
+                    if not np.any(raw_zero[bk_mask]) or not _continues_outside(bk_mask):
+                        continue
+                    blob_covered |= bk_mask
+                    if fg_vec is not None and roi_f is not None:
+                        pts = roi_f[bk_mask]
+                        d_fg = np.linalg.norm(pts - fg_vec, axis=1)
+                        k_top = max(1, int(len(d_fg) * 0.35))
+                        blob_col = np.median(pts[np.argsort(d_fg)[-k_top:]], axis=0)
+                        if float(np.linalg.norm(blob_col - fg_vec)) >= 50.0:
+                            # Colored shape distinct from text ink (e.g., yellow petal / pink organ under dark text):
+                            # protect only shape pixels so text ink sitting on top is erased and inpainted seamlessly.
+                            d_blob = np.linalg.norm(pts - blob_col, axis=1)
+                            keep = (d_blob <= 55.0) & (d_blob < 0.85 * d_fg)
+                            ys_b, xs_b = np.where(bk_mask)
+                            keep_blob[ys_b[keep], xs_b[keep]] = 255
+                            has_distinct_surface = True
+                            continue
+                    same_part = np.zeros_like(comp)
+                    same_part[bk_mask] = 255
+                    same_part = cv2.dilate(same_part, k_blob_guard, iterations=1)
+                    keep_blob = cv2.bitwise_or(keep_blob, same_part)
 
-        # 2) Long straight horizontal/vertical border, axis, or grid lines (exact pixels, zero-padded border so
-        # edge-touching letter stems are never falsely extended by OpenCV's default 255 erosion border).
-        keep_struct = keep_blob
-        if k_hline is not None:
-            raw_h = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_hline, borderType=cv2.BORDER_CONSTANT, borderValue=0)
-            keep_struct = cv2.bitwise_or(keep_struct, _filter_line_pixels(raw_h, horizontal=True))
-        if k_vline is not None:
-            raw_v = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_vline, borderType=cv2.BORDER_CONSTANT, borderValue=0)
-            keep_struct = cv2.bitwise_or(keep_struct, _filter_line_pixels(raw_v, horizontal=False))
+            # 2) Long straight horizontal/vertical border, axis, or grid lines (exact pixels, zero-padded border so
+            # edge-touching letter stems are never falsely extended by OpenCV's default 255 erosion border).
+            keep_struct = keep_blob
+            if k_hline is not None:
+                raw_h = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_hline, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                keep_struct = cv2.bitwise_or(keep_struct, _filter_line_pixels(raw_h, horizontal=True))
+            if k_vline is not None:
+                raw_v = cv2.morphologyEx(comp, cv2.MORPH_OPEN, k_vline, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                keep_struct = cv2.bitwise_or(keep_struct, _filter_line_pixels(raw_v, horizontal=False))
+
+        # 3) Thin diagonal/curved distinct-color lines, curves, and arrows touching & continuing past the ROI
+        # perimeter with colours far off the [bg, fg] segment and matching their own exterior halo palette
+        # (never catches same-color text, text AA on a coloured shape, or text-curve crossing blends).
+        if d_perp_map is not None and d_fg_map is not None:
+            core_color = comp_bool & (~blob_covered) & (d_perp_map >= 45.0) & (d_fg_map >= 60.0)
+            if np.any(core_color):
+                cn, clabels, cstats, _ = cv2.connectedComponentsWithStats(core_color.astype(np.uint8) * 255, connectivity=8)
+                keep_color = np.zeros_like(comp)
+                for ck in range(1, cn):
+                    if int(cstats[ck, cv2.CC_STAT_AREA]) < 8:
+                        continue
+                    ck_mask = clabels == ck
+                    if not _continues_outside(ck_mask, cc_top, cc_bot, cc_left, cc_right):
+                        continue
+                    # Sample true curve colour(s) from the 2-px exterior halo where this component exits the ROI.
+                    palette: Any = None
+                    if ext_bgr_f is not None and ext_distinct_map is not None:
+                        ext_chunks = []
+                        t_cols = np.where(ck_mask[0, :] & cc_top)[0]
+                        if t_cols.size:
+                            sub_m = ext_distinct_map[0:2, t_cols + 2]
+                            if np.any(sub_m):
+                                ext_chunks.append(ext_bgr_f[0:2, t_cols + 2][sub_m])
+                        b_cols = np.where(ck_mask[-1, :] & cc_bot)[0]
+                        if b_cols.size:
+                            sub_m = ext_distinct_map[-2:, b_cols + 2]
+                            if np.any(sub_m):
+                                ext_chunks.append(ext_bgr_f[-2:, b_cols + 2][sub_m])
+                        l_rows = np.where(ck_mask[:, 0] & cc_left)[0]
+                        if l_rows.size:
+                            sub_m = ext_distinct_map[l_rows + 2, 0:2]
+                            if np.any(sub_m):
+                                ext_chunks.append(ext_bgr_f[l_rows + 2, 0:2][sub_m])
+                        r_rows = np.where(ck_mask[:, -1] & cc_right)[0]
+                        if r_rows.size:
+                            sub_m = ext_distinct_map[r_rows + 2, -2:]
+                            if np.any(sub_m):
+                                ext_chunks.append(ext_bgr_f[r_rows + 2, -2:][sub_m])
+                        if ext_chunks:
+                            ext_pts = np.concatenate(ext_chunks, axis=0)
+                            palette = np.unique(np.round(ext_pts / 8.0) * 8.0, axis=0)
+                    if palette is not None and len(palette) > 0:
+                        ys_c, xs_c = np.where(ck_mask)
+                        pts_c = roi_f[ys_c, xs_c]
+                        d_ext = np.min(np.linalg.norm(pts_c[:, None, :] - palette[None, :, :], axis=2), axis=1)
+                        d_fg_c = d_fg_map[ys_c, xs_c]
+                        keep_c = (d_ext <= 45.0) & (d_ext < 0.75 * d_fg_c)
+                        keep_color[ys_c[keep_c], xs_c[keep_c]] = 255
+                    else:
+                        keep_color[ck_mask] = 255
+                if np.any(keep_color):
+                    # Preserve the 1-px off-segment anti-aliased edge of the curve away from text strokes.
+                    text_core = (comp_bool & ((d_perp_map < 45.0) | (d_fg_map < 60.0))).astype(np.uint8) * 255
+                    near_text = cv2.dilate(text_core, k_blob_guard, iterations=1) > 0
+                    fringe = cv2.dilate(keep_color, k_blob_guard, iterations=1)
+                    fringe_keep = (fringe > 0) & comp_bool & (~blob_covered) & (~near_text) & (d_perp_map >= 18.0) & (d_fg_map >= 50.0)
+                    keep_color[fringe_keep] = 255
+                    keep_struct = cv2.bitwise_or(keep_struct, keep_color)
+                    # Only switch `auto` to TELEA inpainting if erased text strokes actually touch/cross the curve.
+                    remaining = comp_bool & (keep_struct == 0)
+                    if np.any(remaining) and np.any((cv2.dilate(keep_color, k_blob_guard, iterations=1) > 0) & remaining):
+                        has_distinct_surface = True
 
         if np.any(keep_struct):
             protected = cv2.bitwise_or(protected, cv2.bitwise_and(comp, keep_struct))
@@ -1166,6 +1326,9 @@ def _erase_rect_region(
     ex0, ey0 = max(0, x0 - 2), max(0, y0 - 2)
     ex1, ey1 = min(w, x1 + 2), min(h, y1 + 2)
     ext_mask = np.full((rh + 4, rw + 4), 255, dtype=np.uint8)
+    ext_bgr_padded = np.broadcast_to(bg_vec.astype(np.uint8), (rh + 4, rw + 4, 3)).copy()
+    ext_bgr_padded[ey0 - (y0 - 2) : ey1 - (y0 - 2), ex0 - (x0 - 2) : ex1 - (x0 - 2)] = img_bgr[ey0:ey1, ex0:ex1]
+    bg_for_struct: Any = bg
 
     if effective_mode == "inpaint_both":
         # Compare against a local median background computed on a padded context patch so multi-surface
@@ -1186,6 +1349,9 @@ def _erase_rect_region(
             return g_diff, c_diff
 
         roi_bg = loc_bg[y0 - my0 : y1 - my0, x0 - mx0 : x1 - mx0]
+        # Skip Branch 3 (single-colour segment check) under inpaint_both because outlined/chromatic labels
+        # carry two distinct foreground tones (e.g., magenta fill + black outline); Branches 1 & 2 still run.
+        bg_for_struct = None
         g_loc, c_loc = _local_contrast(roi, roi_bg)
         mask = ((g_loc > 22.0) | (c_loc > 36.0)).astype(np.uint8) * 255
         # Refine fg_bgr from locally contrasting pixels so _structural_edge_mask distinguishes text from colored lines.
@@ -1212,13 +1378,30 @@ def _erase_rect_region(
             return ((np.abs(g - bg_lum) > 20) | (c_rms > 22)).astype(np.uint8) * 255
 
         mask = _contrast_mask(roi)
+        if effective_mode in ("inpaint_dark", "inpaint_light") and np.any(mask):
+            # Sample structural fg colour strictly from the active erase polarity so opposite-polarity page
+            # regions (e.g., white margin next to a yellow shape under inpaint_dark) never masquerade as text.
+            roi_g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            pol_diff = (bg_lum - roi_g) if effective_mode == "inpaint_dark" else (roi_g - bg_lum)
+            m_diff = pol_diff[mask > 0]
+            m_max = float(np.max(m_diff)) if m_diff.size else 0.0
+            if m_max > 22.0:
+                strong_m = (mask > 0) & (pol_diff >= 0.6 * m_max)
+                fg_bgr_for_struct = [int(round(v)) for v in np.median(roi[strong_m].reshape(-1, 3), axis=0)]
         ext_bgr = img_bgr[ey0:ey1, ex0:ex1]
         ext_mask[ey0 - (y0 - 2) : ey1 - (y0 - 2), ex0 - (x0 - 2) : ex1 - (x0 - 2)] = _contrast_mask(ext_bgr)
 
     # Preserve structural edge-touching regions (page background around pills, box borders, chart axes,
-    # distinct-color shapes/gridlines) while keeping attached, crossing, or overlapping text in the erase mask.
+    # distinct-color shapes, gridlines/contours, and thin diagonal/curved colored lines/arrows) while
+    # keeping attached, crossing, or overlapping text in the erase mask.
     protected, has_distinct_surface = _structural_edge_mask(
-        mask, roi_bgr=roi, fg_bgr=fg_bgr_for_struct, pad=pad, ext_mask=ext_mask
+        mask,
+        roi_bgr=roi,
+        fg_bgr=fg_bgr_for_struct,
+        bg_bgr=bg_for_struct,
+        pad=pad,
+        ext_mask=ext_mask,
+        ext_bgr=ext_bgr_padded,
     )
     mask[protected > 0] = 0
 
