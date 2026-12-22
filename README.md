@@ -122,8 +122,9 @@ Khi xong, bạn có thể đọc bản dịch ngay trong luồng làm việc c�
 <details>
 <summary><b>Dùng tài khoản Gemini trả phí?</b></summary>
 <br>
-
-Đối với tài khoản Gemini trả phí, cách gọi Skill lại hơi khác, bạn có khu vực Task (hoặc tên cũ là Spark) riêng, phải bấm vào đó mới vào được (tài khoản miễn phí thì nút chat và Task (Nhiệm vụ) nằm ngay giao diện chính). Sau khi vào Task, Skill được gọi bằng dấu `/` chứ không phải `@`.
+Đối với tài khoản Gemini trả phí, ở giao diện mới nhất Google gộp chung cả tính năng Chat và Task nên bạn không cần thực hiện việc chuyển, cứ thế dùng luôn. Chỉ việc tải file lên, gõ `@` để gọi Skill, và nhập câu lệnh.
+  
+Ở một số tài khoản trả phí vẫn còn giao diện cũ, cách gọi Skill lại hơi khác, bạn có khu vực Task (hoặc tên cũ là Spark) riêng, phải bấm vào đó mới vào được (tài khoản miễn phí thì nút Chat (Trò chuyện) và Task (Nhiệm vụ) nằm ngay giao diện chính). Sau khi vào Task, Skill được gọi bằng dấu `/` chứ không phải `@`.
 
 <p align="center">
   <img src="images/08.png" alt="Cách vào Task ở Gemini trả phí">
