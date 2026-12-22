@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.50] - 2026-12-22
+- Dịch chữ trên ảnh (Bước 2.5) giữ nguyên được các đường cong đồ thị, đường chéo và mũi tên màu mảnh chạy sát hoặc vắt qua phía sau chữ gốc (như đường cong đẳng entropy trên đồ thị nhiệt động lực học, đường phản ứng trên biểu đồ năng lượng hay mũi tên màu trong sơ đồ kỹ thuật), nên xóa sạch chữ ngay trong một khung gọn mà không ăn vào nét vẽ hay phải chia nhiều hộp nhỏ chắp vá. Chữ đen hoặc chữ có viền nằm trên nền nhiều màu (cánh hoa, bản đồ, biểu đồ màu) vẫn được xóa sạch không để lại bóng mờ.
+- Bước đọc chữ trên ảnh (OCR) ít bỏ sót nhãn hơn ở các sơ đồ có nhiều dòng sát nhau hoặc có hình khối lớn: khung dòng không còn bị kéo phình bởi ký tự nhiễu hay nét hình kề cạnh làm nuốt mất dòng chữ ngay bên dưới, đồng thời loại bỏ các khối hình vẽ quá khổ bị nhận nhầm thành từ để các nhãn thật nằm bên trong vẫn được nhận diện đầy đủ. Kiểm chứng dịch mới từ đầu trên toàn bộ 26 sơ đồ bị ảnh hưởng trong bộ 60 sơ đồ mẫu: 26/26 đạt sạch không cảnh báo, không có lỗi hồi quy nào.
+
 ## [1.0.49] - 2026-12-22
 - Dịch chữ trên ảnh (Bước 2.5) xóa chữ gốc sạch hơn trên ảnh nhiều màu và ảnh có hiệu ứng chữ: chữ màu nằm trên nền màu có độ sáng gần bằng nhau (như chữ tím, đỏ, vàng trên bản đồ, đồ họa khí hậu hay biểu đồ màu) nay được nhận diện và xóa sạch mà vẫn giữ nguyên đường bờ, mảng nền nhiều vùng, nền chuyển sắc và các đường kẻ ngang khác màu chạy phía sau; chữ có quầng sáng hoặc viền sáng trên nền phẳng cũng được xóa gọn cùng thân chữ, không còn để lại vầng mờ quanh nhãn mới.
 - Nhãn xoay xiên trên hình (như chữ dọc theo mũi tên chéo, đồ thị pha hay sơ đồ kỹ thuật) nay giữ đúng cỡ chữ tự nhiên và ưu tiên nằm gọn trên một dòng thay vì bị co nhỏ bất thường hay tự ngắt dòng khi khung vừa đủ rộng. Kiểm chứng dịch mới lại toàn bộ 40 sơ đồ khoa học mẫu (437 nhãn, gồm cả nhãn xoay và chữ in nghiêng): không có lỗi hồi quy nào, các ca chữ màu đồng độ sáng và nhãn xoay xiên trước đây khó xử lý nay đạt sạch ngay từ lượt đầu.
