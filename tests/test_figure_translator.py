@@ -487,6 +487,48 @@ class OcrTimeoutTests(_Workspace):
         self.assertIn("normal/psm3", warn[0])
         self.assertIn("inverted/psm3", warn[0])
 
+    def test_giant_drawing_sized_word_box_does_not_suppress_stroke_candidates(self) -> None:
+        from PIL import Image, ImageDraw
+
+        img = Image.new("RGB", (320, 120), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        for i in range(5):
+            x = 40 + i * 16
+            draw.rectangle([x, 70, x + 10, 88], fill=(0, 0, 0))
+        img.save(self.ws / "work" / "assets" / "fig.png")
+
+        def giant_hallucination(*_args: object, **kwargs: object) -> dict:
+            if kwargs.get("config") == "--psm 11":
+                return {
+                    "text": ["JUDD"],
+                    "conf": ["36"],
+                    "left": [10],
+                    "top": [5],
+                    "width": [290],
+                    "height": [105],
+                    "block_num": [1],
+                    "par_num": [1],
+                    "line_num": [1],
+                }
+            return _no_words()
+
+        seen_cands: list[tuple[int, int, int, int]] = []
+
+        def capture_reread(_gray: object, cands: list[tuple[int, int, int, int]], _lang: str, _to: list[str]) -> list:
+            seen_cands.extend(cands)
+            return []
+
+        with _fake_pytesseract(giant_hallucination), mock.patch.object(ft, "_reread_lines", side_effect=capture_reread):
+            self._ocr()
+        self.assertFalse(
+            any((b[2] - b[0]) > 200 and (b[3] - b[1]) > 80 for b in seen_cands),
+            f"giant hallucinated box was not filtered: {seen_cands}",
+        )
+        self.assertTrue(
+            any(35 <= b[0] <= 45 and 65 <= b[1] <= 75 and b[2] >= 100 for b in seen_cands),
+            f"character stroke line underneath giant box was suppressed: {seen_cands}",
+        )
+
 
 @unittest.skipUnless(HAS_DEPS, "needs Tesseract, OpenCV, pytesseract and a Vietnamese-capable font")
 class EndToEndTests(_Workspace):

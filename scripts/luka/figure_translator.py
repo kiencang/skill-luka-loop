@@ -851,7 +851,18 @@ def ocr_figure(
             "leave this figure untranslated and keep its labels in the caption."
         )
 
-    lines = [box for box, _n in _group_into_lines(word_boxes, 0.9) if box[3] - box[1] >= 7 and box[2] - box[0] >= 10]
+    # Drop giant drawing-sized Tesseract boxes (both tall and wide, e.g. a full-figure polygon misread
+    # as a low-confidence word) so they cannot swallow real character strokes underneath via `clear_of_words`.
+    max_box_h = max(80, int(0.25 * h))
+    max_box_w = max(80, int(0.25 * w))
+    word_boxes = [box for box in word_boxes if not (box[3] - box[1] > max_box_h and box[2] - box[0] > max_box_w)]
+    lines = [
+        box
+        for box, _n in _group_into_lines(word_boxes, 0.9)
+        if box[3] - box[1] >= 7
+        and box[2] - box[0] >= 10
+        and not (box[3] - box[1] > max_box_h and box[2] - box[0] > max_box_w)
+    ]
 
     def clear_of_words(b: Box) -> bool:
         return all(min(b[2], c[2]) <= max(b[0], c[0]) or min(b[3], c[3]) <= max(b[1], c[1]) for c in lines)
