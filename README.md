@@ -144,7 +144,7 @@ Nếu muốn chia một cuốn sách lớn thành các phần nhỏ hơn, bạn 
 
 Tính năng này đặc biệt hữu ích nếu bạn chỉ muốn dịch một hoặc vài chương cụ thể trong cuốn sách.
 
-Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là **45MB**. Nếu sách của mọi người lớn hơn dung lượng này, cách tốt nhất là chia nó ra, cách chia đơn giản nhất là bật file PDF bằng trình duyệt, nhấn Ctrl + P, rồi chọn khoảng trang muốn lấy.
+Giới hạn dung lượng file PDF tải lên qua giao diện của Gemini Task ở thời điểm hiện tại là **45MB** (đây là giới hạn của bản thân Gemini Task không phải giới hạn của `skill-luka-loop`). Nếu sách của mọi người lớn hơn dung lượng này, cách tốt nhất là chia nó ra, cách chia đơn giản nhất là bật file PDF bằng trình duyệt, nhấn Ctrl + P, rồi chọn khoảng trang muốn lấy.
 
 > [!NOTE]
 > Lượt đầu tiên xử lý, máy ảo của Gemini sẽ phải tải file Skill về nên sẽ hơi chậm, các lượt sau cùng phiên đó sẽ nhanh hơn.
@@ -190,6 +190,8 @@ Công cụ này có thể được sử dụng cho mục đích nghiên cứu v�
 > Bản dịch do AI tạo nên có thể có sai sót; với tài liệu y khoa, pháp lý hoặc có số liệu quan trọng, hãy đối chiếu với bản gốc trước khi sử dụng.
 
 `skill-luka-loop` cũng như người phát triển nó không đưa ra bất kỳ bảo đảm rõ ràng hay ngụ ý nào, cũng như không tuyên bố rằng công cụ sẽ vận hành hoàn hảo, chính xác hoặc cập nhật. Người phát triển sẽ không chịu trách nhiệm cho bất kỳ tổn thất hay thiệt hại nào phát sinh trực tiếp hoặc gián tiếp liên quan đến hoặc phát sinh từ việc sử dụng công cụ này.
+
+Nếu bản tiếng Anh của bạn đã có bản dịch tiếng Việt, hãy luôn ưu tiên tìm mua bản dịch do con người thực hiện thay vì sử dụng bản dịch của AI.
 
 ---
 
