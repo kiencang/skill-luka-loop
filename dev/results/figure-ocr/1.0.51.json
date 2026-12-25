@@ -1,0 +1,25 @@
+{
+ "version": "1.0.51",
+ "images": 100,
+ "label_recall_pct": 89.3,
+ "labels": [
+  1765,
+  1977
+ ],
+ "word_recall_pct": 88.7,
+ "words": [
+  2030,
+  2289
+ ],
+ "junk_lines_pct": 11.5,
+ "junk_lines": [
+  251,
+  2179
+ ],
+ "sample_word_recall_pct": 97.5,
+ "sample_words": [
+  584,
+  599
+ ],
+ "seconds_per_image": 14.3
+}

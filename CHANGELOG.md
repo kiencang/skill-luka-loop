@@ -2,6 +2,10 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.51] - 2026-12-25
+- Dịch chữ trên ảnh (Bước 2.5) đọc đủ nhãn hơn trên các sơ đồ nhiều hình khối và nền màu: các khung rác độ tin cậy thấp do bộ OCR nhận nhầm nét vẽ không còn vô tình che mất chữ thật nằm bên dưới (như nhãn trên dải màu đất đá, trong sơ đồ sinh học hay sát khung đồ thị). Đo lại trên bộ 100 sơ đồ khoa học mẫu: tỷ lệ tìm đúng nhãn tăng từ `88,6%` lên `89,3%` (`1.765/1.977` nhãn, `+14` nhãn ròng và `+17` từ) trong khi tỷ lệ dòng rác giữ nguyên ở mức `11,5%`.
+- Bước xóa chữ gốc giữ liền mạch hơn các đường cong đồ thị, dòng chảy màu, tia sáng chéo và nhánh hình vẽ ngay cả khi nét chữ đen đè trực tiếp và cắt nét vẽ thành nhiều đoạn rời bên trong khung xóa. Đối chiếu trên toàn bộ 80 sơ đồ đã dịch (không có ca nào suy thoái) và hoàn tất kiểm chứng dịch thực tế nốt 20 sơ đồ cuối cùng (đủ trọn 100/100 sơ đồ mẫu): 20/20 ảnh cuối đạt sạch không cảnh báo.
+
 ## [1.0.50] - 2026-12-22
 - Dịch chữ trên ảnh (Bước 2.5) giữ nguyên được các đường cong đồ thị, đường chéo và mũi tên màu mảnh chạy sát hoặc vắt qua phía sau chữ gốc (như đường cong đẳng entropy trên đồ thị nhiệt động lực học, đường phản ứng trên biểu đồ năng lượng hay mũi tên màu trong sơ đồ kỹ thuật), nên xóa sạch chữ ngay trong một khung gọn mà không ăn vào nét vẽ hay phải chia nhiều hộp nhỏ chắp vá. Chữ đen hoặc chữ có viền nằm trên nền nhiều màu (cánh hoa, bản đồ, biểu đồ màu) vẫn được xóa sạch không để lại bóng mờ.
 - Bước đọc chữ trên ảnh (OCR) ít bỏ sót nhãn hơn ở các sơ đồ có nhiều dòng sát nhau hoặc có hình khối lớn: khung dòng không còn bị kéo phình bởi ký tự nhiễu hay nét hình kề cạnh làm nuốt mất dòng chữ ngay bên dưới, đồng thời loại bỏ các khối hình vẽ quá khổ bị nhận nhầm thành từ để các nhãn thật nằm bên trong vẫn được nhận diện đầy đủ. Kiểm chứng dịch mới từ đầu trên toàn bộ 26 sơ đồ bị ảnh hưởng trong bộ 60 sơ đồ mẫu: 26/26 đạt sạch không cảnh báo, không có lỗi hồi quy nào.

@@ -66,9 +66,12 @@ Số liệu không đo được chất lượng khung chữ: khung lấn sang m�
 | Phiên bản | Nhãn tìm được | Từ tìm được | Dòng rác | Từ mẫu | Giây/ảnh (6 song song) |
 |---|---|---|---|---|---|
 | [1.0.22](results/figure-ocr/1.0.22.json): psm 3, 11, 12, 6 × (ảnh thường, ảnh đảo màu) | 87,1% (1722/1977) | 85,1% | 37,4% (1079/2882) | 96,7% | 15,0 |
-| [1.0.23](results/figure-ocr/1.0.23.json): hai giai đoạn (dưới đây) | **88,6%** (1751/1977) | **87,9%** | **11,6%** (246/2129) | **97,3%** | **11,1** |
+| [1.0.23](results/figure-ocr/1.0.23.json): hai giai đoạn (dưới đây) | 88,6% (1751/1977) | 87,9% | 11,6% (246/2129) | 97,3% | **11,1** |
+| [1.0.51](results/figure-ocr/1.0.51.json): chỉ chặn cụm nét bằng kết quả Giai đoạn 1 đạt `_keep_reading`, chống phình khung dòng | **89,3%** (1765/1977) | **88,7%** | **11,5%** (251/2179) | **97,5%** | 14,3* |
 
-Chạy đơn lẻ, bản 1.0.23 mất 4–13 giây mỗi ảnh.
+Chạy đơn lẻ, bản 1.0.23 mất 4–13 giây mỗi ảnh. Ở lượt đo `1.0.51`, thời gian `14,3 s/ảnh` (`*`) bị nhỉnh nhẹ do chạy đồng thời với lượt đối chiếu `apply` 80 ảnh trên cùng máy WSL; tăng **+14 nhãn ròng** (+15 nhãn trên 10 ảnh, chỉ 1 ảnh giảm 1 nhãn) và **+17 từ** mà tỷ lệ dòng rác không tăng (`11,5%`).
+
+Kiểm chứng đầu–cuối (end-to-end) bằng **Gemini Helium (Medium)** trong môi trường `debian12-ocr` (font Inter) đã phủ tròn **100/100 sơ đồ** (40 ảnh đầu + 40 ảnh hồi quy ở `1.0.49`, 20 ảnh đợt 5 + 26 ảnh dịch lại ở `1.0.50`, 20 ảnh đợt 6 + 10 ảnh dịch lại + 20 ảnh đợt 7 ở `1.0.51`); riêng 20 ảnh cuối cùng chưa từng gặp ở đợt 7 đạt **20/20 không cảnh báo (`0 WARN`)**, 19/20 Xuất sắc, 1/20 Rất tốt–Xuất sắc, không phát sinh lỗi hệ thống mới.
 
 ## Thiết kế OCR (bản 1.0.23)
 
@@ -101,4 +104,4 @@ Test hồi quy bằng ảnh tự vẽ nằm trong `tests/test_figure_translator.
 - Chữ rất nhạt trên nền nhạt.
 - Nhãn đứng sát nhau trên cùng một hàng vẫn bị đọc dính: Agent tách lại khi lập `spec.json`.
 - Số, đơn vị và công thức ngắn đôi khi bị bỏ sót. Chấp nhận được, vì `SKILL.md` dặn không dịch những thứ này.
-- Lỗi của `apply` (đã sửa bằng `_structural_edge_mask`): trước đây `_erase_rect_region` bỏ qua toàn bộ mảng liên thông chạm mép khung để giữ viền ô màu/nền trang quanh hộp pill, khiến chữ dính liền đường viền hộp hoặc trục đồ thị bị xóa sót; sau đó phép mở hình thái vẫn có thể bảo vệ nhầm nét chữ đè lên lưới logarit/viền màu nhạt, nét chữ đậm sát mép khi `pad=0` (do `BORDER_REPLICATE` phóng đại biên hoặc nhánh `k_vline`), hoặc chữ tối nằm đè lên mảng hình tô màu khác. Nay `_structural_edge_mask` dùng vòng kiểm tra tiếp nối 2 pixel ngoài khung (`ext_mask`), yêu cầu mảng nền đặc có hạt giống bên trong ảnh (`BORDER_CONSTANT=0`), lọc màu theo `fg_bgr` cho cả đường kẻ lẫn mảng tô `keep_blob`, tự chuyển sang `TELEA inpaint` khi khung vắt qua 2 bề mặt màu khác nhau, và thu gọn nhân giãn `dilate` xuống `3×3` cho dải hẹp `<= 18 px`.
+- Lỗi của `apply` (đã sửa bằng `_structural_edge_mask`): trước đây `_erase_rect_region` bỏ qua toàn bộ mảng liên thông chạm mép khung để giữ viền ô màu/nền trang quanh hộp pill, khiến chữ dính liền đường viền hộp hoặc trục đồ thị bị xóa sót; sau đó phép mở hình thái vẫn có thể bảo vệ nhầm nét chữ đè lên lưới logarit/viền màu nhạt, nét chữ đậm sát mép khi `pad=0` (do `BORDER_REPLICATE` phóng đại biên hoặc nhánh `k_vline`), hoặc chữ tối nằm đè lên mảng hình tô màu khác. Nay `_structural_edge_mask` dùng vòng kiểm tra tiếp nối 2 pixel ngoài khung (`ext_mask`), yêu cầu mảng nền đặc có hạt giống bên trong ảnh (`BORDER_CONSTANT=0`), lọc màu theo `fg_bgr` cho cả đường kẻ lẫn mảng tô `keep_blob`, tự chuyển sang `TELEA inpaint` khi khung vắt qua 2 bề mặt màu khác nhau, thu gọn nhân giãn `dilate` xuống `3×3` cho dải hẹp `<= 18 px`, và bổ sung Nhánh 3 (bản `1.0.50`–`1.0.51`) bảo toàn cả các đường cong, đường chéo, mũi tên hay dòng chảy màu mảnh khác màu chữ/nền (kể cả khi nét chữ đen cắt đường cong thành nhiều mảnh rời bên trong khung xóa) nhờ đối chiếu bảng màu ngoại biên `ext_palette`.
