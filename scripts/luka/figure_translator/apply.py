@@ -329,6 +329,7 @@ def apply_figure_spec(img_path: Path, spec_path: Path, out_path: Path) -> Path:
             erase_mode=erase_mode_str,
             bg_rgb=_validate_rgb(item["bg_color"], "bg_color") if item.get("bg_color") is not None else None,
             pad=int(item.get("pad", 3)) if item.get("pad") is not None else 3,
+            angle_deg=float(item["angle"]) if item.get("angle") is not None else 0.0,
         )
         if erase_mode_str != "none" and erased_px == 0:
             preview = _preview_label(item.get("text", ""))

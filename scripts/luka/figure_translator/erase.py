@@ -2,10 +2,72 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
-def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -> dict[str, Any]:
+def _oriented_band_mask(
+    rh: int,
+    rw: int,
+    *,
+    cx: float,
+    cy: float,
+    eb_w: int,
+    eb_h: int,
+    angle_deg: float,
+    pad: int,
+) -> Any | None:
+    """Return a rotated-band uint8 mask (`0`/`255`) inside the ROI for slanted labels, or `None` for 0/90/180 deg.
+
+    Uses PIL's CCW rotation convention (`u = dx*cos - dy*sin` along the text line, `v = dx*sin + dy*cos`
+    perpendicular to the text line) so slanted erase boxes drop the two empty triangular corners that would
+    otherwise clip adjacent arrows, tick numbers, or chart curves.
+    """
+    import numpy as np
+
+    rad = math.radians(angle_deg)
+    c, s = abs(math.cos(rad)), abs(math.sin(rad))
+    if c >= 0.999 or s >= 0.999 or eb_w < 16 or eb_h < 16:
+        return None
+
+    denom = c * c - s * s
+    diag = (eb_w + eb_h) / max(c + s, 1e-6)
+    if abs(denom) >= 0.12:
+        sol_l = (eb_w * c - eb_h * s) / denom
+        sol_h = (eb_h * c - eb_w * s) / denom
+        if sol_l >= 16.0 and 8.0 <= sol_h <= 0.75 * sol_l:
+            band_l = sol_l + 2.0 * pad + 4.0
+            band_h = sol_h + 2.0 * pad + min(24.0, max(12.0, 0.08 * sol_l))
+        elif sol_h < 8.0:
+            band_l = math.hypot(eb_w, eb_h) + 2.0 * pad
+            band_h = min(float(min(eb_w, eb_h)), max(22.0, 0.15 * band_l, 0.45 * min(eb_w, eb_h))) + 2.0 * pad
+        else:
+            band_l = diag + 2.0 * pad
+            band_h = min(float(min(eb_w, eb_h)), max(44.0, 0.36 * diag)) + 2.0 * pad
+    else:
+        band_l = diag + 2.0 * pad
+        band_h = min(float(min(eb_w, eb_h)), max(44.0, 0.36 * diag)) + 2.0 * pad
+
+    ux, uy = math.cos(rad), -math.sin(rad)
+    vx, vy = math.sin(rad), math.cos(rad)
+    yy, xx = np.mgrid[:rh, :rw]
+    dx = xx.astype(np.float32) - float(cx)
+    dy = yy.astype(np.float32) - float(cy)
+    u = dx * ux + dy * uy
+    v = dx * vx + dy * vy
+    band = ((np.abs(u) <= band_l * 0.5) & (np.abs(v) <= band_h * 0.5)).astype(np.uint8) * 255
+    return band if np.any(band) else None
+
+
+def _estimate_box_appearance(
+    img_bgr: Any,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    *,
+    mask_roi: Any | None = None,
+) -> dict[str, Any]:
     """Estimate background colour, text colour and polarity from the core of the box.
 
     The core (the box minus a thin inset) is used instead of the box border: a box drawn around a label inside a
@@ -20,21 +82,38 @@ def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -
     y0, y1 = max(0, min(h, y0)), max(0, min(h, y1))
     roi = img_bgr[y0:y1, x0:x1]
     if roi.size == 0:
-        return {"bg_uniform": True, "bg_bgr": [255, 255, 255], "fg_bgr": [17, 24, 39], "fg_mode": "dark_on_light"}
+        return {
+            "bg_uniform": True,
+            "bg_bgr": [255, 255, 255],
+            "fg_bgr": [17, 24, 39],
+            "fg_mode": "dark_on_light",
+            "dual_polarity": False,
+        }
 
     rh, rw = roi.shape[:2]
     iy, ix = max(1, rh // 8), max(1, rw // 25)
-    core = roi[iy : rh - iy, ix : rw - ix] if (rh > 2 * iy + 2 and rw > 2 * ix + 2) else roi
-    core_px = core.reshape(-1, 3).astype(np.float32)
+    use_inset = rh > 2 * iy + 2 and rw > 2 * ix + 2
+    core = roi[iy : rh - iy, ix : rw - ix] if use_inset else roi
+    ch, cw = core.shape[:2]
+    if mask_roi is not None and mask_roi.shape == (rh, rw):
+        sub_mask = (mask_roi[iy : rh - iy, ix : rw - ix] > 0) if use_inset else (mask_roi > 0)
+        core_mask_2d = sub_mask if int(np.count_nonzero(sub_mask)) >= 16 else np.ones((ch, cw), dtype=bool)
+    else:
+        core_mask_2d = np.ones((ch, cw), dtype=bool)
+
+    core_f = core.astype(np.float32)
+    core_px = core_f[core_mask_2d]
     bg = np.median(core_px, axis=0)
     bg_bgr = [int(round(v)) for v in bg]
 
-    gray = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY).reshape(-1).astype(np.float32)
+    gray_2d = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY).astype(np.float32)
     bg_lum = float(0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2])
-    delta = gray - bg_lum
+    delta_2d = gray_2d - bg_lum
+    delta = delta_2d[core_mask_2d]
     # RMS per-channel colour distance equals |delta| on grayscale and also detects equal-luminance coloured text.
-    cdist_rms = np.linalg.norm(core_px - bg, axis=1) / 1.7320508
-    contrast = np.maximum(np.abs(delta), cdist_rms)
+    cdist_rms_2d = np.linalg.norm(core_f - bg.reshape(1, 1, 3), axis=2) / 1.7320508
+    contrast_2d = np.maximum(np.abs(delta_2d), cdist_rms_2d)
+    contrast = contrast_2d[core_mask_2d]
     text = contrast > 40.0
     chromatic = False
     if np.any(text):
@@ -47,18 +126,60 @@ def _estimate_box_appearance(img_bgr: Any, x0: int, y0: int, x1: int, y1: int) -
     else:
         fg_mode = "light_on_dark" if bg_lum < 128 else "dark_on_light"
         fg_bgr = [255, 255, 255] if fg_mode == "light_on_dark" else [39, 24, 17]
-    plain = contrast <= 25.0
-    plain_count = int(np.count_nonzero(plain))
-    bg_std = float(np.max(np.std(core_px[plain], axis=0))) if plain_count > 4 else 0.0
+
+    plain_2d = (contrast_2d <= 25.0) & core_mask_2d
+    plain_px = core_f[plain_2d]
+    plain_count = len(plain_px)
+    bg_std = float(np.max(np.std(plain_px, axis=0))) if plain_count > 4 else 0.0
     plain_ratio = plain_count / max(1, len(core_px))
+    bg_span = (
+        float(np.max(np.percentile(plain_px, 90, axis=0) - np.percentile(plain_px, 10, axis=0)))
+        if plain_count > 8
+        else 0.0
+    )
+    bg_half_shift = 0.0
+    if ch >= 4:
+        top_m, bot_m = plain_2d[: ch // 2], plain_2d[ch // 2 :]
+        if int(np.count_nonzero(top_m)) >= 4 and int(np.count_nonzero(bot_m)) >= 4:
+            bg_half_shift = max(
+                bg_half_shift,
+                float(np.max(np.abs(np.median(core_f[: ch // 2][top_m], axis=0) - np.median(core_f[ch // 2 :][bot_m], axis=0)))),
+            )
+    if cw >= 4:
+        lef_m, rig_m = plain_2d[:, : cw // 2], plain_2d[:, cw // 2 :]
+        if int(np.count_nonzero(lef_m)) >= 4 and int(np.count_nonzero(rig_m)) >= 4:
+            bg_half_shift = max(
+                bg_half_shift,
+                float(np.max(np.abs(np.median(core_f[:, : cw // 2][lef_m], axis=0) - np.median(core_f[:, cw // 2 :][rig_m], axis=0)))),
+            )
+
+    # Detect dual-polarity text (e.g., bright text with dark drop-shadow or dark text with bright glow halo):
+    # require both polarities to be present AND the minor polarity to hug the major polarity closely.
+    dual_polarity = False
+    pos_2d = (delta_2d > 40.0) & core_mask_2d
+    neg_2d = (delta_2d < -40.0) & core_mask_2d
+    pos_cnt = int(np.count_nonzero(pos_2d))
+    neg_cnt = int(np.count_nonzero(neg_2d))
+    denom_px = max(1, len(core_px))
+    pf, nf = pos_cnt / denom_px, neg_cnt / denom_px
+    if min(pf, nf) >= 0.03 and min(pf, nf) >= 0.18 * max(pf, nf):
+        if min(pf, nf) >= 0.15:
+            dual_polarity = True
+        else:
+            major_2d = pos_2d if pos_cnt >= neg_cnt else neg_2d
+            minor_2d = neg_2d if pos_cnt >= neg_cnt else pos_2d
+            k_adj = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            adj_cnt = int(np.count_nonzero(minor_2d & (cv2.dilate(major_2d.astype(np.uint8), k_adj) > 0)))
+            dual_polarity = (adj_cnt / max(1, min(pos_cnt, neg_cnt))) >= 0.72
 
     return {
-        "bg_uniform": bg_std < 10.0 and plain_ratio >= 0.55,
+        "bg_uniform": bg_std < 10.0 and plain_ratio >= 0.55 and bg_span < 8.0 and bg_half_shift < 6.0,
         "bg_std": bg_std,
         "bg_bgr": bg_bgr,
         "fg_bgr": fg_bgr,
         "fg_mode": fg_mode,
         "chromatic": chromatic,
+        "dual_polarity": dual_polarity,
     }
 
 
@@ -159,15 +280,38 @@ def _protect_solid_blobs(
     return keep_blob, blob_covered, has_distinct_surface
 
 
+def _is_aa_text_fringe(line_col: Any, bg_vec: Any, fg_vec: Any, neighbor_slices: list[Any]) -> bool:
+    """Return True if a candidate line row/column is an anti-aliased fringe along `[bg, fg]` hugging a fg stroke."""
+    import numpy as np
+
+    if bg_vec is None or not neighbor_slices:
+        return False
+    seg = fg_vec - bg_vec
+    seg_len2 = float(np.dot(seg, seg))
+    if seg_len2 <= 1e-3:
+        return False
+    t = max(0.0, min(1.0, float(np.dot(line_col - bg_vec, seg)) / seg_len2))
+    proj = bg_vec + t * seg
+    if float(np.linalg.norm(line_col - proj)) >= 25.0:
+        return False
+    return any(
+        float(np.mean(np.linalg.norm(pts_adj - fg_vec, axis=1) < 45.0)) >= 0.45
+        for pts_adj in neighbor_slices
+        if len(pts_adj) > 0
+    )
+
+
 def _filter_straight_line_pixels(
     line_mask: Any,
     *,
     horizontal: bool,
     roi_f: Any,
     fg_vec: Any,
+    bg_vec: Any = None,
     edge_x: int,
     edge_y: int,
     cont_edges: tuple[Any, Any, Any, Any],
+    real_cont_edges: tuple[Any, Any, Any, Any] | None = None,
 ) -> Any:
     """Branch 2 pixel filter: keep distinct-color gridlines/contours and same-color perimeter borders/axes."""
     import numpy as np
@@ -176,6 +320,7 @@ def _filter_straight_line_pixels(
         return line_mask
     rh, rw = line_mask.shape
     cont_top, cont_bot, cont_left, cont_right = cont_edges
+    r_top, r_bot, r_left, r_right = real_cont_edges if real_cont_edges is not None else cont_edges
     out = np.zeros_like(line_mask)
 
     if horizontal:
@@ -186,6 +331,10 @@ def _filter_straight_line_pixels(
             k_top = max(1, int(len(d_fg) * 0.35))
             line_col = np.median(pts[np.argsort(d_fg)[-k_top:]], axis=0)
             if float(np.linalg.norm(line_col - fg_vec)) >= 50.0:
+                touches_real_ext = (cols[0] == 0 and bool(r_left[r])) or (cols[-1] == rw - 1 and bool(r_right[r]))
+                neighbors = [roi_f[nr, cols] for nr in (r - 1, r + 1) if 0 <= nr < rh]
+                if not touches_real_ext and _is_aa_text_fringe(line_col, bg_vec, fg_vec, neighbors):
+                    continue
                 # Distinct-color line (gridline / colored contour): protect only line pixels, never crossing text ink.
                 d_line = np.linalg.norm(pts - line_col, axis=1)
                 keep = (d_line <= 45.0) & (d_line < 0.8 * d_fg)
@@ -203,6 +352,10 @@ def _filter_straight_line_pixels(
             k_top = max(1, int(len(d_fg) * 0.35))
             line_col = np.median(pts[np.argsort(d_fg)[-k_top:]], axis=0)
             if float(np.linalg.norm(line_col - fg_vec)) >= 50.0:
+                touches_real_ext = (rows[0] == 0 and bool(r_top[c])) or (rows[-1] == rh - 1 and bool(r_bot[c]))
+                neighbors = [roi_f[rows, nc] for nc in (c - 1, c + 1) if 0 <= nc < rw]
+                if not touches_real_ext and _is_aa_text_fringe(line_col, bg_vec, fg_vec, neighbors):
+                    continue
                 d_line = np.linalg.norm(pts - line_col, axis=1)
                 keep = (d_line <= 45.0) & (d_line < 0.8 * d_fg)
                 out[rows[keep], c] = 255
@@ -322,9 +475,11 @@ def _structural_edge_mask(
     roi_bgr: Any = None,
     fg_bgr: list[int] | None = None,
     bg_bgr: Any = None,
+    aa_bg_bgr: list[int] | None = None,
     pad: int = 3,
     ext_mask: Any = None,
     ext_bgr: Any = None,
+    real_edges: tuple[bool, bool, bool, bool] = (True, True, True, True),
 ) -> tuple[Any, bool]:
     """Return `(protected_mask, has_distinct_surface)` for structural regions touching the ROI edge.
 
@@ -360,6 +515,13 @@ def _structural_edge_mask(
             np.ones(rh, dtype=bool),
             np.ones(rh, dtype=bool),
         )
+    has_top, has_bot, has_left, has_right = real_edges
+    real_cont_edges = (
+        cont_edges[0] if has_top else np.zeros(rw, dtype=bool),
+        cont_edges[1] if has_bot else np.zeros(rw, dtype=bool),
+        cont_edges[2] if has_left else np.zeros(rh, dtype=bool),
+        cont_edges[3] if has_right else np.zeros(rh, dtype=bool),
+    )
 
     blob_k = max(9, min(15, int(round(min(rh, rw) * 0.30)) | 1))
     k_blob = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (blob_k, blob_k))
@@ -370,6 +532,8 @@ def _structural_edge_mask(
     k_vline = cv2.getStructuringElement(cv2.MORPH_RECT, (1, line_h)) if line_h >= 14 else None
 
     fg_vec = np.array(fg_bgr, dtype=np.float32) if (roi_bgr is not None and fg_bgr is not None) else None
+    aa_bg_ref = aa_bg_bgr if aa_bg_bgr is not None else (bg_bgr if isinstance(bg_bgr, (list, tuple)) and len(bg_bgr) == 3 else None)
+    aa_bg_vec = np.array(aa_bg_ref, dtype=np.float32) if aa_bg_ref is not None else None
     roi_f = roi_bgr.astype(np.float32) if roi_bgr is not None else None
     edge_y = max(6, pad + 4)
     edge_x = max(6, pad + 4)
@@ -436,9 +600,11 @@ def _structural_edge_mask(
                         horizontal=True,
                         roi_f=roi_f,
                         fg_vec=fg_vec,
+                        bg_vec=aa_bg_vec,
                         edge_x=edge_x,
                         edge_y=edge_y,
                         cont_edges=cont_edges,
+                        real_cont_edges=real_cont_edges,
                     ),
                 )
             if k_vline is not None:
@@ -450,9 +616,11 @@ def _structural_edge_mask(
                         horizontal=False,
                         roi_f=roi_f,
                         fg_vec=fg_vec,
+                        bg_vec=aa_bg_vec,
                         edge_x=edge_x,
                         edge_y=edge_y,
                         cont_edges=cont_edges,
+                        real_cont_edges=real_cont_edges,
                     ),
                 )
 
@@ -489,13 +657,16 @@ def _erase_rect_region(
     erase_mode: str = "auto",
     bg_rgb: list[int] | None = None,
     pad: int = 3,
+    angle_deg: float = 0.0,
 ) -> tuple[str, list[int], int]:
     """Erase the text strokes inside `box_px`; return `(fg_mode, fg_bgr, erased_pixels)`.
 
     Only stroke pixels are touched: a uniform background is restored by filling them with its colour, any other
     background by TELEA inpainting. Thick edge-touching background regions (page around a pill/badge), straight
     border/axis lines at the ROI perimeter, distinct-color graphic shapes, and gridlines/contours are preserved
-    while text strokes attached to, crossing, or sitting on top of them are erased cleanly.
+    while text strokes attached to, crossing, or sitting on top of them are erased cleanly. For slanted labels
+    (`angle_deg` not a multiple of 90), erasing is constrained to the oriented text band inside `box_px` so the
+    empty triangular corners do not clip adjacent arrows, tick numbers, or chart curves.
     """
     import cv2
     import numpy as np
@@ -506,15 +677,29 @@ def _erase_rect_region(
     x1 = min(w, box_px[2] + pad)
     y1 = min(h, box_px[3] + pad)
 
-    appear = _estimate_box_appearance(img_bgr, x0, y0, x1, y1)
+    roi = img_bgr[y0:y1, x0:x1]
+    if roi.size == 0:
+        appear_empty = _estimate_box_appearance(img_bgr, x0, y0, x1, y1)
+        return appear_empty["fg_mode"], appear_empty["fg_bgr"], 0
+
+    rh, rw = roi.shape[:2]
+    band_mask = _oriented_band_mask(
+        rh,
+        rw,
+        cx=(box_px[0] + box_px[2]) * 0.5 - x0,
+        cy=(box_px[1] + box_px[3]) * 0.5 - y0,
+        eb_w=max(0, box_px[2] - box_px[0]),
+        eb_h=max(0, box_px[3] - box_px[1]),
+        angle_deg=angle_deg,
+        pad=pad,
+    )
+
+    appear = _estimate_box_appearance(img_bgr, x0, y0, x1, y1, mask_roi=band_mask)
     fg_mode = appear["fg_mode"]
     mode = (erase_mode or "auto").strip().lower()
     if mode == "none":
         return fg_mode, appear["fg_bgr"], 0
 
-    roi = img_bgr[y0:y1, x0:x1]
-    if roi.size == 0:
-        return fg_mode, appear["fg_bgr"], 0
     bg = appear["bg_bgr"]
     bg_vec = np.array(bg, dtype=np.float32)
     bg_lum = 0.114 * bg[0] + 0.587 * bg[1] + 0.299 * bg[2]
@@ -525,12 +710,11 @@ def _erase_rect_region(
         # Uniform-fill mode erases both dark/light strokes and soft glow/outline halos while still protecting borders.
         effective_mode = "both_solid"
     elif mode == "auto":
-        if appear.get("chromatic"):
+        if appear.get("chromatic") or appear.get("dual_polarity"):
             effective_mode = "inpaint_both"
         else:
             effective_mode = "inpaint_light" if fg_mode == "light_on_dark" else "inpaint_dark"
 
-    rh, rw = roi.shape[:2]
     ex0, ey0 = max(0, x0 - 2), max(0, y0 - 2)
     ex1, ey1 = min(w, x1 + 2), min(h, y1 + 2)
     ext_mask = np.full((rh + 4, rw + 4), 255, dtype=np.uint8)
@@ -599,6 +783,9 @@ def _erase_rect_region(
         ext_bgr = img_bgr[ey0:ey1, ex0:ex1]
         ext_mask[ey0 - (y0 - 2) : ey1 - (y0 - 2), ex0 - (x0 - 2) : ex1 - (x0 - 2)] = _contrast_mask(ext_bgr)
 
+    if band_mask is not None:
+        mask = cv2.bitwise_and(mask, band_mask)
+
     # Preserve structural edge-touching regions (page background around pills, box borders, chart axes,
     # distinct-color shapes, gridlines/contours, and thin diagonal/curved colored lines/arrows) while
     # keeping attached, crossing, or overlapping text in the erase mask.
@@ -607,15 +794,19 @@ def _erase_rect_region(
         roi_bgr=roi,
         fg_bgr=fg_bgr_for_struct,
         bg_bgr=bg_for_struct,
+        aa_bg_bgr=bg,
         pad=pad,
         ext_mask=ext_mask,
         ext_bgr=ext_bgr_padded,
+        real_edges=(y0 >= 2, y1 <= h - 2, x0 >= 2, x1 <= w - 2),
     )
     mask[protected > 0] = 0
 
     dilate_k = 3 if min(roi.shape[:2]) <= 18 else 5
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilate_k, dilate_k))
     mask = cv2.dilate(mask, kernel, iterations=1)
+    if band_mask is not None:
+        mask = cv2.bitwise_and(mask, band_mask)
     mask[protected > 0] = 0
     erased_px = int(np.count_nonzero(mask))
 
@@ -623,7 +814,11 @@ def _erase_rect_region(
         fill = [int(bg_rgb[2]), int(bg_rgb[1]), int(bg_rgb[0])]
         roi[mask > 0] = fill
         return fg_mode, fg_bgr_for_struct, erased_px
-    is_truly_flat = appear["bg_uniform"] and (not appear.get("chromatic") or appear.get("bg_std", 0.0) < 3.0)
+    is_truly_flat = (
+        appear["bg_uniform"]
+        and (not appear.get("chromatic") or appear.get("bg_std", 0.0) < 3.0)
+        and not appear.get("dual_polarity")
+    )
     if mode == "solid" or (mode == "auto" and is_truly_flat and not has_distinct_surface):
         roi[mask > 0] = bg
         return fg_mode, fg_bgr_for_struct, erased_px

@@ -1847,6 +1847,212 @@ class EndToEndTests(_Workspace):
                 f"sliced red curve interior tail was erased: {len(tail_kept)}/{len(tail_orig)}",
             )
 
+    def test_vertical_edge_label_anti_aliased_fringe_is_fully_erased_without_breaking_real_gridline(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (480, 340), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bd = ImageFont.truetype(ft._resolve_font_path("bold"), 28)
+
+        # 1) Vertical Y-axis label right at the left image boundary (x0=0), mirroring Moody diagram:
+        # anti-aliased gray fringe rows next to horizontal strokes must NOT be mistaken for distinct-color gridlines.
+        tmp = Image.new("RGBA", (260, 38), (255, 255, 255, 0))
+        ImageDraw.Draw(tmp).text((6, 4), "Friction Factor", font=font_bd, fill=(0, 0, 0, 255))
+        rot = tmp.transpose(Image.Transpose.ROTATE_90)
+        img.paste(rot, (2, 35), rot)
+
+        # 2) Red horizontal gridline continuing past both box edges + red text right underneath it:
+        # the real gridline continuing past the ROI must remain intact.
+        red = (190, 20, 20)
+        draw.line([(90, 180), (460, 180)], fill=red, width=2)
+        draw.text((140, 184), "Boiling point", font=ImageFont.truetype(ft._resolve_font_path("bold"), 22), fill=red)
+        img.save(self.ws / "work" / "assets" / "aa_fringe.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [0, 30, 42, 300], "erase_mode": "solid", "pad": 1, "angle": 90, "text": ""},
+                {"erase_box": [134, 179, 320, 214], "erase_mode": "inpaint_dark", "pad": 2, "text": ""},
+            ]
+        }
+        (self.ws / "work" / "aa_fringe_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/aa_fringe.png",
+            "--spec",
+            "work/aa_fringe_spec.json",
+            "--out",
+            "work/assets/aa_fringe_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "aa_fringe_out.png") as out_im:
+            px = out_im.convert("RGB")
+            # Zero gray/black anti-aliased fringe left on the vertical axis margin.
+            left_rem = [(x, y) for x in range(0, 42) for y in range(30, 300) if min(px.getpixel((x, y))) < 235]
+            self.assertEqual(left_rem, [], f"vertical edge AA fringe left behind: {len(left_rem)} px")
+            # Real horizontal red gridline continuing past the ROI survives >=90%.
+            line_cols = [x for x in range(134, 320) if px.getpixel((x, 180))[0] > 140 and px.getpixel((x, 180))[1] < 100]
+            self.assertGreaterEqual(
+                len(line_cols) / (320 - 134),
+                0.90,
+                f"real continuing red gridline damaged: {len(line_cols)}/{320 - 134}",
+            )
+
+    def test_slanted_angle_oriented_erase_preserves_corner_arrow_and_ticks(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        img = Image.new("RGB", (460, 460), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        font_bd = ImageFont.truetype(ft._resolve_font_path("bold"), 26)
+        red = (200, 15, 15)
+
+        # Slanted -60 deg text along the main diagonal of [90, 60, 330, 380].
+        txt = Image.new("RGBA", (320, 44), (255, 255, 255, 0))
+        ImageDraw.Draw(txt).text((12, 6), "Silt Separate (%)", font=font_bd, fill=(*red, 255))
+        rot = txt.rotate(-60, expand=True, resample=Image.Resampling.BICUBIC)
+        cx, cy = 210, 220
+        img.paste(rot, (cx - rot.width // 2, cy - rot.height // 2), rot)
+
+        # Place tick number "50" in the lower-left empty corner and an arrow line in the upper-right empty corner
+        # — both strictly INSIDE the axis-aligned erase_box [90, 60, 330, 380], OUTSIDE the rotated -60 deg band!
+        draw.text((100, 315), "50", font=font_bd, fill=red)
+        draw.line([(260, 72), (322, 178)], fill=red, width=4)
+        img.save(self.ws / "work" / "assets" / "slanted_erase.png")
+
+        spec = {
+            "items": [
+                {
+                    "erase_box": [90, 60, 330, 380],
+                    "erase_mode": "auto",
+                    "pad": 3,
+                    "angle": -60,
+                    "text": "",
+                }
+            ]
+        }
+        (self.ws / "work" / "slanted_erase_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/slanted_erase.png",
+            "--spec",
+            "work/slanted_erase_spec.json",
+            "--out",
+            "work/assets/slanted_erase_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "slanted_erase.png") as orig_im, Image.open(
+            self.ws / "work" / "assets" / "slanted_erase_out.png"
+        ) as out_im:
+            orig = orig_im.convert("RGB")
+            px = out_im.convert("RGB")
+
+            # Center band along the slanted text must have zero red ink left.
+            band_rem = [
+                (x, y)
+                for x in range(175, 245)
+                for y in range(180, 260)
+                if px.getpixel((x, y))[0] > 140 and px.getpixel((x, y))[1] < 120
+            ]
+            self.assertEqual(band_rem, [], f"slanted text not erased in center band: {len(band_rem)} px")
+
+            # Both corner tick "50" and corner red arrow must survive untouched (>=98%).
+            tick_orig = [(x, y) for x in range(95, 145) for y in range(310, 355) if orig.getpixel((x, y))[1] < 120]
+            tick_kept = [p for p in tick_orig if px.getpixel(p) == orig.getpixel(p)]
+            self.assertGreater(len(tick_orig), 40)
+            self.assertGreaterEqual(len(tick_kept) / len(tick_orig), 0.98, "corner tick '50' was clipped by slanted erase")
+
+            arr_orig = [(x, y) for x in range(255, 326) for y in range(68, 184) if orig.getpixel((x, y))[1] < 120]
+            arr_kept = [p for p in arr_orig if px.getpixel(p) == orig.getpixel(p)]
+            self.assertGreater(len(arr_orig), 80)
+            self.assertGreaterEqual(len(arr_kept) / len(arr_orig), 0.98, "corner arrow was clipped by slanted erase")
+
+    def test_auto_mode_uses_inpaint_on_smooth_gradient_without_flat_patch_seam(self) -> None:
+        import numpy as np
+        from PIL import Image, ImageDraw, ImageFont
+
+        # Smooth vertical cyan sky gradient (mirrors Atmospheric EM Opacity: bg_std ~ 6 < 10, p90-p10 ~ 24).
+        h, w = 220, 420
+        arr = np.zeros((h, w, 3), dtype=np.uint8)
+        for y in range(h):
+            t = y / max(1, h - 1)
+            arr[y, :, 0] = int(round(195 - 75 * t))  # R
+            arr[y, :, 1] = int(round(232 - 22 * t))  # G
+            arr[y, :, 2] = 242  # B
+        img = Image.fromarray(arr, mode="RGB")
+        draw = ImageDraw.Draw(img)
+        font_md = ImageFont.truetype(ft._resolve_font_path("regular"), 22)
+        draw.text((70, 52), "Radio waves observable", font=font_md, fill=(10, 10, 10))
+        draw.text((70, 86), "from Earth surface.", font=font_md, fill=(10, 10, 10))
+        img.save(self.ws / "work" / "assets" / "grad_sky.png")
+
+        import cv2
+
+        bgr = cv2.imread(str(self.ws / "work" / "assets" / "grad_sky.png"))
+        appear = ft._estimate_box_appearance(bgr, 60, 44, 340, 126)
+        self.assertFalse(appear["bg_uniform"], f"smooth gradient misclassified as uniform: {appear}")
+
+        spec = {"items": [{"erase_box": [60, 44, 340, 126], "erase_mode": "auto", "pad": 3, "text": ""}]}
+        (self.ws / "work" / "grad_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/grad_sky.png",
+            "--spec",
+            "work/grad_spec.json",
+            "--out",
+            "work/assets/grad_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        out_arr = np.array(Image.open(self.ws / "work" / "assets" / "grad_out.png").convert("RGB"), dtype=np.int16)
+        # Compare erased interior against the clean gradient background outside the box on the same rows.
+        interior = out_arr[48:122, 68:332]
+        reference = out_arr[48:122, 10:40].mean(axis=1, keepdims=True)
+        max_err = float(np.max(np.abs(interior - reference)))
+        self.assertLess(max_err, 8.0, f"auto mode left a flat seam on smooth gradient (max_err={max_err:.1f})")
+
+    def test_auto_mode_erases_dual_polarity_drop_shadow_text(self) -> None:
+        import numpy as np
+        from PIL import Image, ImageDraw, ImageFont
+
+        # Bright yellow label with a heavy black drop shadow on a mid-tone sky/cloud backdrop.
+        img = Image.new("RGB", (380, 140), (130, 148, 165))
+        draw = ImageDraw.Draw(img)
+        font_bd = ImageFont.truetype(ft._resolve_font_path("bold"), 30)
+        draw.text((48, 49), "Photosynthesis", font=font_bd, fill=(10, 10, 10))  # drop shadow
+        draw.text((45, 46), "Photosynthesis", font=font_bd, fill=(255, 240, 80))  # bright foreground
+        img.save(self.ws / "work" / "assets" / "shadow_lbl.png")
+
+        import cv2
+
+        bgr = cv2.imread(str(self.ws / "work" / "assets" / "shadow_lbl.png"))
+        appear = ft._estimate_box_appearance(bgr, 36, 36, 320, 92)
+        self.assertTrue(appear.get("dual_polarity"), f"drop-shadow text not detected as dual_polarity: {appear}")
+
+        spec = {"items": [{"erase_box": [36, 36, 320, 92], "erase_mode": "auto", "pad": 3, "text": ""}]}
+        (self.ws / "work" / "shadow_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/shadow_lbl.png",
+            "--spec",
+            "work/shadow_spec.json",
+            "--out",
+            "work/assets/shadow_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        out_arr = np.array(Image.open(self.ws / "work" / "assets" / "shadow_out.png").convert("RGB"), dtype=np.int16)
+        patch = out_arr[36:92, 36:320]
+        # Neither bright yellow text nor dark drop-shadow ghosts remain.
+        dark_ghosts = int(np.count_nonzero(np.mean(patch, axis=2) < 95))
+        bright_ghosts = int(np.count_nonzero(np.mean(patch, axis=2) > 190))
+        self.assertEqual(dark_ghosts, 0, f"drop-shadow dark ghost left behind: {dark_ghosts} px")
+        self.assertEqual(bright_ghosts, 0, f"bright yellow text left behind: {bright_ghosts} px")
+
 
 if __name__ == "__main__":
     unittest.main()
