@@ -27,6 +27,7 @@ SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS / "luka"))
 
 import figure_translator as ft  # noqa: E402
+from figure_translator import ocr as ft_ocr, validation as ft_validation  # noqa: E402
 
 
 def _has_font() -> bool:
@@ -419,7 +420,7 @@ class CliGuardTests(_Workspace):
 
     def test_curved_items_without_pycairo_fails_with_clear_runtime_error(self) -> None:
         spec = {"curved_items": [{"cx": 50, "cy": 50, "radius": 40, "center_angle_deg": 0, "text": "Nhãn cong"}]}
-        with mock.patch.object(ft.importlib.util, "find_spec", return_value=None):
+        with mock.patch.object(ft_validation.importlib.util, "find_spec", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "pycairo"):
                 ft._validate_spec_payload(spec, Path("work/fig_spec.json"))
 
@@ -430,7 +431,7 @@ class CliGuardTests(_Workspace):
         os.chdir(self.ws)
         try:
             roots = ft._get_workspace_roots()
-            with mock.patch.object(ft, "MAX_SPEC_JSON_BYTES", 4):
+            with mock.patch.object(ft_validation, "MAX_SPEC_JSON_BYTES", 4):
                 with self.assertRaisesRegex(ValueError, "Refusing oversized --spec"):
                     ft._resolve_workspace_spec_file(Path("work/big_spec.json"), roots)
         finally:
@@ -575,7 +576,7 @@ class OcrTimeoutTests(_Workspace):
             seen_cands.extend(cands)
             return []
 
-        with _fake_pytesseract(giant_hallucination), mock.patch.object(ft, "_reread_lines", side_effect=capture_reread):
+        with _fake_pytesseract(giant_hallucination), mock.patch.object(ft_ocr, "_reread_lines", side_effect=capture_reread):
             self._ocr()
         self.assertFalse(
             any((b[2] - b[0]) > 200 and (b[3] - b[1]) > 80 for b in seen_cands),
@@ -1779,7 +1780,7 @@ class EndToEndTests(_Workspace):
         cwd = os.getcwd()
         os.chdir(self.ws)
         try:
-            with mock.patch.object(ft, "_tesseract_pass", side_effect=fake_stage1):
+            with mock.patch.object(ft_ocr, "_tesseract_pass", side_effect=fake_stage1):
                 ft.ocr_figure(img_path, out_json)
         finally:
             os.chdir(cwd)
