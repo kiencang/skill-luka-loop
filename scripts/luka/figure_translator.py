@@ -901,7 +901,7 @@ def ocr_figure(
         )
 
     # Drop giant drawing-sized Tesseract boxes (both tall and wide, e.g. a full-figure polygon misread
-    # as a low-confidence word) so they cannot swallow real character strokes underneath via `clear_of_words`.
+    # as a low-confidence word) so they cannot waste re-read crops or suppress real text underneath.
     max_box_h = max(80, int(0.25 * h))
     max_box_w = max(80, int(0.25 * w))
     word_boxes = [box for box in word_boxes if not (box[3] - box[1] > max_box_h and box[2] - box[0] > max_box_w)]
@@ -913,8 +913,19 @@ def ocr_figure(
         and not (box[3] - box[1] > max_box_h and box[2] - box[0] > max_box_w)
     ]
 
+    # Only skip stroke-candidate discovery where Stage 1 already produced a valid high-confidence reading;
+    # low-confidence drawing noise boxes (which fail _keep_reading anyway) must never blind Stage 2 to real text.
+    kept_stage1_boxes = [
+        r["box"]
+        for r in readings
+        if _keep_reading(r["text"], r["conf"])
+        and not (r["box"][3] - r["box"][1] > max_box_h and r["box"][2] - r["box"][0] > max_box_w)
+    ]
+
     def clear_of_words(b: Box) -> bool:
-        return all(min(b[2], c[2]) <= max(b[0], c[0]) or min(b[3], c[3]) <= max(b[1], c[1]) for c in lines)
+        return all(
+            min(b[2], c[2]) <= max(b[0], c[0]) or min(b[3], c[3]) <= max(b[1], c[1]) for c in kept_stage1_boxes
+        )
 
     strokes = [b for b in _stroke_boxes(bin_dark, h) + _stroke_boxes(bin_light, h) if clear_of_words(b)]
     lines += [box for box, n in _group_into_lines(strokes, 0.6) if n >= 3 and box[2] - box[0] >= 1.5 * (box[3] - box[1])]
@@ -1214,11 +1225,14 @@ def _structural_edge_mask(
             if np.any(core_color):
                 cn, clabels, cstats, _ = cv2.connectedComponentsWithStats(core_color.astype(np.uint8) * 255, connectivity=8)
                 keep_color = np.zeros_like(comp)
+                comp_palettes: list[Any] = []
+                interior_cks: list[int] = []
                 for ck in range(1, cn):
                     if int(cstats[ck, cv2.CC_STAT_AREA]) < 8:
                         continue
                     ck_mask = clabels == ck
                     if not _continues_outside(ck_mask, cc_top, cc_bot, cc_left, cc_right):
+                        interior_cks.append(ck)
                         continue
                     # Sample true curve colour(s) from the 2-px exterior halo where this component exits the ROI.
                     palette: Any = None
@@ -1248,6 +1262,7 @@ def _structural_edge_mask(
                             ext_pts = np.concatenate(ext_chunks, axis=0)
                             palette = np.unique(np.round(ext_pts / 8.0) * 8.0, axis=0)
                     if palette is not None and len(palette) > 0:
+                        comp_palettes.append(palette)
                         ys_c, xs_c = np.where(ck_mask)
                         pts_c = roi_f[ys_c, xs_c]
                         d_ext = np.min(np.linalg.norm(pts_c[:, None, :] - palette[None, :, :], axis=2), axis=1)
@@ -1256,6 +1271,19 @@ def _structural_edge_mask(
                         keep_color[ys_c[keep_c], xs_c[keep_c]] = 255
                     else:
                         keep_color[ck_mask] = 255
+                # Recover interior segments of the same coloured curve/line that crossing text strokes sliced off
+                # from the ROI border (e.g., a plot curve cut into islands between crossing letters) by matching
+                # against the exterior halo palette already verified on this connected component.
+                if interior_cks and comp_palettes:
+                    merged_palette = np.unique(np.concatenate(comp_palettes, axis=0), axis=0)
+                    for ck in interior_cks:
+                        ck_mask = clabels == ck
+                        ys_c, xs_c = np.where(ck_mask)
+                        pts_c = roi_f[ys_c, xs_c]
+                        d_ext = np.min(np.linalg.norm(pts_c[:, None, :] - merged_palette[None, :, :], axis=2), axis=1)
+                        d_fg_c = d_fg_map[ys_c, xs_c]
+                        keep_c = (d_ext <= 45.0) & (d_ext < 0.75 * d_fg_c)
+                        keep_color[ys_c[keep_c], xs_c[keep_c]] = 255
                 if np.any(keep_color):
                     # Preserve the 1-px off-segment anti-aliased edge of the curve away from text strokes.
                     text_core = (comp_bool & ((d_perp_map < 45.0) | (d_fg_map < 60.0))).astype(np.uint8) * 255

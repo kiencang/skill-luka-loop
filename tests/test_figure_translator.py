@@ -1751,6 +1751,101 @@ class EndToEndTests(_Workspace):
             ]
             self.assertEqual(magenta_bot, [], f"magenta remnants left behind: {len(magenta_bot)} px")
 
+    def test_low_conf_drawing_noise_box_does_not_suppress_stroke_candidates(self) -> None:
+        from unittest import mock
+
+        from PIL import Image, ImageDraw, ImageFont
+
+        # Crisp dark label on a brown strip; Stage 1 returns a medium-sized low-confidence junk box
+        # (smaller than the 25% giant-box filter, failing _keep_reading) covering most of the word.
+        # Proposal 1 ensures `clear_of_words` ignores unconfirmed junk boxes so Stage 2 recovers the full label.
+        img = Image.new("RGB", (640, 320), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([20, 220, 620, 295], fill=(200, 113, 55), outline=(0, 0, 0), width=2)
+        font_lg = ImageFont.truetype(ft._resolve_font_path("regular"), 36)
+        draw.text((60, 238), "Lithosphere", font=font_lg, fill=(0, 0, 0))
+        img_path = self.ws / "work" / "assets" / "low_conf_noise.png"
+        out_json = self.ws / "work" / "low_conf_noise_ocr.json"
+        img.save(img_path)
+
+        junk_box = (45, 210, 240, 290)  # 195x80 (< 25% height/width guard), overlaps "Lithosph"
+        junk_reading = {"text": "ome)", "box": list(junk_box), "conf": 43.0, "pass": "binary-inverted/psm11"}
+
+        def fake_stage1(_src, _lang, _psm, _min_conf, tag):
+            if tag == "binary-inverted/psm11":
+                return [junk_box], [junk_reading]
+            return [], []
+
+        cwd = os.getcwd()
+        os.chdir(self.ws)
+        try:
+            with mock.patch.object(ft, "_tesseract_pass", side_effect=fake_stage1):
+                ft.ocr_figure(img_path, out_json)
+        finally:
+            os.chdir(cwd)
+
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        texts = [ln["text"] for ln in data["lines"]]
+        self.assertTrue(
+            any("lithosphere" in t.lower() for t in texts),
+            f"low-conf junk box suppressed full label recovery; got {texts}",
+        )
+
+    def test_colored_curve_sliced_into_interior_islands_by_crossing_text_survives_erase(self) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        # Mirrors a plot curve (e.g. red isotherm) entering the top border of an erase_box, getting sliced into
+        # multiple interior islands by crossing bold black letters, and terminating inside the box.
+        img = Image.new("RGB", (460, 160), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        red = (205, 18, 18)
+        draw.line([(80, 10), (390, 92)], fill=red, width=4)
+        font_bd = ImageFont.truetype(ft._resolve_font_path("bold"), 38)
+        draw.text((40, 56), "Compression", font=font_bd, fill=(0, 0, 0))
+        img.save(self.ws / "work" / "assets" / "sliced_curve.png")
+
+        spec = {
+            "items": [
+                {"erase_box": [34, 48, 430, 112], "erase_mode": "inpaint_dark", "pad": 2, "text": ""},
+            ]
+        }
+        (self.ws / "work" / "sliced_curve_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        proc = self.run_cli(
+            "apply",
+            "--img",
+            "work/assets/sliced_curve.png",
+            "--spec",
+            "work/sliced_curve_spec.json",
+            "--out",
+            "work/assets/sliced_curve_out.png",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        with Image.open(self.ws / "work" / "assets" / "sliced_curve.png") as orig_im, Image.open(
+            self.ws / "work" / "assets" / "sliced_curve_out.png"
+        ) as out_im:
+            orig = orig_im.convert("RGB")
+            px = out_im.convert("RGB")
+            # Zero black text strokes left behind inside the box.
+            dark_left = [(x, y) for x in range(36, 428) for y in range(50, 110) if max(px.getpixel((x, y))) < 70]
+            self.assertEqual(dark_left, [], f"black text left behind: {len(dark_left)} px")
+            # Interior red curve islands past the crossing letters (x >= 260, ending at x=390 inside box) survive.
+            tail_orig = [
+                (x, y)
+                for x in range(260, 395)
+                for y in range(50, 110)
+                if orig.getpixel((x, y))[0] > 150 and orig.getpixel((x, y))[1] < 70 and orig.getpixel((x, y))[2] < 70
+            ]
+            tail_kept = [
+                p for p in tail_orig if px.getpixel(p)[0] > 140 and px.getpixel(p)[1] < 95 and px.getpixel(p)[2] < 95
+            ]
+            self.assertGreater(len(tail_orig), 100)
+            self.assertGreaterEqual(
+                len(tail_kept) / len(tail_orig),
+                0.90,
+                f"sliced red curve interior tail was erased: {len(tail_kept)}/{len(tail_orig)}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
