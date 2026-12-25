@@ -2,6 +2,14 @@
 
 Phiên bản hiện tại của Skill ghi trong tệp [version.txt](./version.txt). Bản phát hành đầy đủ xem tại [GitHub Releases](https://github.com/kiencang/skill-luka-loop/releases).
 
+## [1.0.52] - 2026-12-25
+- Dịch chữ trên ảnh (Bước 2.5) xóa chữ gốc chính xác và mượt hơn hẳn trên các sơ đồ phức tạp ngay ở chế độ tự động (`auto`):
+  - **Nhãn xoay nghiêng** (như nhãn dọc cạnh tam giác pha, trục nghiêng hay mũi tên chéo) nay chỉ xóa gọn theo đúng dải chữ xoay thay vì xóa cả hình chữ nhật thẳng trục, nên không còn cắt nhầm vào mũi tên hay các con số vạch chia nằm gần góc khung.
+  - **Nền chuyển sắc mượt** (bầu trời, vòng hành tinh, nền màu chuyển độ đậm nhạt, thẻ nền bán trong suốt) tự động được vá nền mềm mại thay vì đổ mảng màu phẳng để lại khung chữ nhật rõ viền.
+  - **Chữ có bóng đổ đen hoặc viền sáng** (trên ảnh chụp thật, tranh minh họa đa sắc hay nhãn vắt ngang vùng sáng–tối) tự động xóa sạch cả thân chữ lẫn bóng đổ ngay từ lượt đầu, không để lại bóng ma tiếng Anh.
+  - **Nhãn xoay dọc nằm sát mép ảnh** (như tên trục tung đồ thị) xóa sạch hoàn toàn, không còn sót lại các vạch xám mảnh do rìa chống răng cưa của chữ gốc, trong khi các đường lưới thực chạy xuyên khung vẫn được giữ nguyên vẹn.
+- Kiểm chứng trên toàn bộ 100 sơ đồ khoa học chuẩn (giữ nguyên chỉ số OCR `89,3%` nhãn / `88,7%` từ / `11,5%` dòng rác, 0 ca suy thoái khi xóa–vẽ) và mở rộng thử nghiệm trên 25 sơ đồ độ khó cao cùng lượt dịch mới ngẫu nhiên 40 ảnh (30 ảnh chuẩn + 10 ảnh khó): 40/40 đạt sạch không cảnh báo, 96% nhãn chạy gọn bằng chế độ tự động `auto`.
+
 ## [1.0.51] - 2026-12-25
 - Dịch chữ trên ảnh (Bước 2.5) đọc đủ nhãn hơn trên các sơ đồ nhiều hình khối và nền màu: các khung rác độ tin cậy thấp do bộ OCR nhận nhầm nét vẽ không còn vô tình che mất chữ thật nằm bên dưới (như nhãn trên dải màu đất đá, trong sơ đồ sinh học hay sát khung đồ thị). Đo lại trên bộ 100 sơ đồ khoa học mẫu: tỷ lệ tìm đúng nhãn tăng từ `88,6%` lên `89,3%` (`1.765/1.977` nhãn, `+14` nhãn ròng và `+17` từ) trong khi tỷ lệ dòng rác giữ nguyên ở mức `11,5%`.
 - Bước xóa chữ gốc giữ liền mạch hơn các đường cong đồ thị, dòng chảy màu, tia sáng chéo và nhánh hình vẽ ngay cả khi nét chữ đen đè trực tiếp và cắt nét vẽ thành nhiều đoạn rời bên trong khung xóa. Đối chiếu trên toàn bộ 80 sơ đồ đã dịch (không có ca nào suy thoái) và hoàn tất kiểm chứng dịch thực tế nốt 20 sơ đồ cuối cùng (đủ trọn 100/100 sơ đồ mẫu): 20/20 ảnh cuối đạt sạch không cảnh báo.
