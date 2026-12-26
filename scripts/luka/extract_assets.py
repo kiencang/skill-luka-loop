@@ -247,7 +247,7 @@ def _run_resolve_split(args: argparse.Namespace) -> None:
 def _add_split_book_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("pdf", type=Path)
     ap.add_argument("--spec", type=Path, required=True)
-    ap.add_argument("--out-dir", type=str, default=BOOK_SPLIT_DIR)
+    ap.add_argument("--out-dir", type=str, default="")
     ap.add_argument("--max-chapter-pages", type=_MAX_CHAPTER_PAGES, default=DEFAULT_MAX_CHAPTER_PAGES)
     ap.add_argument("--clean-dir", type=str, default="")
 

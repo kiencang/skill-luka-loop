@@ -88,19 +88,29 @@ class TestBookActionsAndSecurity(BookSplitterTestBase):
         self.assertIn("SCANNED_PDF", str(ctx.exception))
 
     def test_path_confinement_and_filename_sanitization(self) -> None:
-        # Reject PDF outside input/
-        outside = self.root / "outside.pdf"
+        # Reject PDF outside workspace root
+        outside = self.root.parent / "outside_workspace.pdf"
         _make_tier0_book(outside)
-        with self.assertRaises(ValueError):
-            bs.inspect_book(outside, repo_root=self.root)
+        try:
+            with self.assertRaises(ValueError):
+                bs.inspect_book(outside, repo_root=self.root)
+        finally:
+            outside.unlink(missing_ok=True)
 
-        # Reject non-PDF inside input/
+        # Allow PDF anywhere inside workspace (not restricted to input/)
+        ws_pdf = self.root / "direct_in_workspace.pdf"
+        _make_tier0_book(ws_pdf)
+        with contextlib.redirect_stdout(io.StringIO()):
+            info_ws = bs.inspect_book(ws_pdf, repo_root=self.root)
+        self.assertEqual(info_ws["tier"], "tier0_bookmarks")
+
+        # Reject non-PDF inside workspace
         txt = self.root / "input" / "not_a_pdf.txt"
         txt.write_text("hello", encoding="utf-8")
         with self.assertRaises(ValueError):
             bs.inspect_book(txt, repo_root=self.root)
 
-        # Reject OutDir outside book-split/
+        # Reject OutDir outside confined book-split/ roots
         pdf = self.root / "input" / "safe.pdf"
         _make_tier0_book(pdf)
         spec = self.root / "work" / "ok.json"
@@ -108,11 +118,23 @@ class TestBookActionsAndSecurity(BookSplitterTestBase):
         with self.assertRaises(ValueError):
             bs.split_book(pdf, spec, out_dir=self.root / "output", repo_root=self.root)
 
-        # Windows reserved chapter name 'CON' must be safely sanitized inside book-split/
+        # Both `book-split/` (generic/local) and Gemini Task's `BOOK_SPLIT_REL` are accepted;
+        # Windows reserved chapter name 'CON' must be safely sanitized.
         with contextlib.redirect_stdout(io.StringIO()):
-            res = bs.split_book(pdf, spec, out_dir=self.root / BOOK_SPLIT_REL, repo_root=self.root)
-        self.assertEqual(len(res["parts"]), 1)
-        self.assertTrue(Path(res["parts"][0]["path"]).is_file())
+            res_local = bs.split_book(pdf, spec, out_dir=self.root / bs.BOOK_SPLIT_DIR, repo_root=self.root)
+        self.assertEqual(len(res_local["parts"]), 1)
+        self.assertTrue(Path(res_local["parts"][0]["path"]).is_file())
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_gemini = bs.split_book(pdf, spec, out_dir=self.root / BOOK_SPLIT_REL, repo_root=self.root)
+        self.assertEqual(len(res_gemini["parts"]), 1)
+        self.assertTrue(Path(res_gemini["parts"][0]["path"]).is_file())
+
+        # Default book-split dir auto-selects Gemini Task path when ttl=63d sandbox exists, else `book-split`
+        self.assertEqual(bs.default_book_split_dir(self.root), bs.GEMINI_BOOK_SPLIT_DIR)
+        fresh_ws = self.root / "fresh_ws"
+        fresh_ws.mkdir()
+        self.assertEqual(bs.default_book_split_dir(fresh_ws), bs.BOOK_SPLIT_DIR)
 
     def test_probe_pages_respects_hard_cap(self) -> None:
         pdf = self.root / "input" / "handbook.pdf"

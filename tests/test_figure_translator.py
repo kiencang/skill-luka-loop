@@ -2054,5 +2054,51 @@ class EndToEndTests(_Workspace):
         self.assertEqual(bright_ghosts, 0, f"bright yellow text left behind: {bright_ghosts} px")
 
 
+class TestCrossPlatformFontDiscovery(unittest.TestCase):
+    def test_windows_font_resolution_and_linux_fallback(self) -> None:
+        from unittest import mock
+        from figure_translator import validation as val
+
+        win_segoe = r"C:\Windows\Fonts\segoeui.ttf"
+        win_segoe_bi = r"C:\Windows\Fonts\segoeuiz.ttf"
+        linux_dejavu = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+        with (
+            mock.patch.object(val.sys, "platform", "win32"),
+            mock.patch.dict(val.os.environ, {"WINDIR": r"C:\Windows", "LOCALAPPDATA": ""}, clear=False),
+            mock.patch.object(val.os.path, "isfile", side_effect=lambda p: p in {win_segoe, win_segoe_bi}),
+        ):
+            self.assertEqual(val._resolve_font_path("regular"), win_segoe)
+            self.assertEqual(val._resolve_font_path("bold", italic=True), win_segoe_bi)
+
+        # When Windows native fonts are missing, falls back to Linux default font candidates
+        with (
+            mock.patch.object(val.sys, "platform", "win32"),
+            mock.patch.dict(val.os.environ, {"WINDIR": r"C:\Windows", "LOCALAPPDATA": ""}, clear=False),
+            mock.patch.object(val.os.path, "isfile", side_effect=lambda p: p == linux_dejavu),
+        ):
+            self.assertEqual(val._resolve_font_path("regular"), linux_dejavu)
+
+    def test_macos_font_resolution_and_linux_fallback(self) -> None:
+        from unittest import mock
+        from figure_translator import validation as val
+
+        mac_arial = "/System/Library/Fonts/Supplemental/Arial.ttf"
+        linux_inter = "/usr/share/fonts/opentype/inter/Inter-Regular.otf"
+
+        with (
+            mock.patch.object(val.sys, "platform", "darwin"),
+            mock.patch.object(val.os.path, "isfile", side_effect=lambda p: p == mac_arial),
+        ):
+            self.assertEqual(val._resolve_font_path("regular"), mac_arial)
+
+        # When macOS native fonts are missing, falls back to Linux default font candidates
+        with (
+            mock.patch.object(val.sys, "platform", "darwin"),
+            mock.patch.object(val.os.path, "isfile", side_effect=lambda p: p == linux_inter),
+        ):
+            self.assertEqual(val._resolve_font_path("regular"), linux_inter)
+
+
 if __name__ == "__main__":
     unittest.main()

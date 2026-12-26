@@ -9,8 +9,8 @@
 Quy trình gồm **2 bước** nếu sách đã có sẵn danh mục chương chuẩn, hoặc **3 bước** nếu cần phân tích mục lục in.
 
 > **PHẠM VI CỨNG:**
-> - **Công cụ chỉ nhận sách PDF nằm trong thư mục `input/`** và chỉ áp dụng cho sách PDF tiêu chuẩn có lớp văn bản. Nếu tệp người dùng đưa nằm chỗ khác, chép vào `input/` trước: `mkdir -p input && cp -- '<đường_dẫn_tệp>.pdf' 'input/'`. Nếu công cụ báo `SCANNED_PDF`, dừng ngay và thông báo tính năng chia sách chỉ hỗ trợ PDF có lớp chữ (không hỗ trợ PDF scan thuần ảnh).
-> - **Đầu ra ghi vào `artifacts/file_generation/ttl=63d/intermediate/book-split/<tên_sách>/`** (vùng lưu lâu dài trên máy chủ) (tự đánh số `<tên_sách>_2`, `_3` nếu đã tồn tại). Tệp kế hoạch `--plan-out` bắt buộc nằm trong `work/`.
+> - **Công cụ chỉ nhận sách PDF nằm trong thư mục làm việc hiện tại (`<WORKDIR>`, vd `input/<tên_sách>.pdf` hoặc `<tên_sách>.pdf`)** và chỉ áp dụng cho sách PDF tiêu chuẩn có lớp văn bản. Nếu tệp nằm ngoài thư mục làm việc, sao chép vào thư mục làm việc trước (vd `input/`). Nếu công cụ báo `SCANNED_PDF`, dừng ngay và thông báo tính năng chia sách chỉ hỗ trợ PDF có lớp chữ (không hỗ trợ PDF scan thuần ảnh).
+> - **Đầu ra ghi vào `<SPLIT_DIR>/<tên_sách>/`** (tự đánh số `<tên_sách>_2`, `_3` nếu đã tồn tại): mặc định là `book-split/` trên máy cá nhân và AI web thông thường, hoặc tự động dùng `artifacts/file_generation/ttl=63d/intermediate/book-split/` trên Gemini Task. Tệp kế hoạch `--plan-out` bắt buộc nằm trong `work/`.
 
 > **HẠN MỨC GỌI LỆNH & CHỐNG LẶP MÁY MÓC:**
 > - **Trần gọi tối đa trong một phiên chia sách:** `--probe-pages` tối đa **5 lần** *(gom nhiều khoảng trang cần kiểm tra vào 1 lệnh, vd `'14-16,119-121,376-378'`, tối đa 25 trang/lệnh)*, `resolve` tối đa **5 lần**, `split` tối đa **5 lần**.
@@ -25,11 +25,11 @@ Quy trình gồm **2 bước** nếu sách đã có sẵn danh mục chương ch
 2. Chạy lệnh khảo sát (không cần mở đọc trực tiếp tệp PDF gốc):
 
 ```bash
-python3 -B scripts/split_pdf_book.py inspect --pdf 'input/<ten_sach>.pdf' --plan-out 'work/split_plan.json'
+python3 -B scripts/split_pdf_book.py inspect --pdf '<ten_sach>.pdf' --plan-out 'work/split_plan.json'
 ```
 
 - **Contract `inspect`:**
-  - **Tham số:** `--pdf` *(bắt buộc, phải nằm trong `input/`)*, `--plan-out` *(tùy chọn, tệp `.json` khóa chặt trong `work/`; ở Tầng 0 công cụ tự xuất thẳng `suggested_plan[]` vào tệp này và in `Wrote split plan -> ...`; nếu sách có trên `120` phần hoặc vượt `40 KB`, bản đầy đủ vẫn nằm trong tệp này còn stdout tự rút gọn đầu/cuối)*, `--probe-pages` *(tùy chọn, lấy thêm tối đa 25 trang text dạng `'26-45'` khi mục lục chưa hết hoặc cần soi một số mốc nghi ngờ — tối đa 5 lần mỗi phiên)*, `--max-chapter-pages` *(mặc định `100`, khoảng `10–1000`: ngưỡng tự tách chương dài)*.
+  - **Tham số:** `--pdf` *(bắt buộc, nằm trong thư mục làm việc)*, `--plan-out` *(tùy chọn, tệp `.json` khóa chặt trong `work/`; ở Tầng 0 công cụ tự xuất thẳng `suggested_plan[]` vào tệp này và in `Wrote split plan -> ...`; nếu sách có trên `120` phần hoặc vượt `40 KB`, bản đầy đủ vẫn nằm trong tệp này còn stdout tự rút gọn đầu/cuối)*, `--probe-pages` *(tùy chọn, lấy thêm tối đa 25 trang text dạng `'26-45'` khi mục lục chưa hết hoặc cần soi một số mốc nghi ngờ — tối đa 5 lần mỗi phiên)*, `--max-chapter-pages` *(mặc định `100`, khoảng `10–1000`: ngưỡng tự tách chương dài)*.
   - **Giới hạn an toàn:** Tối đa `3.000` trang mỗi sách. Tự lấy mẫu 20 trang rải đều để từ chối sớm PDF scan (`ERROR: SCANNED_PDF: ...`).
   - **Đầu ra stdout (3 tầng tự động):**
     - **Tầng 0 (có sẵn Bookmark hợp lệ):** in `Wrote split plan -> ...`, `Inspected book (Tier 0 bookmarks) -> ...` và khối `=== BOOK INSPECT JSON START ===` chứa `bookmarks[]` (rút gọn theo cấp chương chính) cùng `suggested_plan[]` đã tính sẵn (tách riêng `front_matter`, chương, tự chia nhỏ chương `> 100` trang, tách riêng phần cuối sách). Kiểm tra nhanh `suggested_plan[]` xem tên chương/ranh giới đầu–cuối có hợp lý không → nếu hợp lý, dùng thẳng `work/split_plan.json` để **chuyển sang A3 (`split`), bỏ qua A2**.
@@ -59,7 +59,7 @@ python3 -B scripts/split_pdf_book.py inspect --pdf 'input/<ten_sach>.pdf' --plan
 2. Chạy lệnh định vị trang PDF thật (offset header/footer + khớp mờ tiêu đề cỡ chữ lớn + căn chỉnh DP):
 
 ```bash
-python3 -B scripts/split_pdf_book.py resolve --pdf 'input/<ten_sach>.pdf' --spec 'work/toc_chapters.json' --plan-out 'work/split_plan.json'
+python3 -B scripts/split_pdf_book.py resolve --pdf '<ten_sach>.pdf' --spec 'work/toc_chapters.json' --plan-out 'work/split_plan.json'
 ```
 
 - **Đầu ra stdout:** in `Wrote split plan -> ...`, `Resolved split boundaries -> ...` và khối `=== BOOK RESOLVE JSON START ===` chứa `confidence_summary` (`high`/`medium`/`low`), `needs_confirmation`, `needs_toc_visual_check`, `suspicious_long_chapters[]`, `resolved_entries[]`, `suggested_plan[]` và `verification_snippets[]` (trích đoạn đầu/cuối trang kèm cỡ chữ của các mốc nghi ngờ, nếu có).
@@ -82,14 +82,14 @@ python3 -B scripts/split_pdf_book.py resolve --pdf 'input/<ten_sach>.pdf' --spec
    }
    ```
 
-2. Chạy lệnh cắt sách (tự kiểm tra bảo toàn 100% trang, tự chia nhỏ mọi chương còn `> 100` trang, xuất vào `artifacts/file_generation/ttl=63d/intermediate/book-split/<tên_sách>/` và dọn sạch `work/`):
+2. Chạy lệnh cắt sách (tự kiểm tra bảo toàn 100% trang, tự chia nhỏ mọi chương còn `> 100` trang, xuất vào `<SPLIT_DIR>/<tên_sách>/` — tự chọn `book-split` hoặc `artifacts/file_generation/ttl=63d/intermediate/book-split` nếu bỏ trống `--out-dir` — và dọn sạch `work/`):
 
 ```bash
-python3 -B scripts/split_pdf_book.py split --pdf 'input/<ten_sach>.pdf' --spec 'work/split_plan.json' --out-dir 'artifacts/file_generation/ttl=63d/intermediate/book-split' --clean-dir 'work'
+python3 -B scripts/split_pdf_book.py split --pdf '<ten_sach>.pdf' --spec 'work/split_plan.json' --clean-dir 'work'
 ```
 
 - **Contract `split`:**
-  - **Tham số:** `--pdf` *(bắt buộc, trong `input/`)*, `--spec` *(bắt buộc, tệp JSON kế hoạch chia)*, `--out-dir` *(mặc định `artifacts/file_generation/ttl=63d/intermediate/book-split`, khóa chặt trong thư mục này)*, `--max-chapter-pages` *(mặc định `100`, khoảng `10–1000`)*, `--clean-dir` *(tùy chọn, truyền `'work'` để tự dọn thư mục tạm sau khi cắt xong)*.
+  - **Tham số:** `--pdf` *(bắt buộc, trong thư mục làm việc)*, `--spec` *(bắt buộc, tệp JSON kế hoạch chia)*, `--out-dir` *(tùy chọn; mặc định tự chọn `book-split` hoặc `artifacts/file_generation/ttl=63d/intermediate/book-split` trên Gemini Task; chỉ chấp nhận nằm trong 1 trong 2 thư mục này)*, `--max-chapter-pages` *(mặc định `100`, khoảng `10–1000`)*, `--clean-dir` *(tùy chọn, truyền `'work'` để tự dọn thư mục tạm sau khi cắt xong)*.
   - **Đầu ra stdout xác nhận thành công:**
     - `[SPLIT QA PASS] Parts: <K> | Total pages: <N>/<N> (100% covered, 0 gaps, 0 overlaps)`
     - `Output collision avoided; auto-numbered -> <đường_dẫn>` *(nếu thư mục đích đã tồn tại)*

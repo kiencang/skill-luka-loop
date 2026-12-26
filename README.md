@@ -1,6 +1,6 @@
 # skill-luka-loop
 
-Skill cho **Gemini Task**: dịch tài liệu PDF tiếng Anh sang trang HTML tiếng Việt, giữ nguyên bố cục, hình ảnh và công thức toán học. Lưu ý: sử dụng skill không phải là điều bắt buộc khi làm việc với Gemini Task, nhưng có nó thường cho chất lượng cao & ổn định hơn.
+Skill đa nền tảng cho **AI Web có môi trường Linux** (Gemini Task, Claude Web, ChatGPT…) và **Agent chạy trên máy tính cá nhân** (Claude Code, Antigravity CLI, Codex trên Windows / macOS / Linux): dịch tài liệu PDF tiếng Anh sang trang HTML tiếng Việt, giữ nguyên bố cục, hình ảnh và công thức toán học, đồng thời hỗ trợ chia sách PDF lớn thành từng chương. Lưu ý: sử dụng skill không phải là điều bắt buộc, nhưng có nó thường cho chất lượng cao & ổn định hơn.
 
 <p align="center">
   <img src="demo/demo-2.png" alt="Bản gốc tiếng Anh (trái) và bản dịch tiếng Việt giữ bố cục (phải)">
@@ -164,7 +164,17 @@ Có 2 thông tin:
 
 Để dễ hiểu thì hạn mức sử dụng giống như kiểu hồi sinh viên mọi người được bố mẹ cho bao nhiêu tiền để dùng vậy, và trong khoảng thời gian nhất định chỉ được phép dùng ngần ấy thôi.
 
-## Quản lý Skill
+## Dùng trên các nền tảng khác (Claude Code, Antigravity CLI, Codex, Claude Web, ChatGPT)
+
+Skill chỉ là bộ tài liệu hướng dẫn (`SKILL.md`, `si_*.md`) kèm bộ công cụ Python trong `scripts/`, nên hoạt động được trên mọi AI có môi trường chạy lệnh:
+
+- **AI Web có máy ảo Linux (Claude Web, ChatGPT…):** tải tệp `skill-luka-loop.zip` (hoặc nạp bộ tệp skill) vào phiên/dự án cùng tệp PDF rồi gửi câu lệnh tự nhiên (*"Dịch sang tiếng Việt."* / *"Chia cuốn sách này thành các chương."*). Kết quả được xuất vào `output/` hoặc `book-split/`.
+- **Agent trên máy tính cá nhân (Claude Code, Antigravity CLI, Codex — Windows / macOS / Linux):**
+  1. Yêu cầu môi trường máy cài sẵn **Python 3.11+** và `PyMuPDF` (`pip install -r scripts/requirements.txt`) — hoặc bộ dự phòng (`pypdf`, `pdfplumber`, `Pillow`, `pdftoppm`). Nếu dùng tùy chọn dịch chữ trên ảnh (Bước 2.5), cài thêm `tesseract`, `opencv-python-headless`, `numpy`, `pytesseract` (font tiếng Việt tự động nhận diện trên Windows, macOS và Linux).
+  2. Giải nén `skill-luka-loop.zip` (hoặc `git clone` kho này) vào thư mục skills của công cụ bạn dùng (ví dụ `~/.claude/skills/skill-luka-loop`, `~/.codex/skills/skill-luka-loop`, `~/.gemini/antigravity/skills/skill-luka-loop`, hoặc `.agents/skills/skill-luka-loop` trong thư mục dự án).
+  3. Mở agent trong thư mục chứa file PDF và nhập yêu cầu bằng tiếng Việt như bình thường — kết quả HTML lưu tại `output/` và sách đã chia lưu tại `book-split/`.
+
+## Quản lý Skill (Gemini Task)
 
 ### Xóa Skill
 Nếu muốn xóa Skill, bạn vào mục `Tùy chỉnh` > `Kỹ năng` và xóa nó đi. Khi xóa Skill các tính năng của skill-luka-loop sẽ không áp dụng cho tài khoản của bạn nữa. Nôm na thì nó giống như mình gỡ một phần mềm khỏi máy tính vậy.

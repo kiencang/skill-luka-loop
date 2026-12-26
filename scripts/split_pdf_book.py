@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Smart splitting of standard PDF books (Luka-Loop engine, PyMuPDF).
 
-  inspect  --pdf input/<book>.pdf [--plan-out work/split_plan.json] [--probe-pages '26-45'] [--max-chapter-pages 100]
-  resolve  --pdf input/<book>.pdf --spec work/toc_chapters.json [--plan-out work/split_plan.json] [--max-chapter-pages 100]
-  split    --pdf input/<book>.pdf --spec work/split_plan.json [--out-dir artifacts/file_generation/ttl=63d/intermediate/book-split] [--max-chapter-pages 100] [--clean-dir work]
+  inspect  --pdf <book.pdf> [--plan-out work/split_plan.json] [--probe-pages '26-45'] [--max-chapter-pages 100]
+  resolve  --pdf <book.pdf> --spec work/toc_chapters.json [--plan-out work/split_plan.json] [--max-chapter-pages 100]
+  split    --pdf <book.pdf> --spec work/split_plan.json [--out-dir book-split] [--max-chapter-pages 100] [--clean-dir work]
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def main() -> None:
     p_spl = sub.add_parser("split")
     p_spl.add_argument("--pdf", required=True)
     p_spl.add_argument("--spec", required=True)
-    p_spl.add_argument("--out-dir", default="artifacts/file_generation/ttl=63d/intermediate/book-split")
+    p_spl.add_argument("--out-dir", default="")
     p_spl.add_argument("--max-chapter-pages", default="100")
     p_spl.add_argument("--clean-dir", default="")
 
@@ -53,9 +53,11 @@ def main() -> None:
             argv.append(f"--plan-out={a.plan_out}")
     else:
         argv = [
-            "--mode", "split-book", f"--spec={a.spec}", f"--out-dir={a.out_dir}",
+            "--mode", "split-book", f"--spec={a.spec}",
             f"--max-chapter-pages={a.max_chapter_pages}",
         ]
+        if a.out_dir.strip():
+            argv.append(f"--out-dir={a.out_dir}")
         if a.clean_dir.strip():
             argv.append(f"--clean-dir={a.clean_dir}")
     run([*argv, "--", a.pdf])

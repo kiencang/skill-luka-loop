@@ -23,8 +23,20 @@ from path_guards import (
 from . import constants
 from .constants import MAX_PLAN_STDOUT_BYTES, MAX_PLAN_STDOUT_ITEMS
 
-# skill-luka-loop port: split books go to Gemini's long-lived storage instead of Luka-Loop's `book-split/`.
-BOOK_SPLIT_DIR = "artifacts/file_generation/ttl=63d/intermediate/book-split"
+# Default output directory for split books: `book-split` on local machines / generic web sandboxes,
+# and `artifacts/file_generation/ttl=63d/intermediate/book-split` on Gemini Task (auto-detected).
+BOOK_SPLIT_DIR = "book-split"
+GEMINI_BOOK_SPLIT_DIR = "artifacts/file_generation/ttl=63d/intermediate/book-split"
+ALLOWED_BOOK_SPLIT_DIRS = (BOOK_SPLIT_DIR, GEMINI_BOOK_SPLIT_DIR)
+
+
+def default_book_split_dir(repo_root: Path | None = None) -> str:
+    """Return Gemini Task's persistent book-split path when that sandbox root exists, else `book-split`."""
+    root = Path(_norm_abs_str(repo_root if repo_root is not None else get_repo_root()))
+    gemini_root = root / "artifacts" / "file_generation" / "ttl=63d"
+    if os.path.isdir(gemini_root) and not is_reparse_point(gemini_root):
+        return GEMINI_BOOK_SPLIT_DIR
+    return BOOK_SPLIT_DIR
 
 def _get_allowed_subdir_roots(subdir: str, repo_root: Path | None = None) -> list[str]:
     """Return canonical `<repo>/<subdir>` roots (plus `<CWD>/<subdir>` when CWD is inside system temp)."""
@@ -50,26 +62,33 @@ def resolve_confined_input_pdf(
     *,
     repo_root: Path | None = None,
 ) -> Path:
-    """Resolve a PDF strictly inside `<repo>/input/` (blocking traversal, UNC, ADS, symlinks, non-PDF)."""
+    """Resolve a PDF strictly inside the workspace (blocking traversal, UNC, ADS, symlinks, non-PDF)."""
     raw = str(raw_pdf_path or "").strip()
     if not raw:
         raise ValueError("--pdf is required.")
     _validate_non_fs_prefix(raw, "--pdf")
     assert_local_no_unc_path(raw, "--pdf")
 
-    allowed_roots = _get_allowed_subdir_roots("input", repo_root=repo_root)
+    allowed_roots: list[str] = []
+    r_root = _norm_abs_str(repo_root if repo_root is not None else get_repo_root())
+    if r_root:
+        allowed_roots.append(r_root)
+    cwd = _norm_abs_str(Path.cwd())
+    if cwd and _is_within_system_temp(cwd) and _path_key(cwd) not in [_path_key(a) for a in allowed_roots]:
+        allowed_roots.append(cwd)
+
     abs_pdf = _norm_abs_str(raw)
     matched_root = _match_root(abs_pdf, allowed_roots)
     if not matched_root:
         raise ValueError(
-            f"Refusing --pdf outside 'input/' directory (only PDFs inside 'input/' may be split): {raw}"
+            f"Refusing --pdf outside workspace (only PDFs inside the working directory may be split): {raw}"
         )
 
     if os.path.lexists(matched_root) and is_reparse_point(matched_root):
-        raise ValueError(f"Blocked reparse point (symlink/junction) at input root: {matched_root}")
+        raise ValueError(f"Blocked reparse point (symlink/junction) at workspace root: {matched_root}")
 
     if _walk_below_no_reparse(matched_root, abs_pdf, "Blocked reparse point (symlink/junction) in --pdf"):
-        raise FileNotFoundError(f"Input PDF file not found inside input/: {raw}")
+        raise FileNotFoundError(f"Input PDF file not found inside workspace: {raw}")
 
     p = Path(abs_pdf)
     if not p.is_file():
@@ -85,14 +104,18 @@ def resolve_confined_book_split_root(
     repo_root: Path | None = None,
     create: bool = False,
 ) -> Path:
-    """Resolve output root strictly inside `<repo>/<BOOK_SPLIT_DIR>/` (blocking escape and symlinks)."""
-    raw = str(raw_out_dir or BOOK_SPLIT_DIR).strip() or BOOK_SPLIT_DIR
+    """Resolve output root strictly inside `book-split/` or Gemini Task's `.../book-split/` (blocking escape and symlinks)."""
+    raw = str(raw_out_dir or "").strip() or default_book_split_dir(repo_root=repo_root)
     _validate_non_fs_prefix(raw, "--out-dir")
     assert_local_no_unc_path(raw, "--out-dir")
     out_full = assert_safe_output_path(raw, label="--out-dir", is_directory=True)
     assert out_full is not None
 
-    allowed_roots = _get_allowed_subdir_roots(BOOK_SPLIT_DIR, repo_root=repo_root)
+    allowed_roots: list[str] = []
+    for subdir in ALLOWED_BOOK_SPLIT_DIRS:
+        for root in _get_allowed_subdir_roots(subdir, repo_root=repo_root):
+            if _path_key(root) not in [_path_key(a) for a in allowed_roots]:
+                allowed_roots.append(root)
     norm_out = _norm_abs_str(out_full)
     matched = False
     for root in allowed_roots:
@@ -102,8 +125,9 @@ def resolve_confined_book_split_root(
             matched = True
             break
     if not matched:
+        allowed_desc = "' or '".join(f"{d}/" for d in ALLOWED_BOOK_SPLIT_DIRS)
         raise ValueError(
-            f"Refusing --out-dir outside '{BOOK_SPLIT_DIR}/' directory (split books must be written inside '{BOOK_SPLIT_DIR}/'): {raw}"
+            f"Refusing --out-dir outside '{allowed_desc}' (split books must be written inside a confined book-split directory): {raw}"
         )
     if create:
         out_full.mkdir(parents=True, exist_ok=True)

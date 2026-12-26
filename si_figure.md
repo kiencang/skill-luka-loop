@@ -4,7 +4,7 @@
 >
 > **Áp dụng có chọn lọc (Triage khi đã BẬT):** Chỉ chạy cho ảnh **Nhóm B** có nhãn chữ tiếng Anh rõ ràng (biểu đồ, sơ đồ giải phẫu, infographic, hình minh họa có nhãn trong hình). **Bỏ qua** ảnh chụp không có chữ, hình đã là tiếng Việt, sơ đồ **Nhóm A** (dựng bằng HTML/CSS ở Bước 3), hoặc hình có chữ đè lên nền ảnh chụp/y khoa quá rối mà xóa nền sẽ làm hỏng chi tiết quan trọng (những hình này giữ ảnh gốc kèm `<span class="fig-labels">` ở Bước 3).
 >
-> **Quy tắc đường dẫn & công cụ:** Chỉ gọi đúng các lệnh `scripts/translate_figure.py` (và `scripts/extract_pdf_assets.py` khi cần tăng DPI/cắt lại), luôn kèm `python3 -B` và bọc đường dẫn bằng dấu nháy đơn `'...'` — **không mở đọc mã nguồn trong `scripts/`**. Khi chạy trong subagent, mọi lệnh bash **bắt buộc** bắt đầu bằng `cd '<WORKDIR>' && ...`.
+> **Quy tắc đường dẫn & công cụ:** Chỉ gọi đúng các lệnh `scripts/translate_figure.py` (và `scripts/extract_pdf_assets.py` khi cần tăng DPI/cắt lại), luôn kèm cờ `-B` (`python3 -B` trên Linux/macOS, `python -B` trên Windows) và bọc đường dẫn bằng dấu nháy đơn `'...'` — **không mở đọc mã nguồn trong `scripts/`**. Khi chạy trong subagent, đảm bảo mọi lệnh thực thi trong `<WORKDIR>`.
 
 ---
 

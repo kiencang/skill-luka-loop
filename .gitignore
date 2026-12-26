@@ -17,3 +17,4 @@ no-upload-dev/
 # Local-only instructions for AI coding agents (kept on local machine, not on GitHub)
 AGENTS.md
 CLAUDE.md
+docs/

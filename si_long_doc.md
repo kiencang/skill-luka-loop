@@ -8,7 +8,7 @@
 
 Agent chính đóng vai **điều phối (coordinator)** — giữ ngữ cảnh gọn, không tự mở hàng chục ảnh trang gốc hay tự viết toàn bộ bản dịch/HTML; thay vào đó chia tài liệu thành các khúc (chunks) cân bằng `<= 20` trang để mỗi subagent làm việc trong một ngữ cảnh sạch hoàn toàn (fresh context window):
 
-- **Truyền `<WORKDIR>` và `<PDF_PATH>` vào mọi brief:** Vì mỗi subagent có thư mục làm việc mặc định riêng (separate default cwd), Agent chính chạy `pwd` lấy đường dẫn tuyệt đối `<WORKDIR>` ở đầu quy trình và ghi rõ cả `<WORKDIR>` lẫn `<PDF_PATH>` (từ dòng `Resolved PDF -> ...` ở Bước 1) vào brief của từng subagent. `<PDF_PATH>` chỉ dùng làm tham số cho lệnh `render`; subagent **không** tự mở đọc tệp PDF gốc (sẽ nạp cả cuốn vào ngữ cảnh). Mọi lệnh bash của subagent **bắt buộc** bắt đầu bằng `cd '<WORKDIR>' && ...` *(khi điền vào các vị trí nằm trong dấu nháy đơn `'...'` của lệnh bash, thay mọi dấu `'` có trong đường dẫn thành `'\''` như quy tắc ở `SKILL.md`)*, và mọi tệp đọc/ghi dùng đường dẫn dưới `<WORKDIR>/...`.
+- **Truyền `<WORKDIR>`, `<SKILL_DIR>` và `<PDF_PATH>` vào mọi brief:** Vì mỗi subagent có thể có thư mục làm việc mặc định riêng, Agent chính lấy đường dẫn tuyệt đối `<WORKDIR>`, `<SKILL_DIR>` (thư mục chứa `SKILL.md` và các tệp `si_*.md`; trên Gemini Task là `skills/user/skill-luka-loop`) và `<PDF_PATH>` (từ dòng `Resolved PDF -> ...` ở Bước 1) ở đầu quy trình rồi ghi rõ vào brief của từng subagent. `<PDF_PATH>` chỉ dùng làm tham số cho lệnh `render`; subagent **không** tự mở đọc tệp PDF gốc (sẽ nạp cả cuốn vào ngữ cảnh). Mọi lệnh shell của subagent phải chạy trong `<WORKDIR>` (trên Linux/macOS: `cd '<WORKDIR>' && ...`; trên Windows PowerShell: `Set-Location '<WORKDIR>'; ...`, dùng `python -B` và `<SKILL_DIR>/scripts/...` nếu `scripts/` không nằm trong `<WORKDIR>`), và mọi tệp đọc/ghi dùng đường dẫn dưới `<WORKDIR>/...`.
 - **Luôn tạo subagent MỚI cho mỗi khúc:** Tuyệt đối **không tái sử dụng (do not reuse)** subagent đã chạy xong khúc trước cho khúc sau, để ngữ cảnh mỗi khúc luôn sạch như trang đầu.
 - **Báo cáo ngắn gọn 2–3 dòng:** Yêu cầu mỗi subagent chỉ trả về đường dẫn tệp đã ghi, khoảng trang, trạng thái OK/lỗi — **không** dán nội dung bản dịch hay HTML vào câu trả lời gửi về Agent chính.
 - **Gửi brief mẫu nguyên văn:** Subagent **không** đọc tệp này, nên quy tắc chỉ tới được subagent qua brief. Với mỗi subagent, gửi **nguyên văn** khối *Brief mẫu* của mục tương ứng (Mục 2, Mục 3, Mục 4b), chỉ thay các chỗ `<...>` — không tóm tắt, không bỏ dòng. Mọi đường dẫn khác (PDF khúc, tệp bản dịch, tệp của khúc trước) subagent tự lấy trong `chunk_XX_manifest.json`.
@@ -33,13 +33,13 @@ python3 -B scripts/extract_pdf_assets.py plan-chunks --manifest 'work/assets/man
 ## 2. Pha Dịch (tuần tự từng khúc — sequential chunks — để nối thông `work/glossary.md`)
 
 - Giao từng khúc `chunk_01` → `chunk_02` → … **tuần tự (sequentially)** (khúc trước hoàn tất mới tạo subagent mới cho khúc sau) để nối thông (append cumulatively) `work/glossary.md` và để khúc sau đọc được bản dịch của khúc trước. Agent chính **không** chuyển nội dung gì giữa các khúc: khúc sau tự đọc khối trang cuối của `prev_md_file`.
-- **Brief mẫu — Subagent Dịch** (gửi nguyên văn, thay `<WORKDIR>`, `<PDF_PATH>`, `<XX>`):
+- **Brief mẫu — Subagent Dịch** (gửi nguyên văn, thay `<WORKDIR>`, `<SKILL_DIR>`, `<PDF_PATH>`, `<XX>`):
 
 ```text
 Bạn là Subagent Dịch cho khúc chunk_<XX> của một tài liệu PDF dài, làm việc trong ngữ cảnh sạch.
-Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render).
+Chạy mọi lệnh trong `<WORKDIR>` (Linux/macOS: `cd '<WORKDIR>' && ...`; Windows PowerShell: `Set-Location '<WORKDIR>'; ...`); mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render).
 
-1. Đọc trọn `skills/user/skill-luka-loop/si_translation.md` và `work/chunks/chunk_<XX>_manifest.json` (gọi tắt: manifest khúc). Mọi chỗ si_translation.md nói `work/translated.md` thì hiểu là `md_file` của manifest khúc.
+1. Đọc trọn `<SKILL_DIR>/si_translation.md` và `work/chunks/chunk_<XX>_manifest.json` (gọi tắt: manifest khúc). Mọi chỗ si_translation.md nói `work/translated.md` thì hiểu là `md_file` của manifest khúc.
 2. Đọc tệp `pdf_file` của manifest khúc: trang 1 của tệp là trang gốc `start_page`. Nếu `lookahead_page` khác null, trang cuối của tệp là trang gốc đó: chỉ đọc để nối câu (bước 4), KHÔNG dịch, KHÔNG ghi `<!-- p:<lookahead_page> -->`. Số trong `<!-- p:N -->` luôn là số trang gốc, không phải số trang trong tệp PDF khúc.
 3. Hình: mở xem từng ảnh `work/assets/<file>` trong `figures` của manifest khúc. Với mỗi trang trong `scanned_pages` hoặc `manual_crop_pages` (hình trên đó chưa được tách), và mỗi hình Nhóm B bị sót hoặc cắt hỏng rõ ràng (thiếu một phần hình, mất nhãn trục/chú giải, dính chữ ngoài hình): render đúng trang đó bằng `python3 -B scripts/extract_pdf_assets.py render --pdf '<PDF_PATH>' --out-dir 'work/pages' --pages '<p>'`, ghi mảng JSON vào `work/chunks/chunk_<XX>_crop_spec.json` (mỗi phần tử gồm `page_png`, `box` [x0, y0, x1, y1] chuẩn hóa 0.0–1.0, `out_name`, `auto_trim: true`), chạy `python3 -B scripts/extract_pdf_assets.py crop --spec 'work/chunks/chunk_<XX>_crop_spec.json' --out-dir 'work/assets'`, mở xem ảnh vừa cắt rồi dùng `out_name` trong `[FIG: ...]`. KHÔNG cắt sơ đồ Nhóm A (để dựng HTML/CSS). Không render trang nào khác; giữ nguyên ảnh trong `work/pages/`.
 4. Thuật ngữ và ranh giới khúc (không dịch trùng trang nào):
@@ -62,15 +62,15 @@ python3 -B scripts/extract_pdf_assets.py check-chunks --plan 'work/chunks/plan.j
 ## 3. Bước 2.5 — Dịch chữ trên ảnh (chỉ khi người dùng bật)
 
 **Nếu người dùng KHÔNG yêu cầu dịch ảnh → bỏ qua hoàn toàn Mục 3** (không nạp `si_figure.md`, không đọc các tệp lô ảnh) và đi thẳng sang Mục 4. Chỉ khi người dùng bật công tắc dịch ảnh và `check-chunks` in dòng `Figure batches for Step 2.5 (<B> batches, ...)`:
-1. **Chuẩn bị (Agent chính chạy 1 lần):** Nạp [si_figure.md](./si_figure.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_figure.md`) và chạy `python3 -B scripts/translate_figure.py check` 1 lần (nếu thiếu thư viện thì bỏ qua Bước 2.5 như chuẩn cũ). Mỗi tệp `work/chunks/fig_batch_XX.json` là 1 lô cho 1 subagent — **không** mở đọc các tệp này ở Agent chính.
+1. **Chuẩn bị (Agent chính chạy 1 lần):** Đảm bảo `<SKILL_DIR>/si_figure.md` đã có trên đĩa (trên Gemini Task nạp [si_figure.md](./si_figure.md) bằng `get_skill_resources`) và chạy `python3 -B scripts/translate_figure.py check` 1 lần (nếu thiếu thư viện thì bỏ qua Bước 2.5 như chuẩn cũ). Mỗi tệp `work/chunks/fig_batch_XX.json` là 1 lô cho 1 subagent — **không** mở đọc các tệp này ở Agent chính.
 2. **Chạy song song cuốn chiếu (rolling concurrency pool, max 3–4 active subagents):** Khởi chạy tối đa **3–4 subagent mới** cùng lúc, mỗi subagent 1 lô; subagent nào xong trước thì mở ngay lô kế tiếp (an toàn song song vì mỗi ảnh ghi ra `_ocr.json`/`_spec.json`/`_vi.png` riêng).
-   - **Brief mẫu — Subagent Dịch ảnh** (gửi nguyên văn, thay `<WORKDIR>`, `<PDF_PATH>`, `<BATCH_FILE>`):
+   - **Brief mẫu — Subagent Dịch ảnh** (gửi nguyên văn, thay `<WORKDIR>`, `<SKILL_DIR>`, `<PDF_PATH>`, `<BATCH_FILE>`):
 
 ```text
 Bạn là Subagent Dịch ảnh cho lô <BATCH_FILE>, làm việc trong ngữ cảnh sạch.
-Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render khi một hình chữ nhỏ/mờ cần dựng lại ở độ phân giải cao theo Mục 2 của si_figure.md).
+Chạy mọi lệnh trong `<WORKDIR>` (Linux/macOS: `cd '<WORKDIR>' && ...`; Windows PowerShell: `Set-Location '<WORKDIR>'; ...`); mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render khi một hình chữ nhỏ/mờ cần dựng lại ở độ phân giải cao theo Mục 2 của si_figure.md).
 
-1. Đọc trọn `skills/user/skill-luka-loop/si_figure.md`, `<BATCH_FILE>` (các ảnh của lô: mỗi mục có `file`, `page`, `chunk_id`, `labels` là bản dịch nhãn từ [FIG-LABELS]) và `work/glossary.md` nếu có.
+1. Đọc trọn `<SKILL_DIR>/si_figure.md`, `<BATCH_FILE>` (các ảnh của lô: mỗi mục có `file`, `page`, `chunk_id`, `labels` là bản dịch nhãn từ [FIG-LABELS]) và `work/glossary.md` nếu có.
 2. Với từng ảnh của lô, làm đúng quy trình trong si_figure.md: chạy `ocr` → lập `work/<fig>_spec.json` bám sát `labels` và `work/glossary.md` → chạy `apply` → mở xem ảnh `<fig>_vi.png` kết hợp đọc `WARN item #...`, tối đa 3 lần `apply` mỗi ảnh.
 3. Không ghi `work/translated_figs.json`. Chỉ báo về 2–3 dòng: các ảnh đạt (`<fig>.png -> <fig>_vi.png`) và các ảnh giữ gốc (`<fig>.png`) kèm lý do ngắn.
 ```
@@ -81,7 +81,7 @@ Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/g
 ## 4. Pha Dựng Layout (chốt khung 1 lần → chạy song song cuốn chiếu / rolling concurrency pool)
 
 ### 4a. Chốt Global CSS (`work/theme_head.html`)
-- Nạp [si_layout.md](./si_layout.md) bằng `get_skill_resources` (để tệp có sẵn trên đĩa tại `<WORKDIR>/skills/user/skill-luka-loop/si_layout.md`), rồi mở xem toàn bộ các ảnh trang mẫu tiêu biểu (representative sample pages) do `check-chunks` liệt kê ở dòng `Sample pages for Global CSS` (tối thiểu `10` trang rải đều từ đầu, giữa đến cuối toàn bộ tài liệu gồm trang đầu, thân bài, bảng, hình/sơ đồ, callout, công thức/chú thích và phần cuối; mở song song `1–2` lượt, `5` ảnh/lượt; tự `render` các trang chưa có trong `work/pages/` bằng một lệnh `--pages 'p1,p2,...'`).
+- Đọc trọn [si_layout.md](./si_layout.md) (trên Gemini Task nạp bằng `get_skill_resources` để tệp có sẵn trên đĩa tại `<SKILL_DIR>/si_layout.md`), rồi mở xem toàn bộ các ảnh trang mẫu tiêu biểu (representative sample pages) do `check-chunks` liệt kê ở dòng `Sample pages for Global CSS` (tối thiểu `10` trang rải đều từ đầu, giữa đến cuối toàn bộ tài liệu gồm trang đầu, thân bài, bảng, hình/sơ đồ, callout, công thức/chú thích và phần cuối; mở song song `1–2` lượt, `5` ảnh/lượt; tự `render` các trang chưa có trong `work/pages/` bằng một lệnh `--pages 'p1,p2,...'`).
 - Ghi **1 tệp duy nhất** `work/theme_head.html` chứa trọn `<!DOCTYPE html>` đến hết `</head>`:
   - Global CSS chuẩn Mục 2 của [si_layout.md](./si_layout.md) (font `'Inter'`, `html { font-size: 18px; }`, `--page-width` và `--page-pad-x` chọn theo bố cục thân bài chính, bảng biến màu `--doc-*`, và hệ thống class dùng chung — shared design tokens & classes — cho toàn tài liệu). Với các class đặc thù định nghĩa thêm (hộp ví dụ, nhãn chương, kiểu bảng…), ghi kèm 1 dòng comment CSS ngắn (`/* ... */`) ngay trên class để mọi Subagent Layout ở Mục 4b dùng đồng bộ.
   - Nhúng đúng 1 thẻ `<script id="MathJax-script" ...>` bản `3.2.2` nếu `check-chunks` báo `Has LaTeX: yes`.
@@ -89,13 +89,13 @@ Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/g
 
 ### 4b. Dựng từng khúc song song cuốn chiếu (rolling concurrency pool, max 3–4 active subagents)
 - Khởi chạy đồng thời tối đa **3–4 subagent mới** cho 3–4 khúc đầu; **bất kỳ subagent nào hoàn tất trước thì tạo ngay 1 subagent mới** cho khúc kế tiếp cho đến hết (không chờ xong cả đợt 4 mới mở khúc tiếp).
-- **Brief mẫu — Subagent Layout** (gửi nguyên văn, thay `<WORKDIR>`, `<PDF_PATH>`, `<XX>`):
+- **Brief mẫu — Subagent Layout** (gửi nguyên văn, thay `<WORKDIR>`, `<SKILL_DIR>`, `<PDF_PATH>`, `<XX>`):
 
 ```text
 Bạn là Subagent Layout cho khúc chunk_<XX> của một tài liệu PDF dài, làm việc trong ngữ cảnh sạch; các khúc khác do subagent khác dựng song song.
-Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render).
+Chạy mọi lệnh trong `<WORKDIR>` (Linux/macOS: `cd '<WORKDIR>' && ...`; Windows PowerShell: `Set-Location '<WORKDIR>'; ...`); mọi tệp đọc/ghi nằm dưới <WORKDIR>/. Không mở tệp PDF gốc '<PDF_PATH>' (chỉ dùng làm tham số --pdf của lệnh render).
 
-1. Đọc trọn `skills/user/skill-luka-loop/si_layout.md`, `work/theme_head.html`, `work/chunks/chunk_<XX>_manifest.json` (gọi tắt: manifest khúc), tệp `md_file` của manifest khúc, và `work/translated_figs.json` nếu có (ảnh có tên trong "translated" nhúng `src="assets/<tên_vi>"` và bỏ `<span class="fig-labels">`; ảnh còn lại giữ `src="assets/<tên_gốc>"` kèm `<span class="fig-labels">`).
+1. Đọc trọn `<SKILL_DIR>/si_layout.md`, `work/theme_head.html`, `work/chunks/chunk_<XX>_manifest.json` (gọi tắt: manifest khúc), tệp `md_file` của manifest khúc, và `work/translated_figs.json` nếu có (ảnh có tên trong "translated" nhúng `src="assets/<tên_vi>"` và bỏ `<span class="fig-labels">`; ảnh còn lại giữ `src="assets/<tên_gốc>"` kèm `<span class="fig-labels">`).
 2. Áp dụng si_layout.md với các điều chỉnh của chế độ khúc:
    - `work/translated.md` hiểu là `md_file`; `work/draft.html` hiểu là `html_file` của manifest khúc.
    - Global CSS đã chốt trong `work/theme_head.html`: dùng lại biến và class ở đó, KHÔNG sửa tệp này. Cần kiểu riêng thì đặt trong `<style>` cục bộ ngay trong `html_file`, chỉ dùng bộ chọn `#pdf-page-N ...`.
@@ -114,7 +114,7 @@ Mọi lệnh bash bắt đầu bằng `cd '<WORKDIR>' && `; mọi tệp đọc/g
 Sau khi toàn bộ các `chunk_XX_sections.html` hoàn tất, Agent chính chạy đúng 1 lệnh Bước 4 trong [`SKILL.md`](./SKILL.md):
 
 ```bash
-python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunks/plan.json' --out 'artifacts/file_generation/ttl=63d/output/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
+python3 -B scripts/pack_html.py --head 'work/theme_head.html' --plan 'work/chunks/plan.json' --out '<OUT_DIR>/<ten_file_goc>_layout_vi.html' --clean-dir 'work'
 ```
 
 - Công cụ tự lắp ghép các khúc ra `work/draft.html`, tự chuyển (hoist) các khối `<style>` scoped `#pdf-page-N` lên `<head>`, kiểm đủ trang `1..total_pages`, chặn trang bị tụt `> 60%` số từ so với `chunk_XX.md` (severe content drop guard), chạy trọn bộ 9 mục Auto-QA, nhúng Base64 và tự dọn sạch `work/`.
