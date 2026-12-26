@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -99,20 +100,63 @@ _ITALIC_FONT_CANDIDATES: dict[str, list[str]] = {
 }
 
 
+_WIN_FONT_FILES: dict[tuple[str, bool], list[str]] = {
+    ("bold", False): ["Inter-Bold.otf", "Inter-Bold.ttf", "NotoSans-Bold.ttf", "segoeuib.ttf", "arialbd.ttf", "calibrib.ttf", "tahomabd.ttf", "DejaVuSans-Bold.ttf"],
+    ("semibold", False): ["Inter-SemiBold.otf", "Inter-SemiBold.ttf", "Inter-Bold.otf", "Inter-Bold.ttf", "seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"],
+    ("medium", False): ["Inter-Medium.otf", "Inter-Medium.ttf", "Inter-Regular.otf", "Inter-Regular.ttf", "segoeui.ttf", "arial.ttf", "calibri.ttf", "tahoma.ttf", "DejaVuSans.ttf"],
+    ("regular", False): ["Inter-Regular.otf", "Inter-Regular.ttf", "NotoSans-Regular.ttf", "segoeui.ttf", "arial.ttf", "calibri.ttf", "tahoma.ttf", "DejaVuSans.ttf"],
+    ("bold", True): ["Inter-BoldItalic.otf", "Inter-BoldItalic.ttf", "NotoSans-BoldItalic.ttf", "segoeuiz.ttf", "arialbi.ttf", "calibriz.ttf", "DejaVuSans-BoldOblique.ttf"],
+    ("semibold", True): ["Inter-SemiBoldItalic.otf", "Inter-SemiBoldItalic.ttf", "Inter-BoldItalic.otf", "Inter-BoldItalic.ttf", "seguisbi.ttf", "segoeuiz.ttf", "arialbi.ttf", "DejaVuSans-BoldOblique.ttf"],
+    ("medium", True): ["Inter-MediumItalic.otf", "Inter-MediumItalic.ttf", "Inter-Italic.otf", "Inter-Italic.ttf", "segoeuii.ttf", "ariali.ttf", "calibrii.ttf", "DejaVuSans-Oblique.ttf"],
+    ("regular", True): ["Inter-Italic.otf", "Inter-Italic.ttf", "NotoSans-Italic.ttf", "segoeuii.ttf", "ariali.ttf", "calibrii.ttf", "DejaVuSans-Oblique.ttf"],
+}
+
+_MAC_FONT_FILES: dict[tuple[str, bool], list[str]] = {
+    ("bold", False): ["Inter-Bold.otf", "Inter-Bold.ttf", "NotoSans-Bold.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "HelveticaNeue.ttc", "SFNS.ttf"],
+    ("semibold", False): ["Inter-SemiBold.otf", "Inter-SemiBold.ttf", "Inter-Bold.otf", "Inter-Bold.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "HelveticaNeue.ttc", "SFNS.ttf"],
+    ("medium", False): ["Inter-Medium.otf", "Inter-Medium.ttf", "Inter-Regular.otf", "Inter-Regular.ttf", "Arial.ttf", "DejaVuSans.ttf", "HelveticaNeue.ttc", "SFNS.ttf"],
+    ("regular", False): ["Inter-Regular.otf", "Inter-Regular.ttf", "NotoSans-Regular.ttf", "Arial.ttf", "DejaVuSans.ttf", "HelveticaNeue.ttc", "SFNS.ttf"],
+    ("bold", True): ["Inter-BoldItalic.otf", "Inter-BoldItalic.ttf", "NotoSans-BoldItalic.ttf", "Arial Bold Italic.ttf", "DejaVuSans-BoldOblique.ttf", "HelveticaNeue.ttc"],
+    ("semibold", True): ["Inter-SemiBoldItalic.otf", "Inter-SemiBoldItalic.ttf", "Inter-BoldItalic.otf", "Inter-BoldItalic.ttf", "Arial Bold Italic.ttf", "DejaVuSans-BoldOblique.ttf", "HelveticaNeue.ttc"],
+    ("medium", True): ["Inter-MediumItalic.otf", "Inter-MediumItalic.ttf", "Inter-Italic.otf", "Inter-Italic.ttf", "Arial Italic.ttf", "DejaVuSans-Oblique.ttf", "HelveticaNeue.ttc"],
+    ("regular", True): ["Inter-Italic.otf", "Inter-Italic.ttf", "NotoSans-Italic.ttf", "Arial Italic.ttf", "DejaVuSans-Oblique.ttf", "HelveticaNeue.ttc"],
+}
+
+
+def _platform_font_candidates(weight_key: str, *, italic: bool = False) -> list[str]:
+    """Return OS-native font paths for Windows and macOS before falling back to Linux paths."""
+    if sys.platform == "win32":
+        dirs: list[str] = []
+        local_app = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app:
+            dirs.append(os.path.join(local_app, "Microsoft", "Windows", "Fonts"))
+        win_dir = (os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows").strip()
+        if win_dir:
+            dirs.append(os.path.join(win_dir, "Fonts"))
+        names = _WIN_FONT_FILES.get((weight_key, italic), _WIN_FONT_FILES[("medium", italic)])
+        return [os.path.join(d, name) for name in names for d in dirs]
+    if sys.platform == "darwin":
+        dirs = [
+            os.path.expanduser("~/Library/Fonts"),
+            "/Library/Fonts",
+            "/System/Library/Fonts/Supplemental",
+            "/System/Library/Fonts",
+        ]
+        names = _MAC_FONT_FILES.get((weight_key, italic), _MAC_FONT_FILES[("medium", italic)])
+        return [f"{d.rstrip('/')}/{name}" for name in names for d in dirs]
+    return []
+
+
 def _resolve_font_path(weight: str = "medium", *, italic: bool = False) -> str:
-    """Find an installed Vietnamese-capable sans-serif TrueType/OpenType font."""
+    """Find an installed Vietnamese-capable sans-serif TrueType/OpenType font (Windows, macOS, or Linux)."""
     key = (weight or "medium").strip().lower()
     if key not in _FONT_CANDIDATES:
         key = "medium"
-    if italic:
-        for cand in _ITALIC_FONT_CANDIDATES[key]:
-            if os.path.isfile(cand):
-                return cand
-    else:
-        for cand in _FONT_CANDIDATES[key]:
-            if os.path.isfile(cand):
-                return cand
-    # Fallback via fontconfig `fc-match`
+    linux_cands = _ITALIC_FONT_CANDIDATES[key] if italic else _FONT_CANDIDATES[key]
+    for cand in (*_platform_font_candidates(key, italic=italic), *linux_cands):
+        if os.path.isfile(cand):
+            return cand
+    # Fallback via fontconfig `fc-match` (Linux / macOS / MSYS2)
     fc_match = shutil.which("fc-match")
     if fc_match:
         slant_tag = ":italic" if italic else ""
@@ -130,12 +174,12 @@ def _resolve_font_path(weight: str = "medium", *, italic: bool = False) -> str:
         except (OSError, subprocess.SubprocessError):
             pass
     if italic:
-        for cand in _FONT_CANDIDATES[key]:
+        for cand in (*_platform_font_candidates(key, italic=False), *_FONT_CANDIDATES[key]):
             if os.path.isfile(cand):
                 return cand
     raise FileNotFoundError(
         f"No Vietnamese-capable sans-serif font found for weight='{weight}', italic={italic}. "
-        "Install Inter, Noto Sans, or DejaVu Sans."
+        "Install Inter, Noto Sans, DejaVu Sans, or a system Vietnamese sans-serif font."
     )
 
 

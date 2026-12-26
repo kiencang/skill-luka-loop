@@ -26,7 +26,6 @@ from .bookmarks import (
     _validate_embedded_toc,
 )
 from .confinement import (
-    BOOK_SPLIT_DIR,
     _compact_items_for_stdout,
     _print_book_json,
     _write_plan_out_json,
@@ -705,13 +704,13 @@ def split_book(
     pdf_path: str | Path,
     spec_json: str | Path,
     *,
-    out_dir: str | Path = BOOK_SPLIT_DIR,
+    out_dir: str | Path = "",
     max_chapter_pages: int = DEFAULT_MAX_CHAPTER_PAGES,
     clean_dir: str = "",
     max_pages: int = MAX_SPLIT_PAGES,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Execute lossless PDF splitting into `<BOOK_SPLIT_DIR>/<book_stem>/` with 100% page conservation."""
+    """Execute lossless PDF splitting into `<out_dir>/<book_stem>/` with 100% page conservation."""
     target_pdf = resolve_confined_input_pdf(pdf_path, repo_root=repo_root)
     spec_path = resolve_confined_spec_json(spec_json, repo_root=repo_root)
     out_root = resolve_confined_book_split_root(out_dir, repo_root=repo_root, create=True)

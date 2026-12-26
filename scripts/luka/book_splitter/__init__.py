@@ -23,8 +23,11 @@ from __future__ import annotations
 from . import bookmarks, constants, printed_toc, subsplit, toc
 from .actions import _choose_unique_book_subdir, inspect_book, resolve_split, split_book
 from .confinement import (
+    ALLOWED_BOOK_SPLIT_DIRS,
     BOOK_SPLIT_DIR,
+    GEMINI_BOOK_SPLIT_DIR,
     _compact_items_for_stdout,
+    default_book_split_dir,
     resolve_confined_book_split_root,
     resolve_confined_input_pdf,
     resolve_confined_spec_json,
@@ -56,8 +59,10 @@ from .planner import _build_split_plan
 from .toc import _choose_primary_level, _extract_primary_and_subs
 
 __all__ = [
+    "ALLOWED_BOOK_SPLIT_DIRS",
     "BOOK_SPLIT_DIR",
     "DEFAULT_MAX_CHAPTER_PAGES",
+    "GEMINI_BOOK_SPLIT_DIR",
     "MAX_BOOKMARK_BYTES",
     "MAX_BOOKMARK_ITEMS",
     "MAX_PLAN_STDOUT_BYTES",
@@ -84,6 +89,7 @@ __all__ = [
     "_parse_bare_roman_part",
     "bookmarks",
     "constants",
+    "default_book_split_dir",
     "inspect_book",
     "printed_toc",
     "resolve_confined_book_split_root",

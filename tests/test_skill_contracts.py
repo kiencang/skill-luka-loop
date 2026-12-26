@@ -184,7 +184,7 @@ class TestDocumentedCommands(unittest.TestCase):
              ["--head=work/theme_head.html", "--plan=work/chunks/plan.json", "--quality=95", "--max-width=1400"]),
             ("split_pdf_book.py", ["inspect", "--pdf", "b.pdf"], ["--max-chapter-pages=100"]),
             ("split_pdf_book.py", ["split", "--pdf", "b.pdf", "--spec", "p.json"],
-             ["--out-dir=artifacts/file_generation/ttl=63d/intermediate/book-split"]),
+             ["--mode", "split-book", "--max-chapter-pages=100"]),
         ]
         skill_text = (
             _read(REPO_ROOT / "SKILL.md")

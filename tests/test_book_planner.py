@@ -113,7 +113,7 @@ class TestBookPlanner(BookSplitterTestBase):
             os.chdir(old_cwd)
         out_dir = Path(res["out_dir"])
         self.assertTrue(out_dir.is_dir())
-        self.assertEqual(out_dir.parent, (self.root / bs.BOOK_SPLIT_DIR).resolve())
+        self.assertEqual(out_dir.parent.resolve(), (self.root / bs.BOOK_SPLIT_DIR).resolve())
 
     def test_page_labels_roman_prefix_folding_and_chapter1_guard(self) -> None:
         # Positive: fold Roman-prefixed front-matter entries before Arabic 1 into 00_front_matter
