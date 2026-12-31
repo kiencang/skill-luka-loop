@@ -184,6 +184,7 @@ Phiên bản của Skill ghi trong tệp `version.txt` nằm ngay trong gói t�
 ## Một số lỗi, câu hỏi thường gặp
 <details>
 <summary><b>Dưới đây là các thắc mắc mà tôi rất hay nhận được, có thể bạn cũng có câu hỏi tương tự</b></summary>
+<br>
 
 a. `Xuất bản dịch ra file PDF thế nào?`. 
 
