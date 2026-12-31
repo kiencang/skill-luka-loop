@@ -227,7 +227,7 @@ Nếu file PDF của bạn lớn quá, nên tách ra trước khi up lên. Có r
 
 i. `Giới hạn dịch liền mạch 500 trang và 1000 hình là thế nào?`
 
-Trả lời: Đây là giới hạn do công cụ đặt ra, mục đích là để tránh mọi người dịch quá nhiệt tình, vì trên tài khoản miễn phí có vẻ Gemini có dấu hiệu khó chịu nếu người dùng dịch quá 400 - 500 trang một ngày.
+Trả lời: Đây là giới hạn do công cụ đặt ra, mục đích là để tránh mọi người dịch quá nhiệt tình, vì trên tài khoản miễn phí có vẻ Gemini có dấu hiệu quá tải nếu người dùng dịch quá 400 - 500 trang một ngày.
 
 Đây chỉ là giới hạn dịch liền mạch, không phải giới hạn dịch cứng. Sách 1000 trang vẫn dịch hết được nếu mọi người chia ra dịch dần trong 2, 3 ngày.
 
@@ -255,7 +255,7 @@ n. `Tôi dịch cuốn hơn 300 trang, đợi lâu quá!`
 
 Trả lời: Gemini Task là môi trường làm việc độc lập với máy tính của bạn. Bạn cứ giao nhiệm vụ cho nó, tắt máy đi làm việc khác, vài tiếng sau quay lại là có kết quả.
 
-o. `Công thức toán không hiển thị.`
+o. `Công thức toán không hiển thị, nó bị làm sao vậy?`
   
 Trả lời: Công thức toán được Gemini xử lý rất tốt, rất hiếm trường hợp bị lỗi. Nếu lỗi hiển thị xảy ra khả năng cao là môi trường thiếu kết nối mạng, ví dụ khi bạn bật file bản dịch HTML ở nơi không có mạng internet... Nếu bạn muốn đọc trong môi trường offline thì nên chuyển bản dịch HTML sang PDF trước (khi đang ở môi trường online), file PDF đó sẽ hiển thị công thức toán bình thường kể cả khi không có mạng.
 
